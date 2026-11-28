@@ -79,7 +79,7 @@ export function ConnectFailed({ failure, onRetry }: { failure: string; onRetry: 
 export function ConnectionBanner({ link, onReconnect }: { link: Link; onReconnect: () => void }) {
   if (link === "ok") return null;
   return (
-    <div role="status" className="flex items-center gap-2 px-3 h-9 shrink-0 text-sm border-b border-[var(--color-border)] bg-[var(--color-warning,#d97706)]/15">
+    <div role="status" className="rf-gutter flex items-center gap-2 h-9 shrink-0 text-sm border-b border-[var(--color-border)] bg-[var(--color-warning,#d97706)]/15">
       <span className="flex-1 min-w-0 truncate">
         {link === "reconnecting" ? "Connection lost. Reconnecting…" : "Connection lost. Your changes and transfers can't continue until it is back."}
       </span>

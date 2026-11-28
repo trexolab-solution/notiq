@@ -7,7 +7,7 @@ import { marqueeStyle, useMarquee, type MarqueeBox } from "./useMarquee";
 
 export type { MarqueeBox };
 
-const COLUMNS = "grid-cols-[minmax(0,1fr)_88px_150px_84px]";
+const COLUMNS = "grid-cols-[minmax(0,1fr)_88px_150px_88px]";
 
 interface Props {
   entries: RemoteEntry[];
@@ -60,7 +60,7 @@ function Row({ e, dir, on, dim, onSelect, onOpen, onMenu }: {
          onClick={(ev) => onSelect(e.name, ev.shiftKey ? "range" : ev.ctrlKey || ev.metaKey ? "toggle" : "single")}
          onDoubleClick={() => onOpen(e)}
          onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); onMenu(e, ev.clientX, ev.clientY); }}
-         className={`grid ${COLUMNS} items-center h-8 text-sm cursor-default select-none ${dnd.dragging || dim ? "opacity-40" : ""} ${dnd.over
+         className={`rf-cols grid ${COLUMNS} items-center h-8 text-sm cursor-default select-none ${dnd.dragging || dim ? "opacity-40" : ""} ${dnd.over
            ? "bg-[var(--color-primary)]/20 ring-1 ring-inset ring-[var(--color-primary)]"
            : on ? "bg-[var(--color-primary)]/15 text-[var(--color-text)]" : "hover:bg-[var(--color-bg-tertiary)]"}`}>
       <div role="gridcell" className="flex items-center gap-2 px-2 min-w-0">
@@ -71,7 +71,7 @@ function Row({ e, dir, on, dim, onSelect, onOpen, onMenu }: {
         {e.kind === "dir" ? "" : formatBytes(e.size)}
       </div>
       <div role="gridcell" className="px-2 text-xs text-[var(--color-text-muted)] truncate">{formatModified(e.mtime)}</div>
-      <div role="gridcell" className="px-2 text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+      <div role="gridcell" className="px-2 text-right text-[11px] font-mono text-[var(--color-text-muted)] truncate">
         {modeString(e.mode)}
       </div>
     </div>
@@ -86,13 +86,13 @@ export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect
   const band = useMarquee(scroller, () => selectedRef.current, onMarquee);
   return (
     <div role="grid" aria-label="Remote files" aria-multiselectable className="flex flex-col min-h-0 flex-1">
-      <div role="row" className={`grid ${COLUMNS} items-center h-7 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]`}>
+      <div role="row" className={`rf-cols rf-head grid ${COLUMNS} items-center h-7 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]`}>
         <Header label="Name" k="name" sort={sort} onSort={onSort} />
         <Header label="Size" k="size" sort={sort} onSort={onSort} right />
         <Header label="Modified" k="mtime" sort={sort} onSort={onSort} />
-        <Header label="Access" sort={sort} onSort={onSort} />
+        <Header label="Access" sort={sort} onSort={onSort} right />
       </div>
-      <div ref={scroller} className="relative flex-1 min-h-0 overflow-y-auto" data-remote-rows="" onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}>
+      <div ref={scroller} className="rf-scroll relative flex-1 min-h-0 overflow-y-auto" data-remote-rows="" onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}>
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}
         {entries.map((e) => <Row key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />)}
         {band && <div aria-hidden className="absolute z-10 pointer-events-none rounded-[2px] border border-[var(--color-primary)]/70 bg-[var(--color-primary)]/15" style={marqueeStyle(band)} />}

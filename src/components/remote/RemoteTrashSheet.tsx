@@ -56,7 +56,7 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
     <>
       <aside className="remote-sheet absolute inset-y-0 right-0 z-30 flex flex-col w-96 max-w-full bg-[var(--color-bg-secondary)] border-l border-[var(--color-border)] shadow-2xl"
              aria-label={`Trash on ${server}`}>
-        <header className="flex items-center gap-2 pl-4 pr-2 h-12 shrink-0 border-b border-[var(--color-border)]">
+        <header className="rf-gutter flex items-center gap-2 h-12 shrink-0 border-b border-[var(--color-border)]">
           <div className="flex-1 min-w-0">
             <h2 className="text-sm font-semibold leading-tight">Trash</h2>
             <p className="truncate text-[11px] text-[var(--color-text-muted)]">{server}</p>
@@ -73,7 +73,7 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
           {items !== null && items.length > 0 && (
             <ul className="divide-y divide-[var(--color-border)]" aria-label="Items in the Trash">
               {items.map((i) => (
-                <li key={i.id} className="flex items-center gap-3 px-4 py-2.5">
+                <li key={i.id} className="rf-gutter flex items-center gap-3 py-2.5">
                   <span className={i.kind === "dir" ? "text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"} aria-hidden>
                     {i.kind === "dir" ? <Folder size={16} /> : <File size={16} />}
                   </span>
@@ -92,7 +92,7 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
           )}
         </div>
 
-        <footer className="flex items-center justify-between gap-2 px-4 h-12 shrink-0 border-t border-[var(--color-border)]">
+        <footer className="rf-gutter flex items-center justify-between gap-2 h-12 shrink-0 border-t border-[var(--color-border)]">
           <span className="text-xs text-[var(--color-text-muted)]">{empty ? `${empty} item${empty === 1 ? "" : "s"}` : ""}</span>
           <DialogButton variant="danger" icon={<Trash2 size={13} />} disabled={empty === 0 || busy} onClick={() => setConfirm({ kind: "empty" })}>Empty Trash</DialogButton>
         </footer>

@@ -426,7 +426,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
                                 onSaved={() => void load(pathRef.current)} />
             )}
             {dropping && <DropHighlight icon={<Upload size={16} />}>Drop files or folders to upload to {path}</DropHighlight>}
-        <div className="shrink-0 flex items-center h-7 px-3 border-t border-[var(--color-border)] text-xs text-[var(--color-text-muted)]" role="status">
+        <div className="rf-gutter shrink-0 flex items-center h-7 border-t border-[var(--color-border)] text-xs text-[var(--color-text-muted)]" role="status">
           {status || `Files on ${title}`}
         </div>
       </div>

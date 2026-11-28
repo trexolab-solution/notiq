@@ -105,7 +105,7 @@ export function RemoteTransfers({ items, onCancel, onClear }: { items: Transfer[
   const overall = running.length ? Math.round(running.reduce((n, t) => n + percent(t.done, t.total), 0) / running.length) : 100;
 
   return (
-    <div className="absolute bottom-9 right-3 z-20 w-80 max-w-[calc(100%-1.5rem)] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-xl overflow-hidden"
+    <div className="absolute bottom-9 right-[var(--rf-gutter)] z-20 w-80 max-w-[calc(100%-var(--rf-gutter)*2)] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-xl overflow-hidden"
          role="region" aria-label="Transfers" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <div className="flex items-center gap-2 pl-3 pr-1 h-10 bg-[var(--color-bg-tertiary)]">
         <span className="flex-1 min-w-0 truncate text-sm font-medium" role="status">{text}</span>

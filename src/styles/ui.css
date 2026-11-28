@@ -355,6 +355,21 @@
   box-shadow: 0 0 0 1px var(--color-border);
 }
 
+/* Remote file manager gutter: every bar, the column header, the rows, the grid and the status line start and end on
+   the same two lines, --rf-gutter in from the pane's edges. */
+:root { --rf-gutter: 16px; }
+.rf-gutter { padding-inline: var(--rf-gutter); }
+
+/* The list and grid always keep the scrollbar's lane (and so does the column header, which never scrolls), so the
+   columns line up whether or not the folder is long enough to scroll. The lane is part of the right gutter. */
+.rf-scroll { scrollbar-gutter: stable; }
+.rf-head { overflow: hidden; scrollbar-gutter: stable; }
+.rf-tiles { padding-left: var(--rf-gutter); padding-right: calc(var(--rf-gutter) - var(--scrollbar-size)); }
+
+/* Header and rows are full-bleed (so hover and selection are too); their cells bring px-2 of their own (7px here: the root font is 14px). */
+.rf-cols { padding-left: calc(var(--rf-gutter) - var(--spacing) * 2); }
+.rf-cols > :last-child { padding-right: calc(var(--rf-gutter) - var(--scrollbar-size)); }
+
 /* Side sheet of the remote file manager (the Trash): slides in from the right edge. */
 .remote-sheet { animation: remote-sheet-in 0.16s ease-out; }
 @keyframes remote-sheet-in {

@@ -62,7 +62,7 @@ export function CsvTable({ text, name }: { text: string; name: string }) {
           </tbody>
         </table>
       </div>
-      <div className="flex shrink-0 items-center gap-4 border-t border-[var(--color-border)] px-3 py-1.5 text-xs text-[var(--color-text-muted)]" role="status" data-testid="csv-status">
+      <div className="rf-gutter flex shrink-0 items-center gap-4 border-t border-[var(--color-border)] py-1.5 text-xs text-[var(--color-text-muted)]" role="status" data-testid="csv-status">
         <span>
           {(header ? table.totalRows - 1 : table.totalRows).toLocaleString()} {(header ? table.totalRows - 1 : table.totalRows) === 1 ? "row" : "rows"} × {table.columns} {table.columns === 1 ? "column" : "columns"} · {delimiterName(table.delimiter)} separated
         </span>

@@ -96,7 +96,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 6px 0 10px;
+  padding: 0 8px 0 14px;
   min-width: 80px;
   max-width: 160px;
   border: none;
@@ -155,7 +155,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 4px;
+  padding: 0 10px 0 6px;
   flex-shrink: 0;
 }
 
@@ -226,6 +226,20 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  background: var(--color-editor-bg);
+}
+
+/* The terminal's gutter. It has to be on .xterm: FitAddon subtracts this padding when it counts columns and rows,
+   but not padding on the wrapper (whose computed size includes it, which would cut off the last line and column).
+   No right padding: xterm's scrollbar sits at the edge, and the 14px lane FitAddon reserves for it is the right
+   gutter. */
+.terminal-xterm-wrap .xterm {
+  height: 100%;
+  padding: 10px 0 8px 14px;
+}
+/* The viewport is what shows in that padding. xterm.css paints it black; let the theme's background through. */
+.terminal-xterm-wrap .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
 /* Drag-handle between panes — direction depends on split orientation. */

@@ -107,7 +107,7 @@ export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onS
   }, []);
   return (
     <div role="grid" aria-label="Remote files" aria-multiselectable className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-1 h-8 px-3 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]">
+      <div className="rf-gutter flex items-center gap-1 h-8 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]">
         <span className="mr-1">Sort</span>
         {SORTS.map((s) => {
           const active = sort.key === s.key;
@@ -121,7 +121,7 @@ export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onS
         <span className="flex-1" />
         <GridSizeControl size={size} onSize={onSize} />
       </div>
-      <div ref={scroller} className="relative flex-1 min-h-0 overflow-y-auto p-3" data-remote-rows="" data-remote-grid=""
+      <div ref={scroller} className="rf-scroll rf-tiles relative flex-1 min-h-0 overflow-y-auto py-3" data-remote-rows="" data-remote-grid=""
            onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}
            onClick={(ev) => { if (ev.target === ev.currentTarget) onSelect("", "single"); }}>
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}

@@ -29,7 +29,7 @@ export function RemoteActionsToolbar({
   onPopOut?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-0.5 px-3 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
+    <div className="rf-gutter flex flex-wrap items-center gap-0.5 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
       <RowIconButton label="Upload" tooltip="Upload files (or drag and drop them here)" icon={<Upload size={15} />} onClick={onUpload} />
       <RowIconButton label="Upload folder" tooltip="Upload a folder (or drag one here)" icon={<FolderUp size={15} />} onClick={onUploadFolder} />
       <RowIconButton label="Download" tooltip={pickedFiles.length > 1 ? `Download ${pickedFiles.length} items` : "Download (files and folders)"} icon={<Download size={15} />}
@@ -45,14 +45,18 @@ export function RemoteActionsToolbar({
       <RowIconButton label="Rename" tooltip="Rename (F2)" icon={<Pencil size={15} />} disabled={picked.length !== 1} onClick={onRename} />
       <RowIconButton label="Permissions" icon={<ShieldCheck size={15} />} disabled={picked.length !== 1} onClick={onPermissions} />
       <RowIconButton label="Delete" tooltip={trashOn ? "Move to Trash (Del)" : "Delete permanently (Del)"} icon={trashOn ? <Trash2 size={15} /> : <FileX size={15} />} danger disabled={picked.length === 0} onClick={onDelete} />
-      <span className="ml-auto mr-2 hidden lg:flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]" aria-hidden>
-        <Upload size={12} />Drag files or folders here to upload
+      {/* Takes only the room that is left, so a narrow pane trims the hint instead of pushing buttons off its edge. */}
+      <span className="flex-1 min-w-0 mr-2 text-right text-xs text-[var(--color-text-muted)]" aria-hidden>
+        <span className="hidden lg:block truncate"><Upload size={12} className="inline mr-1.5 align-[-1px]" />Drag files or folders here to upload</span>
       </span>
-      <span className="w-px h-5 mx-1.5 bg-[var(--color-border)] max-lg:ml-auto" aria-hidden />
-      <RowIconButton label={showHidden ? "Hide dot files" : "Show dot files"} icon={showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
-                     pressed={showHidden} onClick={onToggleHidden} />
-      <ViewSwitcher view={view} onView={onView} />
-      {onPopOut && <RowIconButton label="Open in new window" icon={<SquareArrowOutUpRight size={15} />} onClick={onPopOut} />}
+      {/* The view options stay together, on the right, also when they wrap to a second line. */}
+      <div className="flex items-center gap-0.5 ml-auto">
+        <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
+        <RowIconButton label={showHidden ? "Hide dot files" : "Show dot files"} icon={showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
+                       pressed={showHidden} onClick={onToggleHidden} />
+        <ViewSwitcher view={view} onView={onView} />
+        {onPopOut && <RowIconButton label="Open in new window" icon={<SquareArrowOutUpRight size={15} />} onClick={onPopOut} />}
+      </div>
     </div>
   );
 }

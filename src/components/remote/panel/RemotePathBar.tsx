@@ -31,7 +31,7 @@ export function RemotePathBar({
   trashCount: number | null;
 }) {
   return (
-    <div className="flex items-center gap-1.5 px-3 py-2 border-b border-[var(--color-border)]">
+    <div className="rf-gutter flex items-center gap-1.5 py-2 border-b border-[var(--color-border)]">
       <RowIconButton label="Back" tooltip="Back (Alt+Left)" icon={<ArrowLeft size={14} />} disabled={nav.back.length === 0} onClick={onBack} />
       <RowIconButton label="Forward" tooltip="Forward (Alt+Right)" icon={<ArrowRight size={14} />} disabled={nav.fwd.length === 0} onClick={onForward} />
       <RowIconButton label="Up one folder" tooltip="Up (Backspace)" icon={<ArrowUp size={14} />} disabled={path === "/"} onClick={onUp} />
@@ -55,7 +55,7 @@ export function RemotePathBar({
                  if (e.key === "Escape") { e.stopPropagation(); onEditingPath(null); }
                }} />
       )}
-      <div className="relative w-44 shrink-0">
+      <div className="relative w-44 min-w-24">
         <Search size={13} aria-hidden className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" />
         <Input className="!pl-7 !pr-7" value={filter} placeholder="Filter" aria-label="Filter files" spellCheck={false}
                onChange={(e) => onFilter(e.target.value)}
