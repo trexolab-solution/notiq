@@ -121,7 +121,8 @@ export function PasswordGeneratorRow() {
         keywords={["password generator", "length", "symbols", "digits", "uppercase", "lowercase", "ambiguous", "characters"]}
       >
         <div className="flex flex-col gap-2 items-start">
-          <div className="rounded-lg p-3 border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] max-w-sm w-full">
+          <span className="setting-row-label">Generated password options</span>
+          <div className="max-w-sm w-full">
             <PasswordOptionsForm value={opts} onChange={(o) => { setOpts(o); setPwOptions(o); }} />
           </div>
           {optsModified && <Button className="settings-btn" size="sm" variant="ghost" onClick={resetOpts}>Reset to defaults</Button>}

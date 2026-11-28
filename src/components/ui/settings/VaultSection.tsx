@@ -170,8 +170,11 @@ export const VaultSection = React.memo(function VaultSection() {
           keywords={["password", "change", "new password", "recovery key", "credentials"]}
         >
           {exists ? (
-            <form onSubmit={changePassword} className="flex flex-col gap-3 max-w-sm">
-              <h4 className="text-sm font-medium text-[var(--color-text)]">Change master password</h4>
+            <form onSubmit={changePassword} className="flex flex-col gap-2.5 max-w-sm">
+              <div className="settings-block-text mb-1">
+                <h4 className="setting-row-label m-0">Change master password</h4>
+                <p className="setting-row-desc m-0">Your locked notes don't need re-encrypting, and your recovery key keeps working.</p>
+              </div>
               <PasswordInput placeholder="Current password" autoComplete="current-password" aria-label="Current password"
                      value={oldPw} onChange={(e) => setOldPw(e.target.value)} />
               <PasswordInput placeholder="New password" autoComplete="new-password" aria-label="New password"
@@ -180,17 +183,17 @@ export const VaultSection = React.memo(function VaultSection() {
               <PasswordInput placeholder="Confirm new password" autoComplete="new-password" aria-label="Confirm new password"
                      value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
               {error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
-              <div>
-                <Button type="submit" variant="primary" size="sm" disabled={!oldPw || !newPw} loading={busy} loadingText="Changing…">
+              <div className="mt-1">
+                <Button className="settings-btn-primary" type="submit" variant="primary" size="sm" disabled={!oldPw || !newPw} loading={busy} loadingText="Changing…">
                   Change password
                 </Button>
               </div>
-              <p className="text-xs text-[var(--color-text-muted)]">
-                Your locked notes don't need re-encrypting, and your recovery key keeps working.
-              </p>
             </form>
           ) : (
-            <p className="text-sm text-[var(--color-text-muted)]">Set up the vault first to have a master password to change.</p>
+            <div className="settings-block-text">
+              <span className="setting-row-label">Change master password</span>
+              <span className="setting-row-desc">Set up the vault first to have a master password to change.</span>
+            </div>
           )}
         </SettingsBlock>
         <RecoveryKeyRow />

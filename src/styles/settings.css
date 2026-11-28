@@ -7,8 +7,19 @@
    of the editor area (terminal / AI chat docked beside it), not the window. */
 .settings-page {
   --settings-gutter: 32px;
-  --settings-nav-w: 188px;
-  --settings-content-max: 820px;
+  --settings-nav-w: 196px;
+  --settings-content-max: 800px;
+  /* One vocabulary for every surface and control on the page (theme tokens only). */
+  --settings-surface: var(--color-bg-secondary);
+  --settings-surface-shadow: none;
+  --settings-line: color-mix(in srgb, var(--color-border) 85%, transparent);
+  --settings-hairline: color-mix(in srgb, var(--color-border) 70%, transparent);
+  --settings-desc: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-text));
+  --settings-control-bg: var(--color-bg);
+  --settings-control-border: var(--color-border);
+  --settings-control-h: 32px;
+  --settings-radius: 10px;
+  --settings-row-x: 20px;
   container-type: inline-size;
   container-name: settings-page;
   flex: 1;
@@ -19,6 +30,13 @@
   background: var(--color-bg);
   color: var(--color-text);
 }
+/* Light themes: the page is the lightest tone, so cards would sink below it with bg-secondary. Lift them
+   a little above the page instead, with a soft shadow for edge definition. */
+[data-theme-mode="light"] .settings-page {
+  --settings-surface: color-mix(in srgb, var(--color-bg) 45%, #fff);
+  --settings-surface-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+.settings-page ::selection { background: color-mix(in srgb, var(--color-primary) 30%, transparent); }
 
 /* Top bar */
 .settings-topbar {
@@ -39,10 +57,11 @@
 .settings-title {
   margin: 0;
   flex-shrink: 0;
-  width: var(--settings-nav-w);
-  font-size: 20px;
+  /* the search lines up with the content column below (nav column + column gap) */
+  width: calc(var(--settings-nav-w) + 48px - 16px);
+  font-size: 18px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
@@ -65,9 +84,10 @@
   width: 100%;
   height: 34px;
   padding: 0 128px 0 34px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--settings-control-border);
   border-radius: 8px;
-  background: var(--color-bg-secondary);
+  background: var(--settings-surface);
+  box-shadow: var(--settings-surface-shadow);
   color: var(--color-text);
   font: inherit;
   font-size: 13px;
@@ -162,12 +182,13 @@
   white-space: nowrap;
   transition: background-color 0.12s ease-out, color 0.12s ease-out;
 }
-.settings-nav-item:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); color: var(--color-text); }
-.settings-nav-item svg { flex-shrink: 0; opacity: 0.85; }
+.settings-nav-item:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); color: var(--color-text); }
+.settings-nav-item:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: -2px; }
+.settings-nav-item svg { flex-shrink: 0; opacity: 0.8; }
 .settings-nav-item[aria-current] {
-  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg-tertiary));
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .settings-nav-item[aria-current] svg { color: var(--color-primary); opacity: 1; }
 .settings-nav-item[data-empty] { opacity: 0.45; }
@@ -180,18 +201,19 @@
 }
 
 /* Content + sections */
-.settings-content { min-width: 0; padding-top: 8px; }
-.settings-section { padding-top: 36px; }
-.settings-section + .settings-section { margin-top: 28px; }
+.settings-content { min-width: 0; padding-top: 4px; }
+.settings-section { padding-top: 32px; }
+/* Sections are separated by space and one quiet rule, so a long scroll still reads as distinct pages. */
+.settings-section + .settings-section { margin-top: 40px; border-top: 1px solid var(--settings-hairline); }
+/* Every section's body is a column of groups with the same rhythm, whatever wrapper the section uses. */
+.settings-section > .settings-section-title + * { display: flex; flex-direction: column; gap: 32px; }
 .settings-section[hidden] { display: none; }
 /* While searching, drop a section whose rows are all hidden or not rendered right now (e.g. AI-only rows
    while AI is off), so no empty heading is left behind. */
 .settings-filtering .settings-section:not(:has([data-setting-row], [data-setting-block])) { display: none; }
 .settings-section-title {
-  margin: 0 0 18px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--settings-hairline, color-mix(in srgb, var(--color-border) 75%, transparent));
-  font-size: 19px;
+  margin: 0 0 20px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.25;
@@ -219,17 +241,20 @@
 .settings-empty-hint { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-text)); }
 .settings-empty-clear {
   margin-top: 10px;
-  height: 32px;
+  height: var(--settings-control-h);
   padding: 0 14px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--settings-control-border);
   border-radius: 8px;
-  background: var(--color-bg-secondary);
+  background: var(--settings-control-bg);
   color: var(--color-text);
   font: inherit;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.12s ease-out;
 }
 .settings-empty-clear:hover { background: var(--color-bg-tertiary); }
+.settings-empty-clear:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 2px; }
 
 /* Narrow pane: the nav becomes a scrollable row of chips under the top bar. */
 @container settings-page (max-width: 720px) {
@@ -252,13 +277,16 @@
   .settings-nav-item {
     height: 30px;
     padding: 0 12px;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--settings-line);
     border-radius: 999px;
     font-size: 12px;
   }
   .settings-nav-item svg { display: none; }
   .settings-nav-item[aria-current] { border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border)); }
-  .settings-section { padding-top: 20px; }
+  .settings-section { padding-top: 24px; }
+  .settings-section + .settings-section { margin-top: 32px; }
+  .settings-section-title { font-size: 18px; margin-bottom: 16px; }
+  .settings-section > .settings-section-title + * { gap: 24px; }
 }
 @container settings-page (max-width: 460px) {
   .settings-search-count { display: none; }
@@ -282,53 +310,58 @@
 /* Description text is lifted a step above --color-text-muted (which is ~4:1 on the darker themes'
    bg-secondary) by mixing it toward --color-text — still a theme token, just more legible. */
 .settings-section-body {
-  --settings-desc: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-text));
-  --settings-hairline: color-mix(in srgb, var(--color-border) 75%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .settings-page-intro {
-  margin: 0;
+  margin: -8px 0 0; /* reads as the section's subtitle, close under its heading */
   max-width: 68ch;
   font-size: 13px;
   line-height: 1.55;
-  color: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-text));
+  color: var(--settings-desc, var(--color-text-muted));
 }
 
-/* ── Group (card) ─────────────────────────────────────────────────────────────── */
+/* ── Group ────────────────────────────────────────────────────────────────────────
+   A group is a titled block: its heading sits on the page, its rows sit in one surface below it. The
+   heading is deliberately *outside* the surface so it never reads as one more row. */
 .settings-group {
-  --settings-desc: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-text));
-  --settings-hairline: color-mix(in srgb, var(--color-border) 75%, transparent);
   container-type: inline-size;
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
-.settings-group-head {
-  padding: 14px 18px 12px;
-  border-bottom: 1px solid var(--settings-hairline);
-}
+.settings-group-head { padding: 0 2px; }
 .settings-group-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.005em;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
   color: var(--color-text);
 }
 .settings-group-desc {
   margin: 3px 0 0;
-  max-width: 68ch;
-  font-size: 12px;
+  max-width: 72ch;
+  font-size: 12.5px;
   line-height: 1.5;
-  color: var(--settings-desc);
+  color: var(--settings-desc, var(--color-text-muted));
 }
-.settings-group-body { display: flex; flex-direction: column; }
+.settings-group-body {
+  display: flex;
+  flex-direction: column;
+  background: var(--settings-surface, var(--color-bg-secondary));
+  border: 1px solid var(--settings-line, var(--color-border));
+  border-radius: var(--settings-radius, 10px);
+  box-shadow: var(--settings-surface-shadow, none);
+  overflow: clip;
+}
 /* Hairline between consecutive rows/blocks (hidden rows render nothing, so the rule stays correct while filtering). */
 .settings-group-body > * + * { border-top: 1px solid var(--settings-hairline); }
-.settings-group-body > [data-setting-block] { padding: 14px 18px; }
+.settings-group-body > [data-setting-block] { padding: 16px var(--settings-row-x, 20px); }
 .settings-group-body > [data-setting-block][data-flush] { padding: 0; }
+/* Loose status/error text dropped straight into a group (e.g. an autofill error) gets the row inset. */
+.settings-group-body > p { margin: 0; padding: 10px var(--settings-row-x, 20px); }
 
 /* ── Row ──────────────────────────────────────────────────────────────────────── */
 .setting-row {
@@ -336,16 +369,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 24px;
+  column-gap: 32px;
   row-gap: 10px;
-  min-height: 56px;
-  padding: 12px 18px;
-  transition: background-color 0.12s ease-out;
+  min-height: 60px;
+  padding: 13px var(--settings-row-x, 20px);
 }
-.setting-row:hover { background: color-mix(in srgb, var(--color-text) 2.5%, transparent); }
 
 /* Inline form that opens under a row (e.g. the master-password prompt): continues the row above, aligned to its text. */
-.settings-group-body > .setting-subform { border-top: 0; margin-top: -4px; padding: 0 18px 16px; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+.settings-group-body > .setting-subform { border-top: 0; margin-top: -4px; padding: 0 var(--settings-row-x, 20px) 16px; max-width: 440px; display: flex; flex-direction: column; gap: 10px; }
 .setting-subform .setting-subform-actions { display: flex; gap: 8px; }
 
 .setting-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -360,8 +391,8 @@
   color: var(--color-text);
 }
 .setting-row-desc {
-  max-width: 64ch;
-  font-size: 12px;
+  max-width: 66ch;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--settings-desc, var(--color-text-muted));
   overflow-wrap: anywhere;
@@ -406,17 +437,57 @@
 }
 .setting-row-reset:hover { background: var(--color-bg-tertiary); color: var(--color-text); }
 
+/* ── Controls ─────────────────────────────────────────────────────────────────────
+   One control vocabulary inside Settings: 32px tall, 8px radius, the same border and fill as the shared
+   Select trigger (var(--color-bg) + var(--color-border)), so buttons, fields and pickers line up. Scoped
+   to Settings; the shared primitives look the same as before everywhere else. */
+
 /* Secondary action button in a row/group (Button + className="settings-btn"): bordered, 32px. */
 :is(.setting-row, .settings-group) .settings-btn {
-  height: 32px;
+  height: var(--settings-control-h, 32px);
   padding: 0 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
+  gap: 6px;
+  border: 1px solid var(--settings-control-border, var(--color-border));
+  border-radius: 8px;
+  background: var(--settings-control-bg, var(--color-bg));
   color: var(--color-text);
   font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
 }
-:is(.setting-row, .settings-group) .settings-btn:hover:not(:disabled) { background: var(--color-bg-tertiary); }
+:is(.setting-row, .settings-group) .settings-btn:hover:not(:disabled) {
+  background: var(--color-bg-tertiary);
+  border-color: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-border));
+}
+:is(.setting-row, .settings-group) .settings-btn > span:first-child { color: var(--color-text-muted); }
+:is(.setting-row, .settings-group) .settings-btn:hover:not(:disabled) > span:first-child { color: var(--color-text); }
+/* Icon-only buttons (no visible label) are square. */
+:is(.setting-row, .settings-group) .settings-btn-icon { width: var(--settings-control-h, 32px); padding: 0; justify-content: center; }
+:is(.setting-row, .settings-group) .settings-btn-icon > span:first-child { color: inherit; }
+/* Destructive icon action (e.g. remove a device): quiet until hovered, then red. */
+:is(.setting-row, .settings-group) .settings-btn-danger:hover:not(:disabled) {
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--settings-control-bg, var(--color-bg)));
+}
+
+/* Text fields from the shared Input, inside Settings. */
+.settings-group-body input:is([type="text"], [type="password"], [type="number"], [type="url"], [type="email"], [type="search"], :not([type])) {
+  height: var(--settings-control-h, 32px);
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 10px;
+  border-radius: 8px;
+  border-color: var(--settings-control-border, var(--color-border));
+  background: var(--settings-control-bg, var(--color-bg));
+  font-size: 13px;
+}
+.settings-group-body input:is([type="text"], [type="password"], [type="number"], [type="url"], [type="email"], [type="search"], :not([type])):hover:not(:focus):not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-border));
+}
+.settings-group-body input:is([type="text"], [type="password"], [type="number"], [type="url"], [type="email"], [type="search"], :not([type])):focus {
+  border-color: var(--color-primary);
+}
 .settings-link-btn {
   display: inline-flex;
   align-items: center;
@@ -426,7 +497,17 @@
   transition: background-color 0.12s ease-out;
 }
 .settings-link-ext { color: var(--color-text-muted); }
-:is(.setting-row, .settings-group) .settings-btn-primary { height: 32px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+:is(.setting-row, .settings-group) .settings-btn-primary {
+  height: var(--settings-control-h, 32px);
+  padding: 0 14px;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--color-on-primary, var(--color-bg));
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 
 /* Stacked: wide control on its own line under the text. */
 .setting-row[data-layout="stacked"] { grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -439,14 +520,63 @@
 .setting-row[data-layout="compact"] .setting-row-label { font-weight: 400; }
 .setting-row[data-layout="compact"] .setting-row-control { min-height: 26px; }
 
-/* Danger: red label, faint red wash. */
-.setting-row[data-danger] { background: color-mix(in srgb, var(--color-danger) 5%, transparent); }
-.setting-row[data-danger]:hover { background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
+/* Danger / problem: red label, a faint red wash across the row. */
+.setting-row[data-danger] { background: color-mix(in srgb, var(--color-danger) 6%, transparent); }
 .setting-row[data-danger] .setting-row-label { color: var(--color-danger); }
 
 /* Disabled: dim the text (the control dims itself via its own `disabled`, so it isn't dimmed twice). */
 .setting-row[data-disabled] .setting-row-text { opacity: 0.55; }
-.setting-row[data-disabled]:hover { background: transparent; }
+
+/* ── Lists inside a group (e.g. synced devices) ───────────────────────────────────
+   A list sits in the group's surface as plain hairline-separated items — no second box inside the card. */
+.settings-block-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.settings-block-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.settings-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--settings-hairline); }
+.settings-list-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+}
+.settings-list-item + .settings-list-item { border-top: 1px solid var(--settings-hairline); }
+.settings-list-item:last-child { padding-bottom: 0; }
+.settings-list-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text-muted);
+}
+.settings-list-item[data-current] .settings-list-icon {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
+}
+.settings-list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.settings-list-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--color-text); }
+.settings-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-list-name[data-placeholder] { font-style: italic; font-weight: 400; color: var(--settings-desc, var(--color-text-muted)); }
+.settings-list-meta { font-size: 12px; color: var(--settings-desc, var(--color-text-muted)); font-variant-numeric: tabular-nums; }
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+/* Quiet state lines inside a block: loading, empty, couldn't load. */
+.settings-note { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--settings-desc, var(--color-text-muted)); }
+.settings-note[data-tone="danger"] { color: var(--color-danger); }
 
 /* Keyboard focus inside settings — some shared controls set `outline: none` inline, so draw a ring with
    box-shadow (which they don't set). */
@@ -466,10 +596,10 @@
 
 /* Narrow column: put the control under the text. */
 @container (max-width: 520px) {
+  .settings-group-body { --settings-row-x: 16px; }
   .setting-row:not([data-layout="compact"]) { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .setting-row:not([data-layout="compact"]) .setting-row-control { justify-content: flex-start; flex-wrap: wrap; }
-  .settings-group-head { padding: 12px 14px 10px; }
-  .setting-row { padding-left: 16px; padding-right: 14px; column-gap: 16px; }
+  .setting-row { column-gap: 16px; }
 }
 
 /* ── Keycaps (shortcuts) ──────────────────────────────────────────────────────── */

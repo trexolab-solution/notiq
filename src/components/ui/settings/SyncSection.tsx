@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Cloud, ExternalLink, LogOut, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Cloud, ExternalLink, LogOut, Monitor, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { SettingRow } from "../SettingRow";
 import { SettingsBlock } from "../SettingsGroup";
@@ -341,40 +341,43 @@ export function DevicesBlock({ status }: { status: SyncStatus }) {
 
   return (
     <SettingsBlock id="vault.sync.devices" label="Devices" keywords={k("vault.sync.devices")}>
-      <div className="flex flex-col gap-2">
+      <div className="settings-block-text">
         <span className="setting-row-label">Devices</span>
-        {error ? (
-          <p className="text-xs text-[var(--color-text-muted)]">Couldn't load the devices: {error}</p>
-        ) : !devices ? (
-          <InlineLoading label="Loading devices…" />
-        ) : devices.length === 0 ? (
-          <p className="text-xs text-[var(--color-text-muted)]">No devices have synced yet.</p>
-        ) : (
-          <ul className="flex flex-col rounded-md border border-[var(--color-border)] divide-y divide-[var(--color-border)]" aria-label="Synced devices">
-            {devices.map((d) => (
-              <li key={d.id} className="flex items-center gap-2 px-2.5 py-1.5">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`text-sm truncate${d.name.trim() ? "" : " italic text-[var(--color-text-muted)]"}`}>
-                      {deviceDisplayName(d)}
-                    </span>
-                    {d.thisDevice && <span className="sync-device__badge">This PC</span>}
-                  </div>
-                  <div className="text-[11px] text-[var(--color-text-muted)]">
-                    {d.thisDevice ? "This computer" : `Last seen ${relativeTime(d.lastSeenMs, now)}`}
-                  </div>
-                </div>
-                {!d.thisDevice && (
-                  <Tooltip content="Remove this device">
-                    <Button size="sm" variant="danger" aria-label={`Remove ${deviceDisplayName(d)}`} icon={<Trash2 size={13} />}
-                            onClick={() => setRemoving(d)} />
-                  </Tooltip>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <span className="setting-row-desc">Every device that syncs this vault.</span>
       </div>
+      {error ? (
+        <p className="settings-note" data-tone="danger">Couldn't load the devices: {error}</p>
+      ) : !devices ? (
+        <div className="settings-note"><InlineLoading label="Loading devices…" /></div>
+      ) : devices.length === 0 ? (
+        <p className="settings-note">No devices have synced yet.</p>
+      ) : (
+        <ul className="settings-list" aria-label="Synced devices">
+          {devices.map((d) => (
+            <li key={d.id} className="settings-list-item" data-current={d.thisDevice || undefined}>
+              <span className="settings-list-icon" aria-hidden><Monitor size={15} /></span>
+              <div className="settings-list-main">
+                <div className="settings-list-title">
+                  <span className="settings-list-name" data-placeholder={d.name.trim() ? undefined : true}>
+                    {deviceDisplayName(d)}
+                  </span>
+                  {d.thisDevice && <span className="settings-badge">This PC</span>}
+                </div>
+                <div className="settings-list-meta">
+                  {d.thisDevice ? "This computer" : `Last seen ${relativeTime(d.lastSeenMs, now)}`}
+                </div>
+              </div>
+              {!d.thisDevice && (
+                <Tooltip content="Remove this device">
+                  <Button className="settings-btn settings-btn-icon settings-btn-danger" size="sm"
+                          aria-label={`Remove ${deviceDisplayName(d)}`} icon={<Trash2 size={14} />}
+                          onClick={() => setRemoving(d)} />
+                </Tooltip>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${deviceDisplayName(removing)}?`}

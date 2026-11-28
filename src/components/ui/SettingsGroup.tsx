@@ -3,7 +3,8 @@ import { matchesQuery, useSettingsQuery } from "../settings/settingsFilter";
 import { settingDomId } from "../../lib/settingsIndex";
 
 /**
- * A titled group of settings inside a section: a card (bg-secondary, 1px border, hairlines between rows). While the Settings search is filtering, a group whose
+ * A titled group of settings inside a section: the heading sits on the page, the rows sit in one surface below it
+ * (1px border, hairlines between rows). While the Settings search is filtering, a group whose
  * rows are all hidden disappears too (see `.settings-filtering` in styles/settings.css).
  */
 export const SettingsGroup = React.memo(function SettingsGroup({

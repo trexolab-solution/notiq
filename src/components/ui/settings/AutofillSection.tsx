@@ -87,9 +87,9 @@ export const AutofillSection = React.memo(function AutofillSection() {
         description="Load the Notiq extension into Edge, Chrome, Brave or Firefox to fill logins from your vault."
         keywords={["extension", "chrome", "edge", "brave", "firefox", "developer mode", "load unpacked", "autofill", "browser"]}
       >
-        <div className="rounded-lg border border-[var(--color-border)] p-3 flex flex-col gap-2 bg-[var(--color-bg-tertiary)]">
-          <div className="text-sm font-medium text-[var(--color-text)]">Install the browser extension</div>
-          <ol className="list-decimal pl-5 text-xs leading-relaxed text-[var(--color-text-muted)] flex flex-col gap-0.5">
+        <div className="flex flex-col gap-2.5">
+          <span className="setting-row-label">Install the browser extension</span>
+          <ol className="list-decimal pl-5 text-[12.5px] leading-relaxed text-[var(--settings-desc,var(--color-text-muted))] flex flex-col gap-0.5">
             <li>Open your browser's extensions page (buttons below) and turn on <b className="text-[var(--color-text)]">Developer mode</b>.</li>
             <li>Click <b className="text-[var(--color-text)]">Load unpacked</b> and choose the folder shown here.</li>
             <li>Come back and press Refresh below: "Extension last seen" shows when it connected.</li>
@@ -100,7 +100,7 @@ export const AutofillSection = React.memo(function AutofillSection() {
               Notiq release page, unzip it and load that folder instead.
             </p>
           ) : (
-            <div className="flex items-center gap-2 rounded-md px-2 py-1.5 bg-[var(--color-bg)] border border-[var(--color-border)]">
+            <div className="flex items-center gap-2 rounded-lg pl-3 pr-1 py-1 bg-[var(--color-bg)] border border-[var(--color-border)]">
               <code className="flex-1 min-w-0 truncate text-[11px] text-[var(--color-text)]">{extDir ?? "…"}</code>
               <Button className="settings-btn" size="sm" variant="ghost" aria-label="Copy folder path" disabled={!extDir}
                       icon={<Copy size={12} />} onClick={() => extDir && void copy(extDir)}>{copied ? "Copied" : "Copy"}</Button>
@@ -113,7 +113,7 @@ export const AutofillSection = React.memo(function AutofillSection() {
             <Button className="settings-btn" size="sm" icon={<Globe size={12} />} onClick={() => void openBrowser("brave")}>Brave extensions</Button>
             <Button className="settings-btn" size="sm" icon={<Globe size={12} />} onClick={() => void openBrowser("firefox")}>Firefox debugging page</Button>
           </div>
-          <p className="text-[11px] text-[var(--color-text-muted)]">
+          <p className="text-xs leading-relaxed text-[var(--settings-desc,var(--color-text-muted))]">
             After a Notiq update the files in this folder are refreshed; press the reload button on the extension's card in the
             browser to pick them up. <b className="text-[var(--color-text)]">Firefox:</b> this folder is the Chrome-style package. Download <code>notiq-autofill-…-firefox.zip</code> from
             the Notiq release page and unzip it, press the Firefox button above (<code>about:debugging</code>), choose <b className="text-[var(--color-text)]">Load Temporary Add-on…</b> and pick the

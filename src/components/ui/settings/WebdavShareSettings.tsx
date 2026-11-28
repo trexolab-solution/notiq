@@ -115,8 +115,8 @@ export function WebdavShareSettings() {
         </SettingRow>
 
         {info && (
-          <div className="p-4" data-testid="webdav-share-info">
-            <div className="flex flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/40 p-4 sm:flex-row">
+          <div className="px-5 py-4" data-testid="webdav-share-info">
+            <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex shrink-0 flex-col items-center gap-1.5">
                 <QrCode value={qrLogin ? shareLink(info) : info.url} label={qrLogin ? "QR code with the address and password" : "QR code with the address"} />
                 <span className="text-[11px] text-[var(--color-text-muted)]">Scan with the phone's camera</span>
