@@ -13,7 +13,7 @@ export interface FileMenuContext {
   saveTabToFileAs: (id: string) => Promise<boolean>;
   exportPDF: () => void;
   requestClose: (id: string) => void;
-  activeTab?: { id: string; kind: string; isDirty: boolean; filePath?: string } | null;
+  activeTab?: { id: string; kind: string; isDirty: boolean; filePath?: string; newItem?: unknown } | null;
   isMd: boolean;
   isNote: boolean;
 }
@@ -28,7 +28,7 @@ export function buildFileMenuItems(ctx: FileMenuContext): ContextMenuItem[] {
     { type: "item", label: "Open File(s)",   icon: <Files       size={13} />, shortcut: "Ctrl+O",   onClick: onOpenMultiple },
     { type: "item", label: "Open Folder",    icon: <FolderOpen  size={13} />, shortcut: "Ctrl+\u21e7+O", onClick: onOpenFolder },
     { type: "separator" },
-    { type: "item", label: "Save",           icon: <Save        size={13} />, shortcut: "Ctrl+S",   disabled: !isNote || !activeTab?.isDirty,  onClick: () => activeTab && saveTabToFile(activeTab.id) },
+    { type: "item", label: "Save",           icon: <Save        size={13} />, shortcut: "Ctrl+S",   disabled: !isNote || (!activeTab?.isDirty && !activeTab?.newItem),  onClick: () => activeTab && saveTabToFile(activeTab.id) },
     { type: "item", label: "Save As\u2026",       icon: <SaveAll     size={13} />, shortcut: "Ctrl+\u21e7+S", disabled: !isNote || (!!activeTab && isStructuredEntryTab(activeTab)), onClick: () => activeTab && saveTabToFileAs(activeTab.id) },
     { type: "item", label: "Export PDF",     icon: <FileDown    size={13} />, shortcut: "Ctrl+P",   disabled: !isMd,                            onClick: exportPDF },
     { type: "separator" },

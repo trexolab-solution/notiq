@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { discardNewItem, isNewItem, newItemState, NEW_ITEM_DIALOG } from "../../lib/newItem";
 import { CircleCheck, Eye, EyeOff, History, Pencil, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Tooltip } from "../ui/Tooltip";
@@ -95,6 +96,22 @@ function EntryModeButtons({ tab }: { tab: Tab }) {
   const editing = useEntryEditing(tab);
   const [confirming, setConfirming] = useState(false);
 
+  /** Set while "Save / Discard" is asked about a new item. */
+  const [askingNew, setAskingNew] = useState(false);
+
+  const closeNew = async () => {
+    setAskingNew(false);
+    if (await discardNewItem(tab.id)) useAppStore.getState().removeTab(tab.id);
+  };
+
+  const cancel = async () => {
+    const state = isNewItem(tab) ? await newItemState(tab.id) : "saved";
+    if (state === "filled") setAskingNew(true);
+    else if (state === "blank") await closeNew();
+    else if (useAppStore.getState().tabs.find((t) => t.id === tab.id)?.isDirty ?? tab.isDirty) setConfirming(true);
+    else setEntryEditing(tab.id, false);
+  };
+
   const discard = async () => {
     setConfirming(false);
     if (!tab.filePath) return;
@@ -121,13 +138,20 @@ function EntryModeButtons({ tab }: { tab: Tab }) {
   }
   return (
     <>
-      <Tooltip content={tab.isDirty ? "Discard unsaved changes" : "Stop editing"}>
+      <Tooltip content={tab.newItem ? "Leave this new item" : tab.isDirty ? "Discard unsaved changes" : "Stop editing"}>
         <Button size="sm" icon={<X size={13} />} className="shrink-0" disabled={!tab.filePath}
-                onClick={() => { if (tab.isDirty) setConfirming(true); else setEntryEditing(tab.id, false); }}>
+                onClick={() => { void cancel(); }}>
           Cancel
         </Button>
       </Tooltip>
       <EntrySaveButton tab={tab} />
+      {askingNew && (
+        <ConfirmDialog {...NEW_ITEM_DIALOG}
+          onConfirm={() => { setAskingNew(false); void useAppStore.getState().saveTabToFile(tab.id); }}
+          onDiscard={() => { void closeNew(); }}
+          onCancel={() => setAskingNew(false)}
+        />
+      )}
       {confirming && (
         <ConfirmDialog
           title="Discard changes?"

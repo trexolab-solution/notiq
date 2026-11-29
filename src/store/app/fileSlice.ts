@@ -1,3 +1,4 @@
+import { trackTabWork } from "../../lib/tabWork";
 import type { Tab } from "../../types";
 import { isVaultPath } from "../../lib/vault";
 import { scrubMonacoModels } from "../../lib/vaultMemory";
@@ -15,8 +16,17 @@ export type FileSlice = Pick<
 /** File I/O: save, open files and vault entries as tabs, reload from disk. */
 export function createFileSlice({ set, get, persist, updateTab, saveTabImpl }: SliceContext): FileSlice {
   return {
-    saveTabToFile: (id) => saveTabImpl(id, false),
-    saveTabToFileAs: (id) => saveTabImpl(id, true),
+    async saveTabToFile(id, opts) {
+      const saved = await trackTabWork(id, saveTabImpl(id, false));
+      // Saved by the user: from now on closing it never removes it (lib/newItem).
+      if (saved && !opts?.automatic && get().tabs.find((t) => t.id === id)?.newItem) get().setTabNewItem(id, undefined);
+      return saved;
+    },
+    async saveTabToFileAs(id) {
+      const saved = await trackTabWork(id, saveTabImpl(id, true));
+      if (saved && get().tabs.find((t) => t.id === id)?.newItem) get().setTabNewItem(id, undefined);
+      return saved;
+    },
 
     openFilesAsTabs(files) {
       if (files.length === 0) return;

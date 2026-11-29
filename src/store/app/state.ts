@@ -16,6 +16,8 @@ export interface AppState {
   activeTabId: string | null;
   addTab: (overrides?: Partial<Tab>) => void;
   removeTab: (id: string) => void;
+  /** Marks a tab's vault item as new (not yet saved by the user), or no longer so. */
+  setTabNewItem: (id: string, newItem: Tab["newItem"]) => void;
   setActiveTab: (id: string) => void;
   updateTabContent: (id: string, content: string) => void;
   updateTabTitle: (id: string, title: string) => void;
@@ -42,7 +44,8 @@ export interface AppState {
   settingsTarget: SettingsTarget | null;
 
   // file I/O
-  saveTabToFile: (id: string) => Promise<boolean>;
+  /** `automatic`: the app saving on its own (a file was attached), which doesn't make a new vault item a saved one. */
+  saveTabToFile: (id: string, opts?: { automatic?: boolean }) => Promise<boolean>;
   saveTabToFileAs: (id: string) => Promise<boolean>;
   /** Open an already-read list of files as tabs (skips duplicates by filePath). */
   openFilesAsTabs: (files: FileEntry[]) => void;

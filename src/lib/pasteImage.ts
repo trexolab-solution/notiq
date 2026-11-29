@@ -7,6 +7,7 @@ import { attachmentLimitError, vaultAttachmentsUsed } from "./attachmentLimits";
 import { resolveVaultDir } from "./vaultDir";
 import { bytesToBase64, isVaultPath, vaultAttachAdd, vaultAttachList, vaultErrorMessage } from "./vault";
 import { vaultImageMarkdown } from "./vaultImages";
+import { trackTabWork } from "./tabWork";
 
 const MIME_TO_EXT: Record<string, string> = {
   "image/png":     "png",
@@ -77,7 +78,8 @@ export async function handlePastedImage(
   const tab = useAppStore.getState().tabs.find((t) => t.id === tabId);
   if (!tab) return;
   if (tab.filePath && isVaultPath(tab.filePath)) {
-    await handlePastedVaultImage(editor, tab.filePath, blob);
+    // Tracked: closing a new item waits until the image is on it (lib/tabWork).
+    await trackTabWork(tabId, handlePastedVaultImage(editor, tabId, tab.filePath, blob));
     return;
   }
 
@@ -109,6 +111,7 @@ export async function handlePastedImage(
  */
 async function handlePastedVaultImage(
   editor: monaco.editor.IStandaloneCodeEditor,
+  tabId: string,
   path: string,
   blob: Blob,
 ): Promise<void> {
@@ -120,6 +123,9 @@ async function handlePastedVaultImage(
     const name = nextImageFilename(existing.map((a) => a.name), extFromMime(blob.type));
     // Bytes live only in this scope: read → encode → send.
     const meta = await vaultAttachAdd(path, name, bytesToBase64(await blobToBytes(blob)));
+    // A new item remembers which files this tab put on it (lib/newItem).
+    const fresh = useAppStore.getState().tabs.find((t) => t.id === tabId)?.newItem;
+    if (fresh) useAppStore.getState().setTabNewItem(tabId, { ...fresh, files: [...fresh.files, meta.id] });
     const sel = editor.getSelection();
     if (sel) editor.executeEdits("paste-image", [{ range: sel, text: vaultImageMarkdown(meta.id) }]);
   } catch (e) {

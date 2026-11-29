@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 
+import { isNewItem, NEW_ITEM_DIALOG } from "../../lib/newItem";
 import { ContextMenu } from "../ui/ContextMenu";
 import { CommandPalette, type Command } from "../ui/CommandPalette";
 import { GlobalSearch } from "../ui/GlobalSearch";
@@ -119,7 +120,10 @@ export function AppOverlays({
       )}
 
       {pendingTab && (
-        pendingTab.kind === "whiteboard" ? (
+        isNewItem(pendingTab) ? (
+          <ConfirmDialog {...NEW_ITEM_DIALOG} detail={pendingTab.title} onConfirm={() => { void handleSaveAndClose(); }}
+                         onDiscard={handleDiscardAndClose} onCancel={handleCancelClose} />
+        ) : pendingTab.kind === "whiteboard" ? (
           <ConfirmDialog
             title="Close whiteboard?"
             message="This whiteboard has drawings. Closing the tab will permanently delete the canvas data."

@@ -81,6 +81,10 @@ export interface Tab {
   /** Secure Vault: a reusable "preview" tab (italic title, VS Code style) opened by a single click in
    *  the vault sidebar. The next single click replaces it unless it was edited, double-clicked or pinned. */
   isPreview?: boolean;
+  /** A vault item the user hasn't saved yet (lib/newItem): `blank` is how it started, `stored` what this tab last
+   *  wrote to the vault, `files` the attachments this tab added. It lives only while the tab stays unlocked: it is
+   *  never persisted and a lock drops it, after which the item counts as saved and is never removed by closing. */
+  newItem?: { blank: string; stored: string; files: string[] };
   /** App-generated read-only page (e.g. "What's New"): nothing worth saving, so closing it never asks. */
   transient?: boolean;
   /** `files` tab: which saved SSH entry it browses and how it signs in (no secrets; the backend reads them). Never persisted. */

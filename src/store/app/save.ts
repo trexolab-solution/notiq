@@ -51,6 +51,7 @@ export function createSaveTab({ get, persist, updateTab }: Omit<SliceContext, "s
     const untouched = cur.content === tab.content;
     updateTab(tab.id, {
       vaultExt: ext,
+      ...(cur.newItem ? { newItem: { ...cur.newItem, stored: content } } : {}),
       attachments,
       ...(untouched ? { content, isDirty: hasCodeDraft(tab.id) } : {}),
       updatedAt: Date.now(),
@@ -113,6 +114,8 @@ export function createSaveTab({ get, persist, updateTab }: Omit<SliceContext, "s
       }
       // Not awaited: the save never waits on (or fails because of) the image cleanup.
       void sweepUnusedVaultImages(path, tab.content);
+      const fresh = get().tabs.find((t) => t.id === id)?.newItem;
+      if (fresh) updateTab(id, { newItem: { ...fresh, stored: tab.content } });
     } else {
       await writeFile(path, tab.content);
       vaultExt = undefined;

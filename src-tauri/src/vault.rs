@@ -787,6 +787,17 @@ pub fn vault_trash(state: State<'_, VaultState>, path: String) -> Result<(), Str
     })
 }
 
+/// Removes a new item the user gave up before ever saving it (see [`vdb::Db::discard_new`]). False: it holds
+/// something the caller didn't put there, so it was kept.
+#[tauri::command]
+pub fn vault_discard_new(state: State<'_, VaultState>, path: String, expected: String, files: Vec<String>) -> Result<bool, String> {
+    let expected = Zeroizing::new(expected);
+    state.with_db(|db, root, _, _| {
+        let removed = db.discard_new(&vdb::rel_from_full(root, &path)?, &expected, &files)?;
+        Ok((removed, removed))
+    })
+}
+
 #[tauri::command]
 pub fn vault_restore(state: State<'_, VaultState>, path: String) -> Result<(), String> {
     state.with_db(|db, root, _, _| {

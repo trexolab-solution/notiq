@@ -160,7 +160,7 @@ export function createVaultSlice({ set, get, persist, updateTab, saveTabImpl }: 
       const vaultTabIds = get().tabs.filter((t) => isVaultPath(t.filePath)).map((t) => t.id);
       set((s) => ({
         tabs: s.tabs.map((t) =>
-          isVaultPath(t.filePath) ? { ...t, content: "", isDirty: false, vaultLocked: true } : t,
+          isVaultPath(t.filePath) ? { ...t, content: "", isDirty: false, vaultLocked: true, newItem: undefined } : t,
         ),
       }));
       persist();

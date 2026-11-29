@@ -12,7 +12,7 @@ export type TabsSlice = Pick<
   AppState,
   | "tabs" | "activeTabId" | "addTab" | "removeTab" | "setActiveTab" | "updateTabContent" | "updateTabTitle"
   | "updateTabCursor" | "updateTabScroll" | "updateTabEditorMode" | "markTabClean" | "addAttachment"
-  | "togglePinTab" | "reorderTabs"
+  | "togglePinTab" | "reorderTabs" | "setTabNewItem"
 >;
 
 /** Open tabs: add, close, edit, pin and reorder. */
@@ -101,6 +101,11 @@ export function createTabsSlice({ set, get, persist, updateTab }: SliceContext):
     updateTabEditorMode(id, mode) {
       updateTab(id, { editorMode: mode });
       persist();
+    },
+
+    setTabNewItem(id, newItem) {
+      // Not a preview tab: a click elsewhere must not replace it and leave a blank item behind.
+      updateTab(id, { newItem, ...(newItem ? { isPreview: false } : {}) });
     },
 
     markTabClean(id) {

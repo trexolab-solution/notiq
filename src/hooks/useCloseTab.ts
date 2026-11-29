@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAppStore } from "../store";
 import type { Tab } from "../types";
 import { closeDecision } from "../lib/closeGuard";
+import { discardNewItem, isNewItem, newItemState } from "../lib/newItem";
 
 export interface CloseTabControls {
   /** The tab currently awaiting close-confirmation (null = no dialog). */
@@ -43,13 +44,31 @@ export function useCloseTab(): CloseTabControls {
   const removeTab     = useAppStore((s) => s.removeTab);
   const saveTabToFile = useAppStore((s) => s.saveTabToFile);
 
-  const [pendingTab, setPendingTab] = useState<Tab | null>(null);
+  // Only the id is kept: a copy of the tab would hold its text after a lock, and would go stale.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const pendingTab = tabs.find((t) => t.id === pendingId && !t.vaultLocked) ?? null;
+  useEffect(() => { if (pendingId && !pendingTab) setPendingId(null); }, [pendingId, pendingTab]);
 
   const requestClose = useCallback((id: string) => {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
     const decision = closeDecision(tab, whiteboardHasContent);
-    if (decision === "confirm") setPendingTab(tab);
+    if (decision !== "blocked" && isNewItem(tab)) {
+      void (async () => {
+        const state = await newItemState(id);
+        if (state === "filled") setPendingId(id);
+        else if (state === "blank") { if (await discardNewItem(id)) removeTab(id); }
+        else {
+          // Saved meanwhile: ask only if there are edits since.
+          const now = useAppStore.getState().tabs.find((t) => t.id === id);
+          if (!now) return;
+          if (closeDecision(now, whiteboardHasContent) === "confirm") setPendingId(id);
+          else removeTab(id);
+        }
+      })();
+      return;
+    }
+    if (decision === "confirm") setPendingId(id);
     else if (decision === "close") removeTab(id);
   }, [tabs, removeTab]);
 
@@ -57,16 +76,19 @@ export function useCloseTab(): CloseTabControls {
     if (!pendingTab) return;
     const saved = await saveTabToFile(pendingTab.id);
     // Only close if the save completed (user didn't cancel the file-picker)
-    if (saved) { removeTab(pendingTab.id); setPendingTab(null); }
+    if (saved) { removeTab(pendingTab.id); setPendingId(null); }
   }, [pendingTab, saveTabToFile, removeTab]);
 
   const handleDiscardAndClose = useCallback(() => {
     if (!pendingTab) return;
-    removeTab(pendingTab.id);
-    setPendingTab(null);
+    const { id } = pendingTab;
+    setPendingId(null);
+    // A new item is removed with its tab; a saved one only loses the edits.
+    if (isNewItem(pendingTab)) void discardNewItem(id).then((close) => { if (close) removeTab(id); });
+    else removeTab(id);
   }, [pendingTab, removeTab]);
 
-  const handleCancelClose = useCallback(() => setPendingTab(null), []);
+  const handleCancelClose = useCallback(() => setPendingId(null), []);
 
   return { pendingTab, requestClose, handleSaveAndClose, handleDiscardAndClose, handleCancelClose };
 }

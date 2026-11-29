@@ -69,12 +69,17 @@ export async function createVaultEntryAt(kind: NewEntryKind, path: string): Prom
 
 async function writeAndOpen(kind: NewEntryKind, path: string) {
   const title = nameOf(path);
-  if (kind === "note") await vaultWriteFile(path, "", "md");
-  else if (kind === "login") await vaultWriteFile(path, serializeLogin(emptyLogin(title)), LOGIN_EXT);
-  else if (kind === "codes") await vaultWriteFile(path, serializeCodes(emptyCodes(title)), CODES_EXT);
-  else await vaultWriteFile(path, serializeSecret(emptySecret(kind, title)), SECRET_KINDS[kind].ext);
+  const [blank, ext] = kind === "note" ? ["", "md"]
+    : kind === "login" ? [serializeLogin(emptyLogin(title)), LOGIN_EXT]
+    : kind === "codes" ? [serializeCodes(emptyCodes(title)), CODES_EXT]
+    : [serializeSecret(emptySecret(kind, title)), SECRET_KINDS[kind].ext];
+  await vaultWriteFile(path, blank, ext);
   window.dispatchEvent(new Event(VAULT_DIR_EVENT));
   if (kind !== "note") markNewEntry(path); // its form opens with the Name field focused
   useAppStore.getState().openFilesAsTabs([await readFileEntry(path)]);
   if (await useVaultStore.getState().ensureUnlocked()) await useAppStore.getState().unlockVaultTabs();
+  // New until the user saves it: closing or cancelling it before then removes it (lib/newItem).
+  const norm = path.replace(/\\/g, "/");
+  const opened = useAppStore.getState().tabs.find((t) => t.filePath === norm);
+  if (opened) useAppStore.getState().setTabNewItem(opened.id, { blank, stored: blank, files: [] });
 }

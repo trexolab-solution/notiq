@@ -10,8 +10,9 @@ export function createPersist(get: StoreApi<AppState>["getState"]) {
     const { tabs, activeTabId, themeId } = get();
     // Secure Vault: decrypted content must never reach IndexedDB. Persist vault
     // tabs as locked shells; they re-open locked and decrypt from the .nqv file.
+    // (`newItem` never leaves memory: after a restart no item may be removed just by closing its tab.)
     const safeTabs = tabs.map((t) =>
-      isVaultPath(t.filePath) ? { ...t, content: "", isDirty: false, vaultLocked: true } : t,
+      isVaultPath(t.filePath) ? { ...t, content: "", isDirty: false, vaultLocked: true, newItem: undefined } : t,
     );
     // A file manager's connection ends with the app, so its tab is not restored (and never the active one).
     const saved = withoutFilesTabs(safeTabs);

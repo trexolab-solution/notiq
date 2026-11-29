@@ -86,6 +86,9 @@ export const vaultMkdir       = (path: string) => invoke<void>("vault_mkdir", { 
 export const vaultRename      = (from: string, to: string) => invoke<void>("vault_rename", { from, to }).then(changed);
 export const vaultTrash       = (path: string) => invoke<void>("vault_trash", { path }).then(changed);
 export const vaultRestore     = (path: string) => invoke<void>("vault_restore", { path }).then(changed);
+/** Removes a new item that was never saved by the user. False: it changed since, and was kept. */
+export const vaultDiscardNew = (path: string, expected: string, files: string[]) =>
+  invoke<boolean>("vault_discard_new", { path, expected, files }).then(changed);
 export const vaultPurge       = (path: string) => invoke<void>("vault_purge", { path }).then(changed);
 export const vaultEmptyTrash  = () => invoke<void>("vault_empty_trash").then(changed);
 export const vaultSetTags     = (path: string, tags: string[]) => invoke<void>("vault_set_tags", { path, tags }).then(changed);

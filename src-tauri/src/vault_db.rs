@@ -719,6 +719,26 @@ impl Db {
         ids.len()
     }
 
+    /// Removes the one live file at `rel` that was only just made and then given up: it skips the recycle bin and
+    /// becomes a tombstone, as a purge does. Nothing happens (`Ok(false)`) unless it is still only what the caller
+    /// made: exactly `expected` as content, no tags, no star, and no attachment outside `own_files`. So something added
+    /// since, here or on another device, keeps it. Items in the bin are never touched, whatever their name.
+    /// (An edit made elsewhere that this vault hasn't seen yet still beats the removal when they merge.)
+    pub fn discard_new(&mut self, rel: &str, expected: &str, own_files: &[String]) -> Result<bool, String> {
+        let id = self.live_id(rel, false).map(str::to_string).ok_or("Nothing to delete")?;
+        let only_ours = self.entries.get(&id).is_some_and(|e| {
+            e.content == expected && e.tags.is_empty() && !e.starred && e.live_attachments().all(|a| own_files.contains(&a.id))
+        });
+        if !only_ours {
+            return Ok(false);
+        }
+        let at = self.tick();
+        if let Some(e) = self.entries.get_mut(&id) {
+            e.entomb(&at);
+        }
+        Ok(true)
+    }
+
     /// Permanently delete a TRASHED note or folder tree (it becomes a tombstone with its content,
     /// history and attachments wiped). Live entries are never touched.
     pub fn purge(&mut self, rel: &str) -> Result<(), String> {
@@ -1391,6 +1411,36 @@ pub fn save_db(root: &Path, db: &mut Db, key: &VaultKey, vault_id: &[u8; VAULT_I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn giving_up_a_new_item_removes_only_that_one_and_only_as_it_was_stored() {
+        let mut db = Db::new();
+        db.device = "a".repeat(32);
+        db.put("New login.nqv", "login", "old, in the bin").unwrap();
+        db.trash("New login.nqv").unwrap();
+        db.put("New login.nqv", "login", "blank").unwrap();
+        db.put("Other.nqv", "login", "blank").unwrap();
+
+        assert_eq!(db.discard_new("New login.nqv", "something else", &[]), Ok(false), "changed since: kept");
+        assert!(db.get("New login.nqv").is_some());
+        db.set_starred("New login.nqv", true).unwrap();
+        assert_eq!(db.discard_new("New login.nqv", "blank", &[]), Ok(false), "starred: kept");
+        db.set_starred("New login.nqv", false).unwrap();
+        db.set_tags("New login.nqv", vec!["work".into()]).unwrap();
+        assert_eq!(db.discard_new("New login.nqv", "blank", &[]), Ok(false), "tagged: kept");
+        db.set_tags("New login.nqv", vec![]).unwrap();
+        let mine = db.attach_add("New login.nqv", "a.txt", "aGk=").unwrap().id;
+        let theirs = db.attach_add("New login.nqv", "b.txt", "aGk=").unwrap().id;
+        assert_eq!(db.discard_new("New login.nqv", "blank", std::slice::from_ref(&mine)), Ok(false), "a file from elsewhere: kept");
+        db.attach_remove("New login.nqv", &theirs).unwrap();
+        assert_eq!(db.discard_new("New login.nqv", "blank", &[mine]), Ok(true));
+        assert!(db.get("New login.nqv").is_none());
+        let binned: Vec<&str> = db.entries.values().filter(|e| e.is_trashed()).map(|e| e.content.as_str()).collect();
+        assert_eq!(binned, ["old, in the bin"], "a binned item of the same name is untouched, and nothing new is binned");
+        assert!(db.get("Other.nqv").is_some());
+        assert!(db.discard_new("New login.nqv", "blank", &[]).is_err());
+        assert!(db.discard_new("Nothing.nqv", "", &[]).is_err());
+    }
     use crate::vault_core::{create_vault, KdfParams};
 
     fn keys() -> (VaultKey, [u8; VAULT_ID_LEN]) {

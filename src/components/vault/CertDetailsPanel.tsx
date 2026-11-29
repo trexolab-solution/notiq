@@ -8,6 +8,7 @@ import { CopyIconButton } from "./CopyIconButton";
 import { InlineLoading } from "../ui/Loading";
 import { useAppStore } from "../../store";
 import { setEntryEditing, useEntryUi } from "../../lib/entryUi";
+import { trackTabWork } from "../../lib/tabWork";
 import { isVaultPath, VAULT_CHANGED_EVENT, vaultAttachList, vaultCertExport, vaultCertInspect, vaultErrorMessage, vaultReadFile } from "../../lib/vault";
 import {
   CERT_EXT, expiryAt, expiryText, exportName, FORMAT_LABEL, inspectMessage, isCertFile, mergeDetails, parseDetails, withDetails,
@@ -57,7 +58,7 @@ async function keep(tabId: string, files: AttachedFile[], read: FileDetails[]): 
   useAppStore.getState().updateTabContent(tabId, next);
   // With edits under way, the details are saved with them, by the user's own Save.
   if (hadEdits) return;
-  if (await useAppStore.getState().saveTabToFile(tabId)) {
+  if (await useAppStore.getState().saveTabToFile(tabId, { automatic: true })) {
     if (editing) setEntryEditing(tabId, true); // saving the details doesn't end the user's editing
   }
 }
@@ -192,7 +193,7 @@ export function CertDetailsPanel({ tab }: { tab: Tab }) {
       setMessages(failed);
       setLatest(read);
       setReading(false);
-      await keep(tab.id, files, read);
+      await trackTabWork(tab.id, keep(tab.id, files, read));
     })();
     return () => { run.current++; };
   }, [files, settled, tab.id]);

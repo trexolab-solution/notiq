@@ -15,10 +15,12 @@ export function EntrySaveButton({ tab }: { tab: Tab }) {
     setSaving(true);
     try { await useAppStore.getState().saveTabToFile(tab.id); } finally { setSaving(false); }
   };
+  // A new item isn't "saved" until the user says so, even when the app already stored it.
+  const toSave = !!tab.isDirty || !!tab.newItem;
   return (
-    <Tooltip content={tab.isDirty ? "Save changes" : "No unsaved changes"} shortcut="Ctrl+S">
-      <Button size="sm" variant={tab.isDirty ? "primary" : "ghost"} icon={<Save size={13} />}
-              disabled={!tab.isDirty || !tab.filePath} loading={saving} loadingText="Saving…"
+    <Tooltip content={tab.newItem ? "Save this new item" : tab.isDirty ? "Save changes" : "No unsaved changes"} shortcut="Ctrl+S">
+      <Button size="sm" variant={toSave ? "primary" : "ghost"} icon={<Save size={13} />}
+              disabled={!toSave || !tab.filePath} loading={saving} loadingText="Saving…"
               onClick={() => void save()}>
         Save
       </Button>

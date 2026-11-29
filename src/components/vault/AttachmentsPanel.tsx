@@ -10,6 +10,7 @@ import { Spinner } from "../ui/Loading";
 import { Section } from "./EntryParts";
 import { useEntryReadOnly } from "./entryContext";
 import { setEntryEditing } from "../../lib/entryUi";
+import { trackTabWork } from "../../lib/tabWork";
 import { AttachmentIcon, AttachmentPreview } from "./AttachmentPreview";
 import { RowActions, RowIconButton, useAnnouncer, useLatest, useListFocus, useUndoToast } from "./ListEditor";
 import { useAppStore } from "../../store";
@@ -45,7 +46,7 @@ async function ensureSaved(tabId: string): Promise<string | null> {
   const cur = st.tabs.find((t) => t.id === tabId);
   if (!cur || !isVaultPath(cur.filePath)) return null;
   if (cur.isDirty) {
-    if (!(await st.saveTabToFile(tabId))) return null;
+    if (!(await st.saveTabToFile(tabId, { automatic: true }))) return null;
     setEntryEditing(tabId, true); // this save is a step of attaching, not the end of editing
   }
   // Saving can rename the entry to its Name, so read the path again.
@@ -210,6 +211,9 @@ function AttachmentsPanelInner({ tab, hint, fileTypes }: AttachmentsProps) {
           const meta = await vaultAttachAdd(target, job.name, bytesToBase64(await readFile(paths[i])));
           count++; used += info.size;
           lastAdded = meta.id;
+          // A new item remembers which files this tab put on it (lib/newItem).
+          const added = useAppStore.getState().tabs.find((t) => t.id === tab.id)?.newItem;
+          if (added) useAppStore.getState().setTabNewItem(tab.id, { ...added, files: [...added.files, meta.id] });
           setJobs((js) => js.filter((j) => j.key !== job.key));
         } catch (e) {
           const f = { ...job, status: "error" as const, error: errorText(e) };
@@ -239,12 +243,15 @@ function AttachmentsPanelInner({ tab, hint, fileTypes }: AttachmentsProps) {
     if (added) toast.success(added === 1 ? "Attachment added" : `${added} attachments added`);
   };
 
+  /** Files being added: closing a new item waits for them (lib/tabWork). */
+  const attachTracked = (paths: string[]) => trackTabWork(tab.id, attach(paths));
+
   const pick = async () => {
     if (busyRef.current) { announce("Still adding files. Try again when that finishes."); return; }
     const filters = fileTypes && [{ name: "Supported files", extensions: fileTypes }, { name: "All files", extensions: ["*"] }];
     const picked = await open({ multiple: true, directory: false, title: `Attach files to ${name}`, ...(filters ? { filters } : {}) });
     const files = typeof picked === "string" ? [picked] : Array.isArray(picked) ? picked : [];
-    await attach(files);
+    await attachTracked(files);
   };
 
   // ── Drag and drop (OS files, routed by the global handler in hooks/useAppStartup) ──
@@ -259,7 +266,7 @@ function AttachmentsPanelInner({ tab, hint, fileTypes }: AttachmentsProps) {
     enabled: canDrop,
     onDrop: (paths) => {
       sectionRef.current?.scrollIntoView?.({ block: "nearest" });
-      void attach(paths);
+      void attachTracked(paths);
     },
   });
 
