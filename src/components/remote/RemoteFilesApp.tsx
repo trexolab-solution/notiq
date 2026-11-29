@@ -9,15 +9,25 @@ import logoUrl from "../../assets/logo.png";
 import { parseFilesHash } from "../../lib/remoteFilesWindow";
 import { dragLeave, dragMove, dropAt } from "../../lib/dropTargets";
 import { applyTheme } from "../../lib/themes";
+import { initVaultLockMirror, useVaultLocked } from "../../store/vaultStore";
+import { FilesWindowUnlockDialog } from "./FilesWindowUnlockDialog";
+import { openTerminalInMainWindow } from "../../lib/terminalFromFiles";
 
 /**
  * The remote file manager in a window of its own (opened from the sidebar or the setting "Open file manager in:
  * New window"). It mounts only the file manager: none of the main window's hooks (auto-lock, updater, tour).
- * The vault stays unlocked and the connection lives in the backend, so it works exactly like the tab.
+ * The connection lives in the backend, so it works like the tab. It follows the vault: while it is locked the
+ * file manager is behind the lock curtain, here too.
  */
 export default function RemoteFilesApp() {
   const target = useMemo(() => parseFilesHash(window.location.hash), []);
   const [, setTheme] = useState(0);
+  const locked = useVaultLocked();
+  const [unlocking, setUnlocking] = useState(false);
+
+  useEffect(() => initVaultLockMirror(), []);
+  // Unlocked in the main window while this dialog was open: nothing is left to ask.
+  useEffect(() => { if (!locked) setUnlocking(false); }, [locked]);
 
   // The theme of the main window, now and when it changes.
   useEffect(() => {
@@ -66,7 +76,8 @@ export default function RemoteFilesApp() {
         </div>
         <div className="header-right"><WindowControls onClose={() => void appWin?.close()} /></div>
       </header>
-      <div className="flex-1 min-h-0"><RemoteFilesPanel target={target} /></div>
+      <div className="flex-1 min-h-0"><RemoteFilesPanel target={target} onUnlock={() => setUnlocking(true)} onOpenTerminal={openTerminalInMainWindow} /></div>
+      {unlocking && locked && <FilesWindowUnlockDialog onClose={() => setUnlocking(false)} />}
     </div>
   );
 }

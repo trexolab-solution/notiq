@@ -928,9 +928,21 @@ mod commands {
     pub struct SftpState {
         sessions: Mutex<HashMap<u32, Arc<Sftp>>>,
         transfers: Mutex<HashMap<u32, Arc<AtomicBool>>>,
+        /// Counts `end_all`. A sign-in that began before the last one is dropped, not kept.
+        ended: std::sync::atomic::AtomicU64,
     }
 
     impl SftpState {
+        /// Closes every file-manager connection and stops its transfers.
+        pub fn end_all(&self) {
+            for cancel in self.transfers.lock().unwrap_or_else(|e| e.into_inner()).values() {
+                cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            self.ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            sessions.clear();
+        }
+
         fn session(&self, id: u32) -> Result<Arc<Sftp>, String> {
             self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
                 .ok_or_else(|| "The connection to the server was closed. Reconnect to continue.".to_string())
@@ -947,13 +959,20 @@ mod commands {
     #[tauri::command]
     pub async fn sftp_open(id: u32, path: String, auth: String, trust: Option<UnknownHost>, app: AppHandle,
                            state: State<'_, SftpState>, vault: State<'_, crate::vault::VaultState>) -> Result<Opened, String> {
+        let began = state.ended.load(std::sync::atomic::Ordering::SeqCst);
         let session = crate::ssh_connect::load_session(&vault, &path, crate::ssh_connect::Auth::parse(&auth)?)?;
         let title = session.title.clone();
         let connect = Connect::from_session(session)?;
         let known = KnownHosts::new(app.path().app_data_dir().map_err(|e| e.to_string())?.join("ssh_known_hosts.json"));
         let sftp = Arc::new(open_approved(connect, known, trust).await?);
         let home = sftp.home().await?;
-        state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(id, sftp);
+        {
+            let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            if state.ended.load(std::sync::atomic::Ordering::SeqCst) != began {
+                return Err("The vault changed while connecting. Connect again.".into());
+            }
+            sessions.insert(id, sftp);
+        }
         Ok(Opened { title, home })
     }
 

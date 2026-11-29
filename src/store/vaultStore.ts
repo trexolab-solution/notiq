@@ -12,6 +12,8 @@ interface VaultUiState {
   exists: boolean;
   /** The vault key is currently held in memory. */
   unlocked: boolean;
+  /** It locked (or this window was told it is locked) and hasn't been unlocked since. */
+  sealed: boolean;
   /** Which dialog is open (null = none). */
   dialog: VaultDialogMode | null;
   /** The "back up your vault" dialog (onboarding / reminder). */
@@ -36,6 +38,8 @@ let waiters: Array<(ok: boolean) => void> = [];
 // vault on its own, and the main window has to follow without redoing work it did itself.
 
 export const VAULT_STATE_EVENT = "vault:state-changed";
+/** The backend ended the server sessions because the vault was swapped (`vault::SESSIONS_ENDED_EVENT`). */
+export const VAULT_SESSIONS_ENDED_EVENT = "vault:sessions-ended";
 /** The autofill prompt window wrote to the vault (a saved login): refresh the tree and open tabs. */
 export const VAULT_ENTRIES_EVENT = "vault:entries-changed";
 
@@ -86,6 +90,45 @@ export function initVaultStateSync(self = "main"): () => void {
   };
 }
 
+/**
+ * Whether live server sessions go behind the lock curtain. Before the status is first known nothing is locked yet.
+ * After a lock only an unlock lifts it: `sealed` holds even if the vault's key file then goes missing.
+ */
+export const isVaultCurtained = (s: Pick<VaultUiState, "exists" | "unlocked" | "sealed">): boolean => !s.unlocked && (s.sealed || s.exists);
+export const useVaultLocked = (): boolean => useVaultStore(isVaultCurtained);
+
+/**
+ * For a window that only has to know whether the vault is locked (the file manager's own window): follows every
+ * lock and unlock, wherever it happens. If the state can't be read it counts as locked. Returns the unsubscribe.
+ */
+export function initVaultLockMirror(): () => void {
+  let dead = false;
+  let heard = false;
+  let off: (() => void) | undefined;
+  const apply = (unlocked: boolean) => {
+    useVaultStore.setState({ exists: true, sealed: !unlocked });
+    useVaultStore.getState().setUnlocked(unlocked);
+  };
+  void (async () => {
+    try {
+      // Listening comes first, so a lock that lands while the status is being read isn't missed.
+      const un = await listen<VaultStateEvent>(VAULT_STATE_EVENT, (e) => {
+        if (typeof e.payload?.unlocked !== "boolean") return;
+        heard = true;
+        apply(e.payload.unlocked);
+      });
+      if (dead) { un(); return; }
+      off = un;
+      const s = await vaultStatus();
+      if (!dead && !heard) apply(s.unlocked);
+    } catch (e) {
+      console.warn("vault: couldn't follow the lock state", e);
+      if (!dead) apply(false);
+    }
+  })();
+  return () => { dead = true; off?.(); };
+}
+
 /** Unsaved secrets held in memory: recovery codes waiting in their box, and forms left in Edit mode. */
 function forgetUnsaved(): void {
   clearAllCodeDrafts();
@@ -98,7 +141,7 @@ async function readStatus(set: (s: Partial<VaultUiState>) => void, get: () => Va
     await ensureVaultDir(); // tells the backend where vault.nqdb lives, before any vault command
     const wasUnlocked = get().unlocked;
     const s = await vaultStatus();
-    set({ exists: s.exists, unlocked: s.unlocked });
+    set({ exists: s.exists, unlocked: s.unlocked, ...(s.unlocked ? { sealed: false } : wasUnlocked ? { sealed: true } : {}) });
     return wasUnlocked && !s.unlocked;
   } catch (e) {
     console.warn("vault: status failed", e);
@@ -109,6 +152,7 @@ async function readStatus(set: (s: Partial<VaultUiState>) => void, get: () => Va
 export const useVaultStore = create<VaultUiState>((set, get) => ({
   exists: false,
   unlocked: false,
+  sealed: false,
   dialog: null,
 
   async refresh() {
@@ -118,7 +162,7 @@ export const useVaultStore = create<VaultUiState>((set, get) => ({
   setUnlocked(unlocked) {
     // Whichever way it locked (here, another window, the backend's auto-lock): unsaved secrets in memory go.
     if (!unlocked) forgetUnsaved();
-    set(unlocked ? { unlocked, exists: true } : { unlocked });
+    set((s) => (unlocked ? { unlocked, exists: true, sealed: false } : { unlocked, sealed: s.sealed || s.unlocked }));
   },
 
   setDialog(mode) { set({ dialog: mode }); },

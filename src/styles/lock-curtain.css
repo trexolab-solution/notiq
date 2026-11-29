@@ -1,0 +1,109 @@
+/* The curtain over a live SSH terminal or file manager while the vault is locked (LockCurtain.tsx). */
+
+.lock-curtain-host {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lock-curtain-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Frosted glass: the shape of the screen shows through, its text doesn't. The blur is on the content itself, so it
+   holds even where a backdrop filter wouldn't; the tint on top takes the rest of the contrast away. */
+.lock-curtain-content.is-locked {
+  filter: blur(8px);
+  user-select: none;
+  pointer-events: none;
+}
+
+/* A frame has a page of its own, with its own keys and menu: it is taken off screen (it stays loaded). */
+.lock-curtain-content.is-locked iframe {
+  visibility: hidden;
+}
+
+/* Printing the window never prints what is behind the curtain. */
+@media print {
+  .lock-curtain-content.is-locked { visibility: hidden; }
+}
+
+.lock-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 40; /* above everything inside the pane, below every dialog */
+  display: flex;
+  overflow: auto;
+  padding: 12px;
+  background: color-mix(in srgb, var(--color-editor-bg) 42%, transparent);
+  container-type: size;
+  animation: lock-curtain-in 0.16s ease-out;
+}
+
+.lock-curtain-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto; /* centres, and stays reachable by scrolling when the pane is tiny */
+  max-width: 20rem;
+  text-align: center;
+}
+
+.lock-curtain-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+  border-radius: 999px;
+  background: var(--color-bg-secondary);
+  color: var(--color-primary);
+}
+
+.lock-curtain-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.lock-curtain-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text);
+  opacity: 0.8;
+}
+
+.lock-curtain-unlock {
+  justify-content: center;
+  min-width: 8.5rem;
+  margin-top: 14px;
+}
+
+/* A short terminal panel: only what is needed to get back in. */
+@container (max-height: 170px) {
+  .lock-curtain-icon,
+  .lock-curtain-note { display: none; }
+  .lock-curtain-unlock { margin-top: 8px; }
+}
+
+@keyframes lock-curtain-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lock-curtain { animation: none; }
+}

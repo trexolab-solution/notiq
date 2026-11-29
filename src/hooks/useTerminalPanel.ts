@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useAppStore } from "../store";
 import { onSshRequest } from "../lib/sshTerminalRequest";
+import { initTerminalRequests } from "../lib/terminalFromFiles";
 import type { TerminalPanelHandle } from "../components/terminal/TerminalPanel";
 import type { TerminalLayout } from "../types";
 
@@ -123,6 +124,9 @@ export function useTerminalPanel(): UseTerminalPanelResult {
 
   // A saved SSH entry asked for a terminal session: show the panel (the panel itself opens the tab).
   useEffect(() => onSshRequest(() => { setMounted(true); setIsOpen(true); }), []);
+
+  // …also one sent from a file manager that has a window of its own.
+  useEffect(() => initTerminalRequests(), []);
 
   // Fit + focus xterm when the panel becomes visible.
   useEffect(() => {

@@ -231,6 +231,7 @@ mod term {
     const MAX_TERMINAL_INPUT: usize = 16384; // 16 KB
     const MAX_TERMINAL_COLS: u16 = 300;
     const MAX_TERMINAL_ROWS: u16 = 100;
+    const ID_IN_USE: &str = "That terminal is already running. Close this one and open a new terminal.";
 
     /// Wrapper for `Box<dyn MasterPty>` to allow sending across threads.
     ///
@@ -253,6 +254,16 @@ mod term {
     pub struct AppTerminal(pub(super) Arc<Mutex<HashMap<u32, TermState>>>);
 
     impl AppTerminal {
+        /// Ends every session. A page that is (re)loading has lost its panes, and with them what says which are SSH.
+        pub fn end_all(&self) {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+
+        /// Ends every SSH session; local shells keep running. Each one then reports `terminal-exit`.
+        pub fn end_ssh(&self) {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, s| !matches!(s, TermState::Ssh(_)));
+        }
+
         pub fn new() -> Self {
             AppTerminal(Arc::new(Mutex::new(HashMap::new())))
         }
@@ -280,8 +291,10 @@ mod term {
         }
         let mut guard = state.0.lock()
             .map_err(|_| "Terminal state lock poisoned".to_string())?;
+        // Never attach to a running session: a local-shell pane (which has no lock curtain) handed the id of an SSH
+        // session would control that server. A pane ends its session (`terminal_kill`) before starting another.
         if guard.contains_key(&id) {
-            return Ok(String::new()); // already running — idempotent
+            return Err(ID_IN_USE.to_string());
         }
 
         // A saved SSH entry runs in the built-in SSH client instead of a local shell; its secrets are read here,
@@ -1079,6 +1092,16 @@ pub fn run() {
         sync::markers::sync_markers_clear_all,
     ]);
 
+    // The main page starting to load (also a reload) has no terminal panes yet: whatever is still running belongs
+    // to panes that are gone, and must not be reachable from new ones.
+    #[cfg(desktop)]
+    let builder = builder.on_page_load(|webview, payload| {
+        use tauri::Manager;
+        if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+            webview.state::<term::AppTerminal>().end_all();
+        }
+    });
+
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
         if window.label() == quick_search::WINDOW_LABEL {
@@ -1103,6 +1126,19 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // A vault that is replaced or removed takes the SSH and file-manager sessions with it (see `VaultState::set`).
+            #[cfg(desktop)]
+            {
+                use tauri::Manager;
+                let handle = app.handle().clone();
+                app.state::<vault::VaultState>().set_replaced_hook(Box::new(move || {
+                    handle.state::<term::AppTerminal>().end_ssh();
+                    handle.state::<sftp_client::SftpState>().end_all();
+                    // What the panes still show came from those sessions: every window clears it (while curtained).
+                    let _ = tauri::Emitter::emit(&handle, vault::SESSIONS_ENDED_EVENT, ());
+                }));
+            }
+
             // Register file associations + context menu entries (Windows only)
             // (Not from a dev build: that would re-point the installed app's associations at the debug exe.)
             #[cfg(windows)]

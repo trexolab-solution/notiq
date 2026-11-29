@@ -7,7 +7,8 @@ const invoke = vi.fn();
 const pickSave = vi.fn();
 const pickOpen = vi.fn(async (..._a: unknown[]): Promise<string | string[] | null> => null);
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => invoke(cmd, args) }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+const heard = new Map<string, (e: unknown) => void>();
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async (name: string, h: (e: unknown) => void) => { heard.set(name, h); return () => {}; }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...a: unknown[]) => pickOpen(...a), save: (...a: unknown[]) => pickSave(...a) }));
 vi.mock("../../lib/toast", () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("@monaco-editor/react", () => ({
@@ -20,6 +21,7 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn(async 
 
 const { RemoteFilesPanel } = await import("./RemoteFilesPanel");
 const { toast } = await import("../../lib/toast");
+const { useVaultStore } = await import("../../store/vaultStore");
 
 const entry = (name: string, kind: "dir" | "file", size = 0) => ({ name, kind, link: false, size, mtime: 1_700_000_000, mode: 0o644 });
 const TREE: Record<string, ReturnType<typeof entry>[]> = {
@@ -66,6 +68,7 @@ const button = (label: string) =>
 
 beforeEach(() => {
   osClipboard = [];
+  useVaultStore.setState({ exists: true, unlocked: true });
   pickOpen.mockReset(); pickOpen.mockResolvedValue(null);
   invoke.mockReset(); pickSave.mockReset(); vi.mocked(toast.error).mockReset();
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
@@ -483,3 +486,111 @@ describe("RemoteFilesPanel", () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 });
+
+describe("RemoteFilesPanel: Open SSH terminal", () => {
+  it("asks for the same server with the same sign-in, and sends no secret", async () => {
+    fakeServer();
+    const open = vi.fn();
+    await act(async () => { root.render(<RemoteFilesPanel target={target} onOpenTerminal={open} />); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await click(button("Open SSH terminal"));
+    expect(open).toHaveBeenCalledWith({ path: "C:/v/web.nqv", auth: "password", title: "Web server" });
+  });
+
+  it("is not offered where there is no way to a terminal", async () => {
+    fakeServer();
+    await show();
+    expect(button("Open SSH terminal")).toBeUndefined();
+  });
+});
+
+describe("RemoteFilesPanel while the vault is locked", () => {
+  const lock = () => act(async () => { useVaultStore.setState({ unlocked: false }); });
+  const unlock = () => act(async () => { useVaultStore.setState({ unlocked: true }); });
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const content = () => document.querySelector<HTMLElement>(".lock-curtain-content")!;
+  const curtainText = () => document.querySelector("[data-testid=lock-curtain]")!.textContent;
+  const dialogs = () => document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
+
+  it("goes behind the curtain without signing in again, and comes back as it was", async () => {
+    fakeServer();
+    await show();
+    const panel = document.querySelector("[data-testid=remote-files]");
+    await lock();
+    expect(content().hasAttribute("inert")).toBe(true);
+    expect(curtainText()).toContain("Your server connection is still open.");
+    await unlock();
+    expect(document.querySelector("[data-testid=lock-curtain]")).toBeNull();
+    expect(document.querySelector("[data-testid=remote-files]")).toBe(panel);
+    expect(names()).toEqual(["projects", "notes.txt"]);
+    expect(invoke.mock.calls.filter((c) => c[0] === "sftp_open")).toHaveLength(1);
+    expect(invoke).not.toHaveBeenCalledWith("sftp_close", expect.anything());
+  });
+
+  it("drops an open delete question, so nothing can be deleted from above the curtain", async () => {
+    localStorage.setItem("pref:filesPrefs", JSON.stringify({ useTrash: false }));
+    try {
+      fakeServer();
+      await show();
+      await click(rows()[1]);
+      await click(button("Delete"));
+      expect(dialogs().length).toBe(1);
+      await lock();
+      expect(dialogs().length).toBe(0);
+      await unlock();
+      expect(dialogs().length).toBe(0); // not waiting to be confirmed afterwards either
+      expect(invoke).not.toHaveBeenCalledWith("sftp_remove", expect.anything());
+    } finally { localStorage.removeItem("pref:filesPrefs"); }
+  });
+
+  it("forgets everything it showed when the vault is swapped, before the curtain lifts", async () => {
+    fakeServer();
+    await show();
+    await act(async () => { rows()[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    expect(names()).toEqual(["app.log"]);
+    await lock();
+    invoke.mockImplementation(async (cmd: string) => { if (cmd === "sftp_open") throw "VAULT_LOCKED"; return undefined; });
+    await act(async () => { heard.get("vault:sessions-ended")!({ payload: null }); });
+    await settle();
+    await unlock();
+    expect(document.body.textContent).not.toContain("app.log");
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("starts nothing from a file picker that was still open when the vault locked", async () => {
+    fakeServer();
+    let pick: (v: string[]) => void = () => {};
+    pickOpen.mockImplementation(() => new Promise((r) => { pick = r; }));
+    await show();
+    await click(button("Upload"));
+    await lock();
+    await act(async () => { pick(["C:/x/secret.txt"]); });
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("sftp_upload", expect.anything());
+  });
+
+  it("keeps a running transfer's question until the vault is unlocked", async () => {
+    fakeServer();
+    const plain = invoke.getMockImplementation()!;
+    let fail: (e: string) => void = () => {};
+    let first = true;
+    invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "sftp_upload" && first) { first = false; return new Promise((_r, reject) => { fail = reject; }); }
+      return plain(cmd, args);
+    });
+    pickOpen.mockResolvedValue(["C:/x/report.txt"]);
+    await show();
+    await click(button("Upload"));
+    await settle();
+    await lock();
+    expect(curtainText()).toContain("A transfer is still running.");
+    await act(async () => { fail("already_exists"); });
+    await settle();
+    expect(dialogs().length).toBe(0);
+    expect(curtainText()).toContain("waiting for your answer");
+    await unlock();
+    expect(dialogs().length).toBe(1);
+    expect(document.body.textContent).toContain("report.txt\u201d?");
+  });
+});
+

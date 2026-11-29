@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { open as pickFiles, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { Upload } from "lucide-react";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
@@ -34,6 +35,8 @@ import { remoteMenuItems } from "./panel/remoteMenu";
 import { useSftpSession } from "./panel/useSftpSession";
 import { useTransfers } from "./panel/useTransfers";
 import type { MoveChoice, Prompt } from "./panel/types";
+import { LockCurtain } from "../vault/LockCurtain";
+import { useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
 
 export { deleteTitle, deleteMessage } from "./panel/deleteText";
 
@@ -43,12 +46,32 @@ export { deleteTitle, deleteMessage } from "./panel/deleteText";
  * It fills its parent, so it works in a tab and in a window of its own. `active` is false while its tab is hidden
  * (the panel stays mounted so the connection and the folder survive a switch to another tab).
  */
-export function RemoteFilesPanel({ target, active = true, onPopOut }: {
+export function RemoteFilesPanel(props: PanelProps) {
+  // When the vault is swapped the backend ends the session. The panel then starts over, so nothing the old session
+  // showed (the listing, an open file, an unsaved edit) is left to read once the curtain lifts.
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    let dead = false;
+    let off: (() => void) | undefined;
+    void listen(VAULT_SESSIONS_ENDED_EVENT, () => setGeneration((n) => n + 1))
+      .then((u) => { if (dead) u(); else off = u; });
+    return () => { dead = true; off?.(); };
+  }, []);
+  return <FilesPanel key={generation} {...props} />;
+}
+
+interface PanelProps {
   target: SshTarget;
   active?: boolean;
+  /** "Unlock" on the lock curtain. Each window unlocks in its own way. */
+  onUnlock?: () => void;
+  /** The toolbar's "Open SSH terminal" for this server, offered when given. Each window reaches the terminal its own way. */
+  onOpenTerminal?: (target: SshTarget) => void;
   /** Offered in the toolbar when given: move this file manager to a window of its own. */
   onPopOut?: () => void;
-}) {
+}
+
+function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal }: PanelProps) {
   const {
     phase, failure, title, path, entries, loading, selected, setSelected, link, nav, setNav, trashCount, setTrashCount,
     sid, busy, anchor, pathRef, reconnectRef, load, connect, reconnect,
@@ -81,10 +104,21 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
 
   const rootEl = useRef<HTMLDivElement>(null);
 
+  // While the vault is locked the panel is behind the curtain. Transfers carry on; nothing new may start, and the
+  // dialogs (drawn outside the curtain) are not shown. Read through the ref after anything that waited.
+  const locked = useVaultLocked();
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  // What was only waiting for a click is dropped. Questions of a running transfer stay, and come back after unlock.
+  useEffect(() => {
+    if (!locked) return;
+    setMenu(null); setPrompt(null); setDeleting(null); setShowTrash(false); setEditingPath(null);
+  }, [locked]);
+
   // Ctrl+F (Cmd+F) goes to this file manager's own Filter box, not to the web view's find bar. The editor of an open
   // file keeps its own find, and so does any dialog on top.
   useEffect(() => {
-    if (phase !== "ready" || !active || viewing) return;
+    if (phase !== "ready" || !active || viewing || locked) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
       if (document.querySelector('[role="dialog"]')) return;
@@ -97,7 +131,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [phase, active, viewing]);
+  }, [phase, active, viewing, locked]);
 
   // ── what is shown ────────────────────────────────────────────────────────────
 
@@ -148,7 +182,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
   /** When each upload request started, so the very same request arriving twice (a doubled drop event) runs once. */
   const recentUploads = useRef(new Map<string, number>());
   const upload = async (paths: string[], to?: string) => {
-    if (!ready || paths.length === 0) return;
+    if (!ready || lockedRef.current || paths.length === 0) return;
     const session = sid.current, dir = to ?? pathRef.current;
     const key = `${session}\n${dir}\n${paths.join("\n")}`, now = Date.now();
     const seen = recentUploads.current.get(key);
@@ -184,11 +218,11 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
       let locals: { entry: RemoteEntry; local: string }[];
       if (list.length === 1 && list[0].kind === "file") {
         const dest = await pickSave({ title: "Save file", defaultPath: list[0].name });
-        if (!dest) return;
+        if (!dest || lockedRef.current) return;
         locals = [{ entry: list[0], local: dest }];
       } else {
         const folder = await pickFiles({ directory: true, multiple: false, title: list.length === 1 ? `Save \u201c${list[0].name}\u201d in\u2026` : `Save ${list.length} items in\u2026` });
-        if (typeof folder !== "string") return;
+        if (typeof folder !== "string" || lockedRef.current) return;
         locals = list.map((entry) => ({ entry, local: joinPath(folder, entry.name) }));
       }
       for (const { entry, local } of locals) {
@@ -297,6 +331,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
   /** Paste: files copied in the system's file explorer are uploaded into `dest`; otherwise items cut here are moved into it. */
   const paste = async (dest: string) => {
     const os = await osFiles();
+    if (lockedRef.current) return;
     if (os.length && os.join("\n") !== clip?.osSig) { void upload(os, dest); return; }
     if (clip && clip.dir !== dest) { const c = clip; setClip(null); void moveTo(c.names, c.dir, dest); return; }
     toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy files in File Explorer, or cut items here first.");
@@ -345,7 +380,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
     void act(async () => { for (const e of list) await sftpRemove(sid.current, joinRemote(path, e.name)); }, `Deleted ${label(list)} permanently`);
   };
 
-  const dropping = useDropTarget({ id: `remote-files-${target.path}-${target.auth}`, element: () => rootEl.current, enabled: ready && active, onDrop: (p) => void upload(p) });
+  const dropping = useDropTarget({ id: `remote-files-${target.path}-${target.auth}`, element: () => rootEl.current, enabled: ready && active && !locked, onDrop: (p) => void upload(p) });
 
   const onKey = (e: React.KeyboardEvent) => {
     // These are the file list's shortcuts. With a file open over the list they are the editor's keys: Monaco types
@@ -373,8 +408,15 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
   const status = !ready ? "" : loading ? "Loading…"
     : `${count} item${count === 1 ? "" : "s"}${picked.length ? ` · ${picked.length} selected` : ""}${clip ? ` · ${clip.names.length} cut` : ""}`;
 
+  const running = transfers.filter((t) => t.state === "running").length;
+  const curtainNote = replace || moveConflict ? "A transfer is waiting for your answer. Unlock to give it."
+    : running ? `${running === 1 ? "A transfer is" : `${running} transfers are`} still running.`
+    : "Your server connection is still open.";
+
   return (
     <>
+      <LockCurtain locked={locked} note={curtainNote}
+                   onUnlock={onUnlock ?? (() => void useVaultStore.getState().ensureUnlocked())}>
       <div ref={rootEl} className="relative flex flex-col h-full min-h-0 bg-[var(--color-bg)] outline-none" tabIndex={-1}
            data-remote-drop="" data-testid="remote-files" aria-label={`Files on ${title}`} onKeyDown={onKey}>
             {phase === "connecting" && <ConnectingNote server={target.title} />}
@@ -395,7 +437,8 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
                                       onRename={() => setPrompt({ kind: "rename", entry: picked[0] })}
                                       onPermissions={() => setPrompt({ kind: "perms", entry: picked[0] })}
                                       onDelete={() => askDelete(picked)} onToggleHidden={() => setShowHidden((v) => !v)}
-                                      onView={setView} onPopOut={onPopOut} />
+                                      onView={setView} onPopOut={onPopOut}
+                                      onOpenTerminal={onOpenTerminal && (() => onOpenTerminal({ path: target.path, auth: target.auth, title }))} />
 
                 {view === "grid" ? (
                   <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames}
@@ -421,7 +464,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
                              onClear={clearFinished} />
             {showTrash && <RemoteTrashSheet session={sid.current} server={title} onClose={() => setShowTrash(false)} onChanged={() => void load(pathRef.current)} onCount={setTrashCount} />}
             {viewing && (
-              <RemoteFileViewer session={sid.current} path={joinRemote(viewing.dir, viewing.entry.name)} name={viewing.entry.name}
+              <RemoteFileViewer locked={locked} session={sid.current} path={joinRemote(viewing.dir, viewing.entry.name)} name={viewing.entry.name}
                                 onClose={() => setViewing(null)} onDownload={() => void download([viewing.entry])}
                                 onSaved={() => void load(pathRef.current)} />
             )}
@@ -430,7 +473,9 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
           {status || `Files on ${title}`}
         </div>
       </div>
+      </LockCurtain>
 
+      {!locked && <>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={remoteMenuItems(menu.entry, {
         path, selected, picked, trashOn, chooseUpload, chooseUploadFolder, setPrompt, paste, load, copy, setShowTrash, openEntry, download, cut,
         askDelete, askDeleteForever, showProperties: (items) => setPrompt({ kind: "props", items }),
@@ -464,6 +509,7 @@ export function RemoteFilesPanel({ target, active = true, onPopOut }: {
       )}
       {replace && <ReplaceDialog replace={replace} onDone={() => setReplace(null)} />}
       {moveConflict && <MoveConflictDialog moveConflict={moveConflict} applyAll={applyAll} onDone={() => setMoveConflict(null)} />}
+      </>}
     </>
   );
 }

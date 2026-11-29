@@ -20,6 +20,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroizing;
 
@@ -65,6 +66,10 @@ pub struct VaultState {
     /// 0.9.0 sync: counts saved changes made outside sync, and the hook told about them.
     change_seq: AtomicU64,
     change_hook: OnceLock<ChangeHook>,
+    /// A hash of the vault last unlocked by this process (its id and key; never the key itself).
+    opened_as: Mutex<Option<[u8; 32]>>,
+    /// Ends the live server sessions: they were signed in with the vault that is going away.
+    replaced_hook: OnceLock<ChangeHook>,
     /// 0.9.1: failed attempts found at the last successful unlock, until the UI takes them.
     attempts_notice: Mutex<Option<FailedAttempts>>,
     /// An imported item was destroyed (or the vault was loaded holding destroyed ones): the older copies of the vault on
@@ -84,7 +89,28 @@ impl VaultState {
     }
 
     fn set(&self, key: VaultKey, vault_id: [u8; VAULT_ID_LEN]) {
+        // Every way of unlocking ends up here. Another vault than the one unlocked before (a new one, a restored or
+        // swapped one) must not open what the first one's lock was covering, so its sessions end first.
+        if self.is_another_vault(&key, &vault_id) {
+            self.end_sessions();
+        }
         *self.guard() = Some(Unlocked { key, vault_id });
+    }
+
+    /// Remembers which vault this is; true when the one before was a different one.
+    fn is_another_vault(&self, key: &VaultKey, vault_id: &[u8; VAULT_ID_LEN]) -> bool {
+        let now: [u8; 32] = Sha256::new().chain_update(vault_id).chain_update(&key[..]).finalize().into();
+        let before = self.opened_as.lock().unwrap_or_else(|e| e.into_inner()).replace(now);
+        before.is_some_and(|b| b != now)
+    }
+
+    /// Call with no vault lock held: opening a session takes its own lock first, then the vault's.
+    fn end_sessions(&self) {
+        if let Some(h) = self.replaced_hook.get() { h(); }
+    }
+
+    pub(crate) fn set_replaced_hook(&self, hook: ChangeHook) {
+        let _ = self.replaced_hook.set(hook);
     }
 
     // 0.7.0 hello: the Windows Hello unlock installs a key it unwrapped (and verified) itself,
@@ -221,10 +247,12 @@ impl VaultState {
         self.store.lock().unwrap_or_else(|e| e.into_inner()).root.clone()
     }
 
-    /// Drops the key and the cached database (used when the vault files are swapped out).
+    /// Drops the key and the cached database (used when the vault files are swapped out). The live server sessions
+    /// end too: an older copy of the same vault has the same key but may have an older password.
     pub(crate) fn lock_all(&self) {
         *self.guard() = None;
         self.clear_db();
+        self.end_sessions();
     }
 
     fn clear_db(&self) {
@@ -238,6 +266,8 @@ impl VaultState {
 /// window other than the one that did it (main ⇄ autofill prompt) can follow. `source` is the label
 /// of the window whose command changed the state; that window already knows and ignores the event.
 pub const STATE_EVENT: &str = "vault:state-changed";
+/// The live server sessions were ended because the vault was swapped: the windows clear what they showed of them.
+pub const SESSIONS_ENDED_EVENT: &str = "vault:sessions-ended";
 
 pub fn state_payload(unlocked: bool, source: &str) -> serde_json::Value {
     serde_json::json!({ "unlocked": unlocked, "source": source })
@@ -1040,6 +1070,34 @@ pub fn vault_legacy_cleanup(state: State<'_, VaultState>) -> Result<u32, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_or_swapped_vault_ends_the_live_sessions_and_the_same_one_does_not() {
+        let state = VaultState::default();
+        let ended = Arc::new(AtomicU64::new(0));
+        let seen = ended.clone();
+        state.set_replaced_hook(Box::new(move || { seen.fetch_add(1, Ordering::SeqCst); }));
+        let count = || ended.load(Ordering::SeqCst);
+        let key = |b: u8| -> VaultKey { Zeroizing::new([b; 32]) };
+        let id = |b: u8| [b; VAULT_ID_LEN];
+
+        state.install_key(key(1), id(1));
+        *state.guard() = None; // an ordinary lock
+        state.install_key(key(1), id(1)); // the same vault again: password, recovery key or Windows Hello
+        assert_eq!(count(), 0);
+
+        *state.guard() = None;
+        state.install_key(key(2), id(2)); // a new or restored vault
+        assert_eq!(count(), 1);
+        state.install_key(key(3), id(2)); // same id, another key
+        assert_eq!(count(), 2);
+        state.install_key(key(3), id(4)); // same key, another id
+        assert_eq!(count(), 3);
+
+        state.lock_all(); // the vault files are being swapped out
+        assert_eq!(count(), 4);
+        assert!(!state.is_unlocked());
+    }
 
     #[test]
     fn state_event_payload() {

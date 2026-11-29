@@ -37,6 +37,8 @@ interface Props {
   onDownload: () => void;
   /** The file was saved: the folder's size and date columns are stale. */
   onSaved: () => void;
+  /** The vault is locked: the viewer's own questions wait (they would show above the lock curtain). */
+  locked?: boolean;
 }
 
 /**
@@ -44,7 +46,7 @@ interface Props {
  * back to the server. A Markdown file also opens as a page (Edit / Preview) and a CSV or TSV file as a table (Text /
  * Table); the preview follows what is typed, saved or not. Anything else (binary, too big) says so and offers the download.
  */
-export function RemoteFileViewer({ session, path, name, onClose, onDownload, onSaved }: Props) {
+export function RemoteFileViewer({ session, path, name, onClose, onDownload, onSaved, locked = false }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState("");
@@ -180,12 +182,12 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         )}
       </div>
 
-      {confirm === "discard" && (
+      {confirm === "discard" && !locked && (
         <ConfirmDialog title="Discard unsaved changes?" message={`Your changes to \u201c${name}\u201d haven't been saved to the server and will be lost.`}
                        confirmLabel="Discard changes" cancelLabel="Keep editing" danger
                        onConfirm={() => { setConfirm(null); setDraft(saved); onClose(); }} onCancel={() => setConfirm(null)} />
       )}
-      {confirm === "overwrite" && (
+      {confirm === "overwrite" && !locked && (
         <ConfirmDialog title="This file changed on the server" message={`\u201c${name}\u201d was modified on the server after you opened it. If you save now, those newer changes are overwritten by your version.`}
                        confirmLabel="Overwrite" cancelLabel="Cancel" danger
                        onConfirm={() => { setConfirm(null); void save(true); }} onCancel={() => setConfirm(null)} />

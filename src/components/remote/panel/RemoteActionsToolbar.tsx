@@ -1,4 +1,4 @@
-import { ClipboardPaste, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
+import { ClipboardPaste, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, SquareTerminal, Trash2, Upload } from "lucide-react";
 import { RowIconButton } from "../../vault/ListEditor";
 import { ViewSwitcher } from "../ViewSwitcher";
 import type { FilesView } from "../../../lib/filesPrefs";
@@ -7,7 +7,7 @@ import type { RemoteEntry } from "../../../lib/sftp";
 /** The "File actions" toolbar: upload / download, new, cut / paste, rename / permissions / delete, and view options. */
 export function RemoteActionsToolbar({
   picked, pickedFiles, trashOn, showHidden, view, onUpload, onUploadFolder, onDownload, onNewFolder, onNewFile,
-  onCut, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut,
+  onCut, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut, onOpenTerminal,
 }: {
   picked: RemoteEntry[];
   pickedFiles: RemoteEntry[];
@@ -27,6 +27,7 @@ export function RemoteActionsToolbar({
   onToggleHidden: () => void;
   onView: (v: FilesView) => void;
   onPopOut?: () => void;
+  onOpenTerminal?: () => void;
 }) {
   return (
     <div className="rf-gutter flex flex-wrap items-center gap-0.5 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
@@ -52,6 +53,11 @@ export function RemoteActionsToolbar({
       {/* The view options stay together, on the right, also when they wrap to a second line. */}
       <div className="flex items-center gap-0.5 ml-auto">
         <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
+        {/* The way to the same server's shell sits apart from the file actions and the view options. */}
+        {onOpenTerminal && <>
+          <RowIconButton label="Open SSH terminal" tooltip="Open this server in the terminal" icon={<SquareTerminal size={15} />} onClick={onOpenTerminal} />
+          <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
+        </>}
         <RowIconButton label={showHidden ? "Hide dot files" : "Show dot files"} icon={showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
                        pressed={showHidden} onClick={onToggleHidden} />
         <ViewSwitcher view={view} onView={onView} />

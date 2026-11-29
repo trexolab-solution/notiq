@@ -14,6 +14,8 @@ import { useShallow } from "zustand/shallow";
 import { useAppStore } from "../../store";
 import { isFilesTab } from "../../lib/tabKinds";
 import { openRemoteFilesWindow } from "../../lib/remoteFilesWindow";
+import { unlockFromCurtain } from "../../lib/unlockFromCurtain";
+import { requestSshSession } from "../../lib/sshTerminalRequest";
 
 import type { Tab } from "../../types";
 import type { UseTerminalPanelResult } from "../../hooks/useTerminalPanel";
@@ -113,6 +115,8 @@ export function AppWorkspace({
                     <RemoteFilesPanel
                       target={{ path: t.remote!.path, auth: t.remote!.auth, title }}
                       active={shown}
+                      onUnlock={() => void unlockFromCurtain()}
+                      onOpenTerminal={requestSshSession}
                       onPopOut={() => { useAppStore.getState().removeTab(t.id); void openRemoteFilesWindow({ path: t.remote!.path, auth: t.remote!.auth, title }); }}
                     />
                   </ErrorBoundary>

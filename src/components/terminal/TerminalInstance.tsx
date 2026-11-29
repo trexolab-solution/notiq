@@ -13,6 +13,9 @@ import type { ThemeId } from "../../types";
 import { ContextMenu } from "../ui/ContextMenu";
 import { buildTerminalMenu } from "../../lib/contextMenu/items";
 import type { SshTarget } from "../../lib/sshConnect";
+import { LockCurtain } from "../vault/LockCurtain";
+import { isVaultCurtained, useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
+import { unlockFromCurtain } from "../../lib/unlockFromCurtain";
 
 export interface InstanceHandle {
   fit():   void;
@@ -47,6 +50,8 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     const termRef        = useRef<Terminal | null>(null);
     const fitAddonRef    = useRef<FitAddon | null>(null);
     const shellExitedRef = useRef(false);
+    /** The vault was swapped under this SSH session: nothing more of it is shown, until the pane starts a new one. */
+    const wipedRef       = useRef(false);
     const onFocusRef     = useRef<((id: number) => void) | undefined>(onFocus);
     onFocusRef.current   = onFocus;
     const sshRef         = useRef(ssh);
@@ -54,9 +59,18 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
 
     const [ctxMenu, setCtxMenu] = useState<TermCtxMenuState | null>(null);
 
+    // An SSH session goes behind the curtain while the vault is locked; a local shell has nothing to do with it.
+    // The terminal itself stays as it is: output keeps arriving and its answers to the server keep being sent.
+    const vaultLocked = useVaultLocked();
+    const curtained   = !!ssh && vaultLocked;
+    useEffect(() => { if (curtained) setCtxMenu(null); }, [curtained]);
+    /** For handlers registered once, and for anything that had to wait: is this SSH pane locked right now? */
+    const blockedNow = useCallback(() => !!sshRef.current && isVaultCurtained(useVaultStore.getState()), []);
+
     // ── Restart (stable — only refs + prop primitives as deps) ────────────
     const handleRestart = useCallback(async () => {
       shellExitedRef.current = false;
+      wipedRef.current = false;
       await invoke("terminal_kill", { id: sessionId }).catch(console.error);
       termRef.current?.reset();
       const t = termRef.current;
@@ -124,18 +138,33 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       let unlistenExit: (() => void) | undefined;
 
       const dataReady = listen<{ id: number; data: string }>("terminal-data", (ev) => {
-        if (ev.payload.id === sessionId) termRef.current?.write(ev.payload.data);
+        if (ev.payload.id === sessionId && !wipedRef.current) termRef.current?.write(ev.payload.data);
       }).then((fn) => { if (cancelled) fn(); else unlistenData = fn; });
 
       // ── Shell exit notification ────────────────────────────────────────
       const exitReady = listen<{ id: number }>("terminal-exit", (ev) => {
         if (ev.payload.id !== sessionId) return;
         shellExitedRef.current = true;
+        if (wipedRef.current) return; // the notice already on screen says why
         termRef.current?.writeln(
           "\r\n\x1b[2m[Process exited — press any key to restart]\x1b[0m",
         );
         onExit(sessionId);
       }).then((fn) => { if (cancelled) fn(); else unlistenExit = fn; });
+
+      // ── The vault was swapped: what this SSH session showed goes, scrollback included ──
+      let unlistenEnded: (() => void) | undefined;
+      if (sshRef.current) {
+        void listen(VAULT_SESSIONS_ENDED_EVENT, () => {
+          wipedRef.current = true;
+          shellExitedRef.current = true;
+          // Queued: output already handed to xterm is still waiting to be drawn, and would appear after a plain reset.
+          term.write("", () => {
+            term.reset();
+            term.writeln("\x1b[2m[Session closed because the vault changed. Press any key to connect again]\x1b[0m");
+          });
+        }).then((fn) => { if (cancelled) fn(); else unlistenEnded = fn; });
+      }
 
       // ── Spawn PTY for this session, once output is being listened to ───
       // ConPTY opens by asking for the cursor position (ESC[6n) and holds the
@@ -178,6 +207,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       const doPaste = () => {
         readText()
           .then((txt) => {
+            if (blockedNow()) return;
             if (txt) term.paste(txt);
             else invoke("terminal_write", { id: sessionId, data: "\x16" }).catch(console.error); // let the app handle e.g. image paste
           })
@@ -211,7 +241,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       // refused so a program can never read the clipboard back.
       term.parser.registerOscHandler(52, (data) => {
         const b64 = data.slice(data.indexOf(";") + 1);
-        if (!b64 || b64 === "?" || b64.length > 2_000_000) return true;
+        if (!b64 || b64 === "?" || b64.length > 2_000_000 || blockedNow()) return true;
         try {
           const bin = atob(b64);
           const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -234,6 +264,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         cancelled = true;
         unlistenData?.();
         unlistenExit?.();
+        unlistenEnded?.();
         observer.disconnect();
         clearTimeout(fitTimer);
         term.dispose();
@@ -279,7 +310,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
           void writeText(t.getSelection()).catch(() => { toast.warning("Couldn't copy to the clipboard.", { id: "terminal-copy-failed" }); });
           t.clearSelection();
         } else {
-          void readText().then((txt) => { if (txt) t.paste(txt); }).catch(() => { toast.warning("Couldn't paste from the clipboard.", { id: "terminal-paste-failed" }); });
+          void readText().then((txt) => { if (txt && !blockedNow()) t.paste(txt); }).catch(() => { toast.warning("Couldn't paste from the clipboard.", { id: "terminal-paste-failed" }); });
         }
         t.focus();
         return;
@@ -300,7 +331,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
 
     const handlePaste = useCallback(async () => {
       const text = await readText().catch(() => { toast.warning("Couldn't paste from the clipboard.", { id: "terminal-paste-failed" }); return ""; });
-      if (text) termRef.current?.paste(text);
+      if (text && !blockedNow()) termRef.current?.paste(text);
       termRef.current?.focus();
     }, [sessionId]);
 
@@ -321,17 +352,14 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       { copy: handleCopy, paste: handlePaste, selectAll: handleSelectAll, clear: handleClear },
     );
 
-    return (
-      <div
-        className="terminal-instance"
-        style={{ display: isActive ? "flex" : "none" }}
-      >
+    const view = (
+      <>
         <div
           className="terminal-xterm-wrap"
           ref={containerRef}
           onContextMenu={handleContextMenu}
         />
-        {ctxMenu && (
+        {ctxMenu && !curtained && (
           <ContextMenu
             x={ctxMenu.x}
             y={ctxMenu.y}
@@ -339,6 +367,18 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
             onClose={() => { setCtxMenu(null); termRef.current?.focus(); }}
           />
         )}
+      </>
+    );
+
+    return (
+      <div
+        className="terminal-instance"
+        style={{ display: isActive ? "flex" : "none" }}
+      >
+        {/* `ssh` never changes for a pane, so the terminal is never re-created by this choice. */}
+        {ssh
+          ? <LockCurtain locked={curtained} note="Your SSH session is still running." onUnlock={() => void unlockFromCurtain()}>{view}</LockCurtain>
+          : view}
       </div>
     );
   },
