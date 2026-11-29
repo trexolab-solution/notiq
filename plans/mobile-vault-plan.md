@@ -138,6 +138,22 @@ Step 0 fail hua to aage badhne se pehle plan dobara dekhenge.
 
 **Maani hui seema:** purani copy ki umar PCs ki apni ghadi se napi jati hai. Bahut pehle kiya gaya par der se upload hua delete, umar ke hisaab se pakad mein aane se pehle bhulaya ja sakta hai. Pakka ilaj: desktop deletion records tab tak rakhe jab tak koi purani copy maujood ho.
 
+## 8c. Step 2: phone par pehla download (29 November 2026)
+
+- Debug build, test vault: Google Drive se download aur master password se kholna **chal gaya** (screen par 3 entries). Offline unlock, refresh, galat password aur ginti ka desktop se milaan abhi phone par check nahi hue.
+- Pehli koshish `[8] UNREGISTERED_ON_API_CONSOLE` par ruki: har package name ka apna Android OAuth client chahiye. Naya client banane ke baad chala. Ye wajah sirf phone ke log mein Google ki line se mili; app ab sign-in fail hone par Google ka numeric code dikhati hai.
+- Signed release build ka signing key alag hoga, isliye uska bhi apna Android client banana hoga.
+- Debug build mein screenshot allow hain; release mein block rehta hai.
+
+## 8d. Step 3: screens (29 November 2026)
+
+- List, search, type filter, detail, Show/Hide, copy aur 2-step code bane. `mobile/core/src/view.rs` list aur detail mein secret value nahi deta; value sirf naam se maangne par.
+- Copy Rust se Android clipboard mein jati hai (sensitive mark, lagbhag 30 s baad saaf; app band ho gayi ho to agli baar khulne par).
+- 2-step code desktop ka hi code hai (`vault_totp.rs`).
+- Screen flow ke tests desktop ke vitest suite mein: `src/lib/mobileScreens.test.ts`.
+- Phone par copy, clipboard saaf hona, Back button aur OTP abhi check nahi hue.
+- Auto-lock, fingerprint aur signed release build Step 4 aur 5 mein.
+
 ## 9. Is PC ki haalat (29 November 2026)
 
 - Android Studio aur Android SDK nahi mile; `ANDROID_HOME` aur `NDK_HOME` set nahi.
