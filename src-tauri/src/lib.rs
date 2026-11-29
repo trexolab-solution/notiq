@@ -13,6 +13,7 @@ mod passkey; // experimental: passkeys (WebAuthn) in the vault, see autofill.rs 
 mod vault;
 mod vault_fs;
 mod vault_share_policy;
+mod vault_totp;
 mod ssh_connect; // 0.9.9 built-in terminal: reads a vault SSH entry
 mod ssh_client; // 0.9.9 built-in terminal: the SSH client itself (no system ssh needed)
 mod ssh_keygen; // 0.9.9 generate an SSH key in the entry form

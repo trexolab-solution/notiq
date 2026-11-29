@@ -193,8 +193,19 @@ fn combine_checked(copies: Vec<(u64, String, Db)>) -> Result<Db, ReadError> {
     Err(ReadError::StaleDevice(String::new()))
 }
 
+/// How the synced vault is opened: with the master password, or with the key an unlocked app already holds (a password
+/// changed on a PC keeps the vault key, so no password has to be asked then).
+pub enum Opener<'a> {
+    Password(&'a str),
+    Key(&'a VaultKey),
+}
+
 /// Downloads and merges every device's copy of the vault in `store`, opening it with the master password.
 pub async fn read_vault(store: &dyn ReadStore, password: &str, seen: &Seen, now_ms: u64) -> Result<ReadVault, ReadError> {
+    read_vault_with(store, Opener::Password(password), seen, now_ms).await
+}
+
+pub async fn read_vault_with(store: &dyn ReadStore, opener: Opener<'_>, seen: &Seen, now_ms: u64) -> Result<ReadVault, ReadError> {
     let listing = store.list("").await?;
     if !listing.iter().any(|o| o.name == META_NAME) {
         return Err(ReadError::NoVault);
@@ -210,10 +221,14 @@ pub async fn read_vault(store: &dyn ReadStore, password: &str, seen: &Seen, now_
     if kdf.m_kib > MAX_KDF_KIB || kdf.t > MAX_KDF_PASSES || kdf.p > MAX_KDF_LANES {
         return Err(ReadError::Unverified("the key file asks for more than a phone should do".into()));
     }
-    let key = vc::unlock_with_password(&remote.meta, password).map_err(|e| match e {
-        VaultError::WrongPassword => ReadError::WrongPassword,
-        other => ReadError::Unverified(other.to_string()),
-    })?;
+    let key = match opener {
+        Opener::Password(password) => vc::unlock_with_password(&remote.meta, password).map_err(|e| match e {
+            VaultError::WrongPassword => ReadError::WrongPassword,
+            other => ReadError::Unverified(other.to_string()),
+        })?,
+        // `verify` below refuses a key file this key didn't authenticate.
+        Opener::Key(key) => key.clone(),
+    };
     let keys = SyncKeys::derive(&key, &vault_id);
     remote.verify(&keys).map_err(unverified)?;
     let meta_seen = SeenCopy::of(remote.generation, remote.meta.to_json().as_bytes());

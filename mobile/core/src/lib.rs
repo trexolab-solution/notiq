@@ -25,6 +25,9 @@ pub mod vault_merge;
 #[allow(dead_code, unused_imports)]
 #[path = "../../../src-tauri/src/vault_share_policy.rs"]
 mod vault_share_policy;
+#[allow(dead_code, unused_imports)]
+#[path = "../../../src-tauri/src/vault_totp.rs"]
+pub mod vault_totp;
 
 // The two names those files know from the desktop app.
 mod vault {
@@ -35,4 +38,8 @@ pub mod vault_share {
 }
 
 pub mod drive;
+pub mod session;
 pub mod sync;
+pub mod view;
+
+use vault_fs::atomic_write as vault_fs_write;

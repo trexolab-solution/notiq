@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Notiq Vault</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- first download -->
+<section id="setup" class="screen gate" hidden>
+  <div class="mark" data-icon="shield"></div>
+  <h1>Notiq Vault</h1>
+  <p class="lead">Download your synced vault from Google Drive. It stays encrypted on this phone.</p>
+  <form id="setup-form" autocomplete="off">
+    <label for="setup-password">Master password</label>
+    <input id="setup-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="primary">Download vault</button>
+  </form>
+  <p class="status" data-status role="status"></p>
+</section>
+
+<!-- locked -->
+<section id="locked" class="screen gate" hidden>
+  <div class="mark" data-icon="lock"></div>
+  <h1>Vault locked</h1>
+  <p class="lead">It opens without a network.</p>
+  <form id="unlock-form" autocomplete="off">
+    <label for="unlock-password">Master password</label>
+    <input id="unlock-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="primary">Unlock</button>
+  </form>
+  <p class="status" data-status role="status"></p>
+  <button id="remove-open" class="link" type="button">Remove the copy from this phone</button>
+  <form id="remove-form" class="card danger-card" autocomplete="off" hidden>
+    <p>Removing the copy also forgets which version was read, so an older copy in Google Drive would then be accepted. Google Drive is not touched. If the copy is damaged, leave the field empty.</p>
+    <label for="remove-password">Master password</label>
+    <input id="remove-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="danger">Remove the copy</button>
+    <button id="remove-cancel" type="button" class="plain">Cancel</button>
+  </form>
+</section>
+
+<!-- the list -->
+<section id="list" class="screen" hidden>
+  <header class="bar">
+    <div class="bar-title">
+      <h1>Vault</h1>
+      <p id="summary"></p>
+    </div>
+    <button id="refresh" class="icon" type="button" aria-label="Refresh from Google Drive" data-icon="refresh"></button>
+    <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
+    <div class="search">
+      <span data-icon="search"></span>
+      <input id="search" type="search" placeholder="Search the vault" aria-label="Search the vault" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div id="chips" class="chips" role="group" aria-label="Show"></div>
+  </header>
+  <p class="status" data-status role="status"></p>
+  <ul id="items" class="items"></ul>
+  <p id="empty" class="empty" hidden></p>
+</section>
+
+<!-- one entry -->
+<section id="detail" class="screen" hidden>
+  <header class="bar">
+    <button id="back" class="icon" type="button" aria-label="Back to the list" data-icon="back"></button>
+    <div class="bar-title">
+      <h1 id="detail-title"></h1>
+      <p id="detail-sub"></p>
+    </div>
+    <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
+  </header>
+  <p class="status" data-status role="status"></p>
+  <p id="detail-notice" class="notice" hidden></p>
+  <div id="totp" class="card totp" hidden>
+    <div>
+      <span class="field-label">2-step code</span>
+      <span id="totp-code" class="totp-code"></span>
+      <span id="totp-left" class="field-label"></span>
+    </div>
+    <button id="totp-copy" class="icon" type="button" aria-label="Copy the 2-step code" data-icon="copy"></button>
+  </div>
+  <div id="fields" class="fields"></div>
+  <p id="detail-updated" class="updated"></p>
+</section>
+
+<div id="confirm" class="sheet" hidden>
+  <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+    <p id="confirm-text"></p>
+    <button id="confirm-yes" type="button" class="primary"></button>
+    <button id="confirm-no" type="button" class="plain">Cancel</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<p class="test-build">Test build: use a test vault only</p>
+
+<script src="main.js"></script>
+</body>
+</html>
