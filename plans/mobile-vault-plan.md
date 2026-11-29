@@ -173,6 +173,17 @@ Step 0 fail hua to aage badhne se pehle plan dobara dekhenge.
 - Animations: refresh icon ghumta hai, button ke andar spinner, copy par tick, 2-step countdown bar, screen badalne ki halki movement, galat password par hilna. Phone mein animation band ho to sirf halka fade.
 - Phone par jaanchna baaki: asli account par email/storage aata hai ya nahi (`drive.appdata` permission se), aur icon launcher mein kaisa dikhta hai.
 
+## 8g. Step 5: signed release build (29 November 2026)
+
+- Release APK bana (lagbhag 12 MB, arm64). Jaanch: debuggable nahi, backup aur cleartext band, permissions sirf internet aur biometric, R8 ke baad chaaron plugins ke commands maujood.
+- "Test build" wali line sirf debug build mein dikhti hai.
+- Signing: `mobile/app/sign-release.ps1` user khud chalata hai. Key repo ke bahar user folder mein; password sirf keytool/apksigner poochte hain. Key aur password ka backup user ke paas.
+- Is key ke SHA-1 ka apna Android OAuth client chahiye. Debug app hata kar hi release install hogi (signature alag).
+- Poore app ka release review: koi finding nahi.
+- **Asli vault se pehle, signed release par test vault se:** screenshot aur recents preview band; app chhodne par lock (Google screen aur fingerprint prompt ke beech Home bhi); nayi ungli jodne par fingerprint unlock band; clipboard saaf; sign-in, unlock, reveal, copy, refresh ke dauran logcat mein password, token, key ya value nahi.
+- **Phone par (29 November):** signed release install hui; debuggable nahi, web view debug socket nahi, secure window, crash nahi. Naye client se test vault download hokar khuli. Phone ke log mein app ki lines mein token, bearer header, password ke shabd, Drive file naam nahi mile. User ne pushti ki: screenshot band, lock, fingerprint aur clipboard ki jaanch sahi. Step 5 poora.
+- **Seema:** app mein Google account badalne ka button nahi hai.
+
 ## 9. Is PC ki haalat (29 November 2026)
 
 - Android Studio aur Android SDK nahi mile; `ANDROID_HOME` aur `NDK_HOME` set nahi.
