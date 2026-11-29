@@ -21,6 +21,10 @@ zeroize = "1"
 base64 = "0.22"
 tokio = { version = "1", features = ["time"] }
 
+# The APK carries no debug symbols.
+[profile.release]
+strip = true
+
 # As on the desktop: Argon2 and friends run optimised even in a debug build.
 [profile.dev.package."*"]
 opt-level = 2

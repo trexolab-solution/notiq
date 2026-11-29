@@ -229,13 +229,15 @@ struct SettingsView {
     fingerprint_available: bool,
     /// False when Android doesn't report leaving the app; the page's own report and the idle lock remain.
     leave_lock_watched: bool,
+    /// A debug build: the page then says to use a test vault only.
+    test_build: bool,
 }
 
 #[tauri::command]
 async fn vault_settings(app: AppHandle, vault: State<'_, Vault>) -> Result<SettingsView, Failure> {
     let settings = vault.app().settings();
     let fingerprint_available = fingerprint::available(&app).await;
-    Ok(SettingsView { settings, fingerprint_available, leave_lock_watched: vault.watching.load(Ordering::SeqCst) })
+    Ok(SettingsView { settings, fingerprint_available, leave_lock_watched: vault.watching.load(Ordering::SeqCst), test_build: cfg!(debug_assertions) })
 }
 
 /// The page's own report that it went off the screen: a second way to the same lock. It can only tighten.

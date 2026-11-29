@@ -35,6 +35,7 @@ const DRIVE = {
   refreshedMs: 1_700_000_000_000,
 };
 let driveData: unknown;
+let testBuild: boolean | undefined;
 const calls: [string, unknown][] = [];
 const timers: ReturnType<typeof setInterval>[] = [];
 let intervals: { mockRestore(): void } | undefined;
@@ -55,7 +56,7 @@ const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
     case "vault_reveal": locked(); return SECRET;
     case "vault_totp": locked(); return { code: "287082", remaining: 12, period: 30 };
     case "vault_copy": case "vault_copy_totp": locked(); return null;
-    case "vault_settings": return { settings: { ...stored }, fingerprintAvailable: available };
+    case "vault_settings": return { settings: { ...stored }, fingerprintAvailable: available, testBuild };
     case "vault_set_settings": locked(); stored = { ...(args!.settings as Record<string, unknown>) }; return null;
     case "vault_fingerprint_enable": locked(); if (args!.password !== "right") throw { code: "wrongPassword", message: "Wrong master password.", ids: [] }; fingerprint = true; return null;
     case "vault_fingerprint_disable": fingerprint = false; return null;
@@ -100,7 +101,7 @@ async function start(state: { unlocked: boolean; hasCopy: boolean }) {
   intervals = spy; // kept on: timers made later, such as an open entry's code, must be cleared too
 }
 
-beforeEach(() => { driveData = DRIVE; history.replaceState(null, ""); fingerprint = false; available = true; stored = { ...DEFAULTS }; });
+beforeEach(() => { testBuild = true; driveData = DRIVE; history.replaceState(null, ""); fingerprint = false; available = true; stored = { ...DEFAULTS }; });
 const hide = async (hidden: boolean) => { Object.defineProperty(document, "hidden", { value: hidden, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); await settle(); };
 afterEach(() => {
   intervals?.mockRestore();
@@ -245,6 +246,13 @@ describe("phone screens", () => {
       expect(document.documentElement.style.getPropertyValue("--top")).toBe("31px");
       expect(document.documentElement.style.getPropertyValue("--bottom")).toBe("17px");
     } finally { ITEMS[1].starred = false; }
+  });
+
+  it.each([[true, false], [undefined, false], [false, true]] as const)("says to use a test vault unless this is a release build (testBuild %s)", async (value, hidden) => {
+    testBuild = value;
+    await start({ unlocked: false, hasCopy: true });
+    expect($("test-build").hidden).toBe(hidden);
+    document.documentElement.classList.remove("release");
   });
 
   it("keeps entries without a folder together when none is a favourite", async () => {

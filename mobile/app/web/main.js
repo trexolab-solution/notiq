@@ -484,6 +484,10 @@ async function loadSettings() {
   settings = got.settings;
   fingerprintAvailable = got.fingerprintAvailable;
   leaveLockWatched = got.leaveLockWatched !== false;
+  // The warning stays unless the Rust side says this is not a test build.
+  const release = got.testBuild === false;
+  $("test-build").hidden = release;
+  document.documentElement.classList.toggle("release", release);
   applyTheme();
 }
 
