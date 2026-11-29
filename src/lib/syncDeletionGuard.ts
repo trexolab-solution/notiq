@@ -1,7 +1,6 @@
 /**
  * Outbound deletion guard (Vault Sync). When a sync would remove entries that are live on Google Drive, the
- * backend stops in state "awaitingConfirm" and the user chooses: "Apply deletions everywhere" or "Restore from
- * Drive". Pure copy builders + the effect that runs the choice. The dialog is components/vault/sync/DeletionGuardDialog.
+ * backend stops in state "awaitingConfirm" and the user chooses: "Delete everywhere" or "Restore items". Pure copy builders + the effect that runs the choice. The dialog is components/vault/sync/DeletionGuardDialog.
  */
 import { create } from "zustand";
 import { toast } from "./toast";
@@ -21,12 +20,10 @@ export const guardTitle = (p: Pick<PendingDeletions, "removing">) => `Delete ${i
 
 /** The main explanation. */
 export function guardMessage(p: Pick<PendingDeletions, "removing" | "remoteLive" | "reason">): string {
-  const of = p.remoteLive > 0 ? ` of the ${itemsText(p.remoteLive)}` : "";
-  const first = p.reason === "resume"
-    ? "This is the first sync since sync was resumed on this PC. "
-    : "";
-  const what = p.remoteLive > 0 ? `${p.removing}${of}` : itemsText(p.removing);
-  return `${first}Syncing this PC would remove ${what} in your Google Drive, and from your other devices too.`;
+  const first = p.reason === "resume" ? "First sync since you resumed it. " : "";
+  const what = p.remoteLive > 0 ? `${p.removing} of ${itemsText(p.remoteLive)}` : itemsText(p.removing);
+  const [are, them] = p.removing === 1 ? ["is", "it"] : ["are", "them"];
+  return `${first}${what} ${are} no longer on this PC. Syncing deletes ${them} from Google Drive and your other devices too.`;
 }
 
 /** The short list of names: up to 5, then "and K more" (K counts everything not listed). */
@@ -36,10 +33,10 @@ export function guardTitleLines(p: Pick<PendingDeletions, "removing" | "titles">
   return { titles, more, moreText: more > 0 ? `and ${more} more` : null };
 }
 
-export const guardBackupLine = (p: Pick<PendingDeletions, "backupDir">) =>
-  `A backup of the Google Drive copy is saved to ${p.backupDir} before anything is deleted.`;
+/** The folder is long, so the dialog shows it on hover; the message after deleting names it too. */
+export const guardBackupLine = (p: Pick<PendingDeletions, "backupDir">) => `Backup folder: ${p.backupDir}`;
 
-export const GUARD_RESTORE_HINT = "Restore from Drive keeps everything that is in your Google Drive and brings these items back to this PC.";
+export const GUARD_HINT = "Not sure? Restore items brings them back. A backup is saved before anything is deleted.";
 
 /** Stable identity of a pending decision: "Decide later" hides the dialog until this changes. */
 export const guardKey = (p: PendingDeletions): string => `${p.reason}:${p.removing}:${p.remoteLive}`;

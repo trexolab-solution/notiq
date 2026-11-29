@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../../ui/Dialog";
 import {
-  GUARD_RESTORE_HINT, guardBackupLine, guardKey, guardMessage, guardTitle, guardTitleLines, runGuardChoice,
+  GUARD_HINT, guardBackupLine, guardKey, guardMessage, guardTitle, guardTitleLines, runGuardChoice,
   shouldShowGuard, useDeletionGuardUi,
 } from "../../../lib/syncDeletionGuard";
 import { useSyncStore, type PendingDeletions } from "../../../lib/vaultSync";
@@ -16,7 +16,7 @@ export interface DeletionGuardViewProps {
 
 /**
  * "Delete N items from Google Drive?" Sync stopped before removing entries that are live in Drive. The safe
- * choice (Restore from Drive) has the initial focus; Enter never fires the destructive one.
+ * choice (Restore items) has the initial focus; Enter never fires the destructive one.
  */
 export function DeletionGuardView({ pending, busy, onRestore, onApply, onLater }: DeletionGuardViewProps) {
   const restoreRef = useRef<HTMLButtonElement>(null);
@@ -24,26 +24,26 @@ export function DeletionGuardView({ pending, busy, onRestore, onApply, onLater }
   return (
     <Dialog
       role="alertdialog" size="md" title={guardTitle(pending)} icon="warning" zClassName="z-[96000]"
-      initialFocusRef={restoreRef} dismissable={!busy} onClose={onLater} data-testid="deletion-guard"
+      initialFocusRef={restoreRef} dismissable={!busy} closeOnBackdrop={false} onClose={onLater} data-testid="deletion-guard"
     >
-      <DialogBody message={guardMessage(pending)} detail={GUARD_RESTORE_HINT}>
+      <DialogBody message={guardMessage(pending)}>
         {titles.length > 0 && (
           <ul className="dlg-detail dlg-detail--block m-0 mt-2 pl-5 list-disc" aria-label="Items that would be deleted">
             {titles.map((t, i) => <li key={`${i}:${t}`}>{t}</li>)}
             {moreText && <li className="list-none -ml-5 italic">{moreText}</li>}
           </ul>
         )}
-        <p className="dlg-detail dlg-detail--block mt-3 mb-0">{guardBackupLine(pending)}</p>
+        <p className="dlg-detail dlg-detail--block mt-3 mb-0" title={guardBackupLine(pending)}>{GUARD_HINT}</p>
       </DialogBody>
       <DialogFooter>
-        <DialogButton cancel onClick={onLater} disabled={!!busy}>Decide later</DialogButton>
+        <DialogButton cancel onClick={onLater} disabled={!!busy}>Later</DialogButton>
         <DialogButton variant="danger" onClick={onApply} disabled={!!busy}
                       loading={busy === "apply"} loadingText="Deleting…">
-          Apply deletions everywhere
+          Delete everywhere
         </DialogButton>
         <DialogButton ref={restoreRef} variant="primary" onClick={onRestore} disabled={busy === "apply"}
                       loading={busy === "restore"} loadingText="Restoring…">
-          Restore from Drive
+          Restore items
         </DialogButton>
       </DialogFooter>
     </Dialog>

@@ -14,6 +14,9 @@ export interface DialogProps {
   onClose: () => void;
   /** When false, Escape / backdrop / × no longer dismiss. Defaults to true. */
   dismissable?: boolean;
+  /** False: a click outside the panel doesn't dismiss (Escape and × still do). For choices that mustn't vanish
+   *  by accident. Defaults to true. */
+  closeOnBackdrop?: boolean;
   /** Width preset (sm 400 / md 480 / lg 640 / xl 760) or a px number. Capped at 92vw. */
   size?: DialogSize | number;
 
@@ -72,6 +75,7 @@ export interface DialogProps {
 export function Dialog({
   onClose,
   dismissable = true,
+  closeOnBackdrop = true,
   size = "md",
   title,
   icon,
@@ -128,7 +132,7 @@ export function Dialog({
       <div
         ref={scrimRef}
         className={`dlg-scrim fixed inset-0 ${zClassName}`}
-        onMouseDown={(e) => { if (dismissable && e.target === scrimRef.current) onClose(); }}
+        onMouseDown={(e) => { if (dismissable && closeOnBackdrop && e.target === scrimRef.current) onClose(); }}
       >
         {onSubmit
           ? <form {...panelProps} onSubmit={onSubmit}>{content}</form>

@@ -38,23 +38,34 @@ describe("DeletionGuardView", () => {
     const dlg = document.querySelector('[role="alertdialog"]')!;
     expect(dlg.getAttribute("aria-modal")).toBe("true");
     expect(dlg.textContent).toContain("Delete 8 items from Google Drive?");
-    expect(dlg.textContent).toContain("8 of the 10 items");
+    expect(dlg.textContent).toContain("8 of 10 items");
     expect(dlg.querySelectorAll("li")).toHaveLength(6); // 5 titles + "and 3 more"
     expect(dlg.textContent).toContain("and 3 more");
     expect(dlg.textContent).not.toContain("Extra");
-    expect(dlg.textContent).toContain("C:/app/backups");
-    expect(document.activeElement).toBe(btn("Restore from Drive"));
+    expect(dlg.textContent, "the long folder isn't part of the text").not.toContain("C:/app/backups");
+    expect(dlg.querySelector('[title="Backup folder: C:/app/backups"]')?.textContent).toContain("A backup is saved");
+    expect(document.activeElement).toBe(btn("Restore items"));
+  });
+
+  it("stays open on a click outside it; Escape still means 'later'", async () => {
+    const onLater = vi.fn();
+    await mount(<DeletionGuardView pending={pending} busy={null} onRestore={vi.fn()} onApply={vi.fn()} onLater={onLater} />);
+    const scrim = document.querySelector<HTMLElement>(".dlg-scrim")!;
+    await act(async () => { scrim.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(onLater).not.toHaveBeenCalled();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(onLater).toHaveBeenCalledTimes(1);
   });
 
   it("buttons call their handlers; busy disables them", async () => {
     const onRestore = vi.fn(), onApply = vi.fn(), onLater = vi.fn();
     await mount(<DeletionGuardView pending={pending} busy={null} onRestore={onRestore} onApply={onApply} onLater={onLater} />);
-    await act(async () => { btn("Apply deletions everywhere")!.click(); });
-    await act(async () => { btn("Restore from Drive")!.click(); });
-    await act(async () => { btn("Decide later")!.click(); });
+    await act(async () => { btn("Delete everywhere")!.click(); });
+    await act(async () => { btn("Restore items")!.click(); });
+    await act(async () => { btn("Later")!.click(); });
     expect([onApply, onRestore, onLater].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
     await act(async () => { root!.render(<DeletionGuardView pending={pending} busy="apply" onRestore={onRestore} onApply={onApply} onLater={onLater} />); });
-    expect(btn("Decide later")!.disabled).toBe(true);
+    expect(btn("Later")!.disabled).toBe(true);
   });
 });
 
@@ -63,11 +74,11 @@ describe("DeletionGuardDialog (store driven)", () => {
     configured: true, provider: "gdrive" as const, account: "a", enabled: true, state, lastSyncedMs: null, lastError: null,
     pending: false, deviceId: "d", deviceName: "D", pendingDeletions: state === "idle" ? null : pending,
   });
-  it("shows while awaiting, 'Decide later' hides it, Review reopens it", async () => {
+  it("shows while awaiting, 'Later' hides it, Review reopens it", async () => {
     useSyncStore.setState({ status: st("awaitingConfirm") });
     await mount(<DeletionGuardDialog />);
     expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();
-    await act(async () => { btn("Decide later")!.click(); });
+    await act(async () => { btn("Later")!.click(); });
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     await act(async () => { useDeletionGuardUi.getState().reopen(); });
     expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();

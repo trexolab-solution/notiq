@@ -32,8 +32,9 @@ describe("copy", () => {
   it("title and message", () => {
     expect(G.guardTitle(pending())).toBe("Delete 12 items from Google Drive?");
     expect(G.guardTitle(pending({ removing: 1 }))).toBe("Delete 1 item from Google Drive?");
-    expect(G.guardMessage(pending())).toBe("Syncing this PC would remove 12 of the 14 items in your Google Drive, and from your other devices too.");
-    expect(G.guardMessage(pending({ reason: "resume" }))).toMatch(/^This is the first sync since sync was resumed on this PC\. /);
+    expect(G.guardMessage(pending())).toBe("12 of 14 items are no longer on this PC. Syncing deletes them from Google Drive and your other devices too.");
+    expect(G.guardMessage(pending({ removing: 1, remoteLive: 0 }))).toBe("1 item is no longer on this PC. Syncing deletes it from Google Drive and your other devices too.");
+    expect(G.guardMessage(pending({ reason: "resume" }))).toMatch(/^First sync since you resumed it\. /);
   });
   it("lists titles with 'and K more'", () => {
     expect(G.guardTitleLines(pending({ removing: 3 }))).toMatchObject({ titles: ["Bank", "Mail", "Wifi"], more: 0, moreText: null });
@@ -41,7 +42,7 @@ describe("copy", () => {
     expect(G.guardTitleLines(many)).toMatchObject({ titles: ["a", "b", "c", "d", "e"], more: 15, moreText: "and 15 more" });
   });
   it("backup line", () => {
-    expect(G.guardBackupLine(pending())).toBe("A backup of the Google Drive copy is saved to C:/app/vault-sync-backups before anything is deleted.");
+    expect(G.guardBackupLine(pending())).toBe("Backup folder: C:/app/vault-sync-backups");
   });
 });
 
