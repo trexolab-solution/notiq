@@ -1,0 +1,29 @@
+[package]
+name = "notiq-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Notiq's vault for the phone: reading only. Compiled from the desktop's own source files."
+
+[dependencies]
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+zeroize = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+hkdf = "0.12"
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+futures-util = "0.3"
+
+[dev-dependencies]
+# The desktop files bring their own tests along; the merge tests use property testing, as on the desktop.
+proptest = { version = "1", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }
+
+# As on the desktop: Argon2 and friends run optimised even in a debug build.
+[profile.dev.package."*"]
+opt-level = 2

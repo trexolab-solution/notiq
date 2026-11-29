@@ -11,6 +11,8 @@ mod autofill_reuse; // password-reuse / phishing warning (reuse_salt, reuse_chec
 mod native_host_reg; // 0.7.0 autofill
 mod passkey; // experimental: passkeys (WebAuthn) in the vault, see autofill.rs "Passkeys"
 mod vault;
+mod vault_fs;
+mod vault_share_policy;
 mod ssh_connect; // 0.9.9 built-in terminal: reads a vault SSH entry
 mod ssh_client; // 0.9.9 built-in terminal: the SSH client itself (no system ssh needed)
 mod ssh_keygen; // 0.9.9 generate an SSH key in the entry form

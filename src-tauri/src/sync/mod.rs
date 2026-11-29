@@ -11,6 +11,9 @@ pub mod markers;
 #[cfg(test)]
 pub mod memory;
 pub mod provider;
+// The phone app's read-only reader. `mobile/core` ships it; the desktop only runs its tests, against its own engine.
+#[cfg(test)]
+pub mod reader;
 pub mod seal;
 pub mod state;
 
