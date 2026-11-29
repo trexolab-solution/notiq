@@ -13,8 +13,10 @@ mod android {
     pub struct Handle<R: Runtime>(pub PluginHandle<R>);
 
     #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct Copy<'a> {
         pub value: &'a str,
+        pub clear_after_s: u32,
     }
 }
 
@@ -33,14 +35,14 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 /// The error is a fixed sentence: nothing of the value can be in it.
-pub async fn copy<R: Runtime>(_app: &AppHandle<R>, _value: Zeroizing<String>) -> Result<(), String> {
+pub async fn copy<R: Runtime>(_app: &AppHandle<R>, _value: Zeroizing<String>, _clear_after_s: u32) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let handle = _app.state::<android::Handle<R>>();
         return handle
             .0
-            .run_mobile_plugin_async::<serde_json::Value>("copy", android::Copy { value: &_value })
+            .run_mobile_plugin_async::<serde_json::Value>("copy", android::Copy { value: &_value, clear_after_s: _clear_after_s })
             .await
             .map(|_| ())
             .map_err(|_| "Android didn't take the copy.".into());

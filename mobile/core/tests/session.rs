@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use notiq_core::session::{AppError, VaultApp};
+use notiq_core::drive::Cloud;
+use notiq_core::session::{AppError, Moment, VaultApp};
+use notiq_core::settings::Settings;
 use notiq_core::sync::provider::{ProviderError, RemoteObject};
 use notiq_core::sync::reader::{ReadError, ReadStore};
 use notiq_core::sync::seal::{self, SyncKeys, META_NAME};
@@ -331,4 +333,167 @@ async fn a_count_from_a_clock_that_was_ahead_waits_from_now_not_for_years() {
     std::fs::write(d.join("unlock-attempts.json"), b"garbage").unwrap();
     let Err(AppError::Wait(s)) = app.unlock(&pc.password, now) else { panic!("a damaged count is not a clean one") };
     assert_eq!(app.unlock(&pc.password, now + s * 1000 + 1_000).map(|s| s.entries), Ok(2));
+}
+
+fn at(wall_ms: u64, steady_ms: u64) -> Moment {
+    Moment { wall_ms, steady_ms }
+}
+
+#[tokio::test]
+async fn it_locks_after_the_chosen_time_without_a_touch() {
+    let (_pc, _d, mut app) = set_up().await;
+    let w = now_ms();
+    assert!(!app.enforce(at(w, 0)), "the first look starts the time");
+    assert!(!app.enforce(at(w + 59_000, 59_000)));
+    app.touch(at(w + 59_000, 59_000));
+    assert!(!app.enforce(at(w + 118_000, 118_000)), "a touch starts it again");
+    assert!(app.enforce(at(w + 119_000, 119_000)));
+    assert_eq!(app.summary(), Err(AppError::Locked));
+}
+
+#[tokio::test]
+async fn either_clock_alone_is_enough_and_a_clock_set_back_locks() {
+    for later in [at(100_000_000 + 60_000, 1_000), at(100_000_000 + 1_000, 60_000), at(100_000_000 - 120_000, 2_000)] {
+        let (_pc, _d, mut app) = set_up().await;
+        app.enforce(at(100_000_000, 0));
+        assert!(app.enforce(later), "{later:?}");
+        assert_eq!(app.summary(), Err(AppError::Locked));
+    }
+}
+
+#[tokio::test]
+async fn a_touch_after_the_time_is_up_does_not_keep_it_open() {
+    let (_pc, _d, mut app) = set_up().await;
+    app.enforce(at(1_000_000, 0));
+    app.touch(at(1_000_000 + 61_000, 61_000));
+    assert_eq!(app.summary(), Err(AppError::Locked));
+}
+
+#[tokio::test]
+async fn settings_change_only_while_unlocked_and_only_to_offered_values() {
+    let (_pc, d, mut app) = set_up().await;
+    assert_eq!(app.settings(), Settings::default());
+    let loose = Settings { auto_lock_s: 900, lock_on_background: false, clipboard_s: 60, theme: "dark".into() };
+    assert_eq!(app.set_settings(loose.clone()), Ok(()));
+    assert_eq!(VaultApp::new(d.clone()).settings(), loose, "kept across restarts");
+    assert!(!app.backgrounded(), "chosen off");
+    for bad in [Settings { auto_lock_s: 0, ..loose.clone() }, Settings { auto_lock_s: 86_400, ..loose.clone() },
+                Settings { clipboard_s: 0, ..loose.clone() }, Settings { theme: "x".into(), ..loose.clone() }] {
+        assert_eq!(app.set_settings(bad), Err(AppError::BadSetting));
+    }
+    app.lock();
+    assert_eq!(app.set_settings(Settings::default()), Err(AppError::Locked));
+    std::fs::write(d.join("settings.json"), b"{\"autoLockS\":999999,\"lockOnBackground\":false}").unwrap();
+    let read = app.settings();
+    assert_eq!((read.auto_lock_s, read.lock_on_background, read.clipboard_s), (60, false, 30));
+    std::fs::write(d.join("settings.json"), b"garbage").unwrap();
+    assert_eq!(app.settings(), Settings::default(), "the strict ones");
+}
+
+#[tokio::test]
+async fn leaving_the_screen_locks_unless_that_is_turned_off() {
+    let (_pc, _d, mut app) = set_up().await;
+    assert!(app.backgrounded());
+    assert_eq!(app.summary(), Err(AppError::Locked));
+    assert!(!app.backgrounded(), "already locked");
+}
+
+/// The vault key, as the secure hardware would give it back.
+fn turn_on(app: &mut VaultApp, password: &str) -> Vec<u8> {
+    let key = app.key_for_fingerprint(password, now_ms()).unwrap();
+    app.enable_fingerprint("aXY=".into(), "c2VhbGVk".into()).unwrap();
+    key.to_vec()
+}
+
+#[tokio::test]
+async fn fingerprint_unlock_takes_the_password_to_turn_on_and_then_opens_the_copy() {
+    let (pc, d, mut app) = set_up().await;
+    assert!(!app.status(now_ms()).fingerprint);
+    assert_eq!(app.key_for_fingerprint("not the password at all", now_ms()).err(), Some(AppError::WrongPassword));
+    let key = turn_on(&mut app, &pc.password);
+    assert!(app.status(now_ms()).fingerprint);
+    let stored = std::fs::read_to_string(d.join("fingerprint.json")).unwrap();
+    assert!(!stored.contains(&key.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    app.lock();
+    assert_eq!(app.key_for_fingerprint(&pc.password, now_ms()).err(), Some(AppError::Locked));
+    assert_eq!(app.enable_fingerprint("a".into(), "b".into()), Err(AppError::Locked));
+    let mut app = VaultApp::new(d.clone());
+    let since = app.epoch();
+    assert_eq!(app.unlock_with_key(&[7u8; 32], since, now_ms()).err(), Some(AppError::Damaged), "another key opens nothing");
+    let since = app.epoch();
+    assert_eq!(app.unlock_with_key(&[7u8; 5], since, now_ms()).err(), Some(AppError::NoFingerprint));
+    assert_eq!(app.summary(), Err(AppError::Locked));
+    let since = app.epoch();
+    assert_eq!(app.unlock_with_key(&key, since, now_ms()).unwrap().entries, 2);
+    app.disable_fingerprint().unwrap();
+    app.lock();
+    let since = app.epoch();
+    assert_eq!(app.unlock_with_key(&key, since, now_ms()).err(), Some(AppError::NoFingerprint), "off means off");
+}
+
+#[tokio::test]
+async fn a_new_master_password_or_removing_the_copy_turns_fingerprint_unlock_off() {
+    let (mut pc, d, mut app) = set_up().await;
+    let key = turn_on(&mut app, &pc.password);
+    assert_eq!(refresh(&mut app, &pc, None).await, Ok(2));
+    assert!(app.status(now_ms()).fingerprint, "a refresh alone leaves it on");
+    pc.password = password();
+    pc.meta = vc::rewrap_password(&pc.meta, &pc.key, &pc.password).unwrap();
+    pc.write_meta(2);
+    assert_eq!(refresh(&mut app, &pc, None).await, Ok(2));
+    assert!(!app.status(now_ms()).fingerprint);
+    assert!(!d.join("fingerprint.json").exists());
+    app.lock();
+    let since = app.epoch();
+    assert_eq!(app.unlock_with_key(&key, since, now_ms()).err(), Some(AppError::NoFingerprint));
+
+    app.unlock(&pc.password, now_ms()).unwrap();
+    turn_on(&mut app, &pc.password);
+    app.remove_copy(Some(&pc.password), now_ms()).unwrap();
+    assert!(!d.join("fingerprint.json").exists());
+}
+
+#[tokio::test]
+async fn leaving_during_a_first_download_does_not_let_it_open_the_vault() {
+    let mut pc = Pc::new();
+    pc.upload(A, &[("one.nqv", "x")]);
+    let d = dir();
+    let mut app = VaultApp::new(d);
+    let job = app.begin_refresh(Some(Zeroizing::new(pc.password.clone())), now_ms()).unwrap();
+    let result = job.run(&pc.store, now_ms()).await;
+    assert!(!app.backgrounded(), "nothing was open yet");
+    assert_eq!(app.finish_refresh(job, result, now_ms()), Err(AppError::Interrupted));
+    assert_eq!(app.summary(), Err(AppError::Locked));
+    assert!(!app.has_copy());
+}
+
+#[tokio::test]
+async fn a_fingerprint_given_before_the_app_was_left_opens_nothing() {
+    let (pc, _d, mut app) = set_up().await;
+    let key = turn_on(&mut app, &pc.password);
+    app.lock();
+    let since = app.epoch();
+    app.backgrounded();
+    assert_eq!(app.unlock_with_key(&key, since, now_ms()).err(), Some(AppError::Interrupted));
+    assert_eq!(app.summary(), Err(AppError::Locked));
+    let since = app.epoch();
+    assert!(app.unlock_with_key(&key, since, now_ms()).is_ok());
+}
+
+#[tokio::test]
+async fn the_drive_details_stay_inside_the_sealed_copy_and_show_only_while_unlocked() {
+    let (pc, d, mut app) = set_up().await;
+    assert_eq!(app.drive().unwrap().cloud, None);
+    assert_eq!(app.drive().unwrap().devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), vec!["PC"]);
+    let cloud = Cloud { email: Some("demo-account@example.com".into()), used: Some(5), ..Cloud::default() };
+    app.note_cloud(cloud.clone()).unwrap();
+    assert!(!String::from_utf8_lossy(&copy_bytes(&d)).contains("demo-account"));
+    app.lock();
+    assert_eq!(app.drive().err(), Some(AppError::Locked));
+    assert_eq!(app.note_cloud(Cloud::default()), Err(AppError::Locked));
+    app.unlock(&pc.password, now_ms()).unwrap();
+    assert_eq!(app.drive().unwrap().cloud, Some(cloud));
+    // A refresh that brings no answer from Google does not show an older one as current.
+    refresh(&mut app, &pc, None).await.unwrap();
+    assert_eq!(app.drive().unwrap().cloud, None);
 }

@@ -145,6 +145,17 @@ fn unverified(e: SealError) -> ReadError {
     ReadError::Unverified(e.to_string())
 }
 
+/// One PC's copy as it was read: what the PC calls itself, and when it wrote it (by that PC's clock).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCopy {
+    pub name: String,
+    pub written_ms: u64,
+}
+
+/// The longest device name that is kept.
+const MAX_DEVICE_NAME: usize = 80;
+
 #[derive(Debug)]
 #[allow(dead_code)] // the phone uses every field; the desktop only runs this module's tests
 pub struct ReadVault {
@@ -155,6 +166,8 @@ pub struct ReadVault {
     /// The vault's key file, to unlock the offline copy later.
     pub meta: VaultMeta,
     pub seen: Seen,
+    /// The PCs whose copies were merged, the latest writer first.
+    pub devices: Vec<DeviceCopy>,
 }
 
 /// What a merge shows as existing: every entry that isn't a deletion record, in one comparable form.
@@ -254,6 +267,7 @@ pub async fn read_vault_with(store: &dyn ReadStore, opener: Opener<'_>, seen: &S
     let mut next = Seen { vault_id: Some(id_hex), meta: meta_seen, devices: BTreeMap::new(), seen_ms: seen.seen_ms };
     let mut total = 0usize;
     let mut copies: Vec<(u64, String, Db)> = Vec::new(); // when each was written, by whom, and what it holds
+    let mut listed: Vec<DeviceCopy> = Vec::new();
     for (device, name) in &devices {
         let data = match store.get(name).await {
             Ok(d) => d,
@@ -274,6 +288,7 @@ pub async fn read_vault_with(store: &dyn ReadStore, opener: Opener<'_>, seen: &S
             return Err(ReadError::Older);
         }
         next.devices.insert(device.clone(), copy);
+        listed.push(DeviceCopy { name: snap.device_name.trim().chars().take(MAX_DEVICE_NAME).collect(), written_ms: snap.written_at_ms });
         copies.push((snap.written_at_ms, snap.device_name.trim().to_string(), snap.db));
     }
     let mut db = combine_checked(copies)?;
@@ -285,5 +300,6 @@ pub async fn read_vault_with(store: &dyn ReadStore, opener: Opener<'_>, seen: &S
     db.purge_expired(now);
     db.sweep_expired(now);
     next.seen_ms = db.seen_ms;
-    Ok(ReadVault { db, key, vault_id, meta: remote.meta, seen: next })
+    listed.sort_by(|a, b| b.written_ms.cmp(&a.written_ms).then_with(|| a.name.cmp(&b.name)));
+    Ok(ReadVault { db, key, vault_id, meta: remote.meta, seen: next, devices: listed })
 }

@@ -72,6 +72,8 @@ rust {
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // Fingerprint unlock (FingerprintPlugin.kt).
+    implementation("androidx.biometric:biometric:1.1.0")
     // Google's authorization for the Drive app folder (DriveAuthPlugin.kt).
     implementation("com.google.android.gms:play-services-auth:21.6.0")
     implementation("androidx.activity:activity-ktx:1.10.1")

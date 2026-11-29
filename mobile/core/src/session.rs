@@ -14,9 +14,12 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::sync::reader::{read_vault_with, Opener, ReadError, ReadStore, ReadVault, Seen};
+use crate::drive::Cloud;
+use crate::settings::Settings;
+use crate::sync::reader::{read_vault_with, DeviceCopy, Opener, ReadError, ReadStore, ReadVault, Seen};
 use crate::vault_core::{self as vc, VaultError, VaultKey, VaultMeta, VAULT_ID_LEN};
 use crate::vault_db::{self as vdb, Db};
 use crate::vault_totp::TotpNow;
@@ -24,6 +27,9 @@ use crate::view::{self, Detail, Item};
 
 const COPY_FILE: &str = "vault-copy.nqp";
 const ATTEMPTS_FILE: &str = "unlock-attempts.json";
+const SETTINGS_FILE: &str = "settings.json";
+/// The vault key, sealed by a key in the phone's secure hardware that only a fingerprint releases.
+const FINGERPRINT_FILE: &str = "fingerprint.json";
 const MAGIC: &[u8; 5] = b"NQPC1";
 const PAYLOAD_KIND: &str = "nqp";
 
@@ -38,6 +44,10 @@ pub enum AppError {
     Wait(u64),
     /// The first download needs the master password.
     PasswordNeeded,
+    /// A setting with a value that isn't offered.
+    BadSetting,
+    /// Fingerprint unlock is off, or no longer fits the copy on this phone.
+    NoFingerprint,
     /// That entry or field isn't in the vault (any more).
     NotFound,
     /// Another refresh is running.
@@ -59,9 +69,11 @@ impl std::fmt::Display for AppError {
             AppError::WrongPassword => f.write_str("Wrong master password."),
             AppError::Wait(s) => write!(f, "Too many wrong passwords. Try again in {s} s."),
             AppError::PasswordNeeded => f.write_str("Enter your master password."),
+            AppError::BadSetting => f.write_str("That setting isn't one of the choices."),
+            AppError::NoFingerprint => f.write_str("Fingerprint unlock is off. Unlock with your master password."),
             AppError::NotFound => f.write_str("That isn't in the vault any more."),
             AppError::Busy => f.write_str("A refresh is already running."),
-            AppError::Interrupted => f.write_str("The vault was locked while refreshing, so nothing was changed."),
+            AppError::Interrupted => f.write_str("The app was locked or left while this was running, so nothing was changed. Try again."),
             AppError::Damaged => f.write_str("The copy on this phone is damaged."),
             AppError::Read(e) => write!(f, "{e}"),
             AppError::Storage(why) => write!(f, "Couldn't save on this phone: {why}"),
@@ -84,9 +96,21 @@ pub struct Status {
     pub unlocked: bool,
     /// Seconds until a password may be tried again.
     pub wait_s: u64,
+    /// Fingerprint unlock is set up and fits the copy on this phone.
+    pub fingerprint: bool,
     /// Goes up whenever the unlocked data changes (a refresh, something destroyed), so the screens can redraw.
     pub revision: u64,
     pub summary: Option<Summary>,
+}
+
+/// What the Google Drive screen shows. As of the last refresh: nothing is asked from Google to show it.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveStatus {
+    /// `None` for a copy made before this was kept.
+    pub cloud: Option<Cloud>,
+    pub devices: Vec<DeviceCopy>,
+    pub refreshed_ms: u64,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -96,11 +120,38 @@ struct Attempts {
     last_ms: u64,
 }
 
+/// What the phone's secure hardware sealed: opaque to everything but that key. Tied to the vault and to the key file
+/// it was made under, so another vault or a new master password turns it off.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct FingerprintBlob {
+    /// Initialisation vector and sealed bytes, as the phone gave them.
+    pub iv: String,
+    pub data: String,
+    key_file: String,
+}
+
+fn key_file_mark(meta: &VaultMeta) -> String {
+    Sha256::digest(meta.to_json().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// When the user last did something, by both clocks. The wall clock keeps going while the phone sleeps; the monotonic
+/// one can't be set back.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment {
+    pub wall_ms: u64,
+    pub steady_ms: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Payload {
     db: Db,
     seen: Seen,
     refreshed_ms: u64,
+    /// For the Google Drive screen. (Absent in a copy made before it was kept.)
+    #[serde(default)]
+    cloud: Option<Cloud>,
+    #[serde(default)]
+    devices: Vec<DeviceCopy>,
 }
 
 struct Open {
@@ -139,6 +190,8 @@ pub struct VaultApp {
     dir: PathBuf,
     open: Option<Open>,
     revision: u64,
+    /// The last touch while unlocked.
+    active: Option<Moment>,
     /// Goes up whenever the state a running refresh started from is gone.
     epoch: u64,
     refreshing: bool,
@@ -149,7 +202,7 @@ pub struct VaultApp {
 
 impl VaultApp {
     pub fn new(dir: PathBuf) -> VaultApp {
-        VaultApp { dir, open: None, revision: 0, epoch: 0, refreshing: false, gone: Vec::new(), accepted: Vec::new() }
+        VaultApp { dir, open: None, active: None, revision: 0, epoch: 0, refreshing: false, gone: Vec::new(), accepted: Vec::new() }
     }
 
     fn copy_path(&self) -> PathBuf {
@@ -162,13 +215,28 @@ impl VaultApp {
     }
 
     pub fn status(&self, now_ms: u64) -> Status {
-        Status { has_copy: self.has_copy(), unlocked: self.open.is_some(), wait_s: self.wait_s(now_ms), revision: self.revision, summary: self.summary().ok() }
+        Status { has_copy: self.has_copy(), unlocked: self.open.is_some(), wait_s: self.wait_s(now_ms), fingerprint: self.fingerprint_blob().is_some(), revision: self.revision, summary: self.summary().ok() }
     }
 
     pub fn summary(&self) -> Result<Summary, AppError> {
         let open = self.open.as_ref().ok_or(AppError::Locked)?;
         let entries = open.payload.db.list().into_iter().filter(|i| !i.dir).count();
         Ok(Summary { entries, refreshed_ms: open.payload.refreshed_ms })
+    }
+
+    // ── Google Drive details (unlocked only) ──
+
+    pub fn drive(&self) -> Result<DriveStatus, AppError> {
+        let p = &self.open.as_ref().ok_or(AppError::Locked)?.payload;
+        Ok(DriveStatus { cloud: p.cloud.clone(), devices: p.devices.clone(), refreshed_ms: p.refreshed_ms })
+    }
+
+    /// Keeps what Google said during the refresh that just succeeded, inside the sealed copy.
+    pub fn note_cloud(&mut self, cloud: Cloud) -> Result<(), AppError> {
+        let open = self.open.as_mut().ok_or(AppError::Locked)?;
+        open.payload.cloud = Some(cloud);
+        let open = self.open.as_ref().ok_or(AppError::Locked)?;
+        self.save(open)
     }
 
     // ── reading entries (unlocked only) ──
@@ -195,6 +263,137 @@ impl VaultApp {
     pub fn totp(&self, id: &str, now_ms: u64) -> Result<TotpNow, AppError> {
         let e = view::entry(self.db()?, id).ok_or(AppError::NotFound)?;
         crate::vault_totp::totp_now(&e.ext, &e.content, now_ms).ok_or(AppError::NotFound)
+    }
+
+    // ── settings ──
+
+    pub fn settings(&self) -> Settings {
+        fs::read(self.dir.join(SETTINGS_FILE)).map(|b| Settings::parse(&b)).unwrap_or_default()
+    }
+
+    /// Only an unlocked app changes settings: a locked phone in the wrong hands can't loosen them.
+    pub fn set_settings(&mut self, next: Settings) -> Result<(), AppError> {
+        if self.open.is_none() {
+            return Err(AppError::Locked);
+        }
+        if !next.is_offered() {
+            return Err(AppError::BadSetting);
+        }
+        let bytes = serde_json::to_vec(&next).map_err(|e| AppError::Storage(e.to_string()))?;
+        crate::vault_fs_write(&self.dir.join(SETTINGS_FILE), &bytes).map_err(AppError::Storage)
+    }
+
+    // ── auto-lock ──
+
+    /// The user did something. Too late once the time is already up: then it locks.
+    pub fn touch(&mut self, now: Moment) {
+        if !self.enforce(now) && self.open.is_some() {
+            self.active = Some(now);
+        }
+    }
+
+    /// Locks when nothing was touched for the chosen time. True when it did. The first call after unlocking starts the
+    /// time. A wall clock set back locks too: how long it has been can't be told then.
+    pub fn enforce(&mut self, now: Moment) -> bool {
+        if self.open.is_none() {
+            return false;
+        }
+        let Some(last) = self.active else {
+            self.active = Some(now);
+            return false;
+        };
+        let limit = u64::from(self.settings().auto_lock_s) * 1000;
+        let set_back = now.wall_ms + 60_000 < last.wall_ms;
+        let idle = now.wall_ms.saturating_sub(last.wall_ms).max(now.steady_ms.saturating_sub(last.steady_ms));
+        if set_back || idle >= limit {
+            self.lock();
+            return true;
+        }
+        false
+    }
+
+    /// The app left the screen. True when that locked an open vault. Also when nothing is open yet: a download or a
+    /// fingerprint unlock that is still on its way must not open the vault behind the user's back.
+    pub fn backgrounded(&mut self) -> bool {
+        if !self.settings().lock_on_background {
+            return false;
+        }
+        let was_open = self.open.is_some();
+        self.lock();
+        was_open
+    }
+
+    /// Changes at every lock. Take it before waiting for something that will open the vault, and hand it back then.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    // ── fingerprint ──
+
+    fn current_meta(&self) -> Option<VaultMeta> {
+        match &self.open {
+            Some(open) => Some(open.meta.clone()),
+            None => fs::read(self.copy_path()).ok().and_then(|b| Self::parse_copy(&b).map(|(meta, _)| meta)),
+        }
+    }
+
+    /// What to hand the phone's secure hardware, if fingerprint unlock is set up and fits the copy.
+    pub fn fingerprint_blob(&self) -> Option<FingerprintBlob> {
+        let blob: FingerprintBlob = serde_json::from_slice(&fs::read(self.dir.join(FINGERPRINT_FILE)).ok()?).ok()?;
+        (self.has_copy() && key_file_mark(&self.current_meta()?) == blob.key_file).then_some(blob)
+    }
+
+    /// First half of turning it on: the vault key, for the secure hardware to seal. Takes the master password again
+    /// (with the same wait after wrong ones), so an app left open can't be tied to a finger by whoever holds it.
+    pub fn key_for_fingerprint(&mut self, password: &str, now_ms: u64) -> Result<Zeroizing<Vec<u8>>, AppError> {
+        let meta = self.open.as_ref().map(|o| o.meta.clone()).ok_or(AppError::Locked)?;
+        self.settle_attempts(now_ms)?;
+        let wait = self.wait_s(now_ms);
+        if wait > 0 {
+            return Err(AppError::Wait(wait));
+        }
+        self.count_failure(now_ms)?;
+        let key = vc::unlock_with_password(&meta, password).map_err(|e| match e {
+            VaultError::WrongPassword => AppError::WrongPassword,
+            _ => AppError::Damaged,
+        })?;
+        self.clear_attempts()?;
+        Ok(Zeroizing::new(key.to_vec()))
+    }
+
+    /// Second half: keeps what the secure hardware sealed.
+    pub fn enable_fingerprint(&mut self, iv: String, data: String) -> Result<(), AppError> {
+        let open = self.open.as_ref().ok_or(AppError::Locked)?;
+        let blob = FingerprintBlob { iv, data, key_file: key_file_mark(&open.meta) };
+        let bytes = serde_json::to_vec(&blob).map_err(|e| AppError::Storage(e.to_string()))?;
+        crate::vault_fs_write(&self.dir.join(FINGERPRINT_FILE), &bytes).map_err(AppError::Storage)
+    }
+
+    pub fn disable_fingerprint(&mut self) -> Result<(), AppError> {
+        match fs::remove_file(self.dir.join(FINGERPRINT_FILE)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::Storage(e.to_string())),
+        }
+    }
+
+    /// Unlocks with the key the secure hardware released after a fingerprint.
+    /// `since` is [`epoch`](Self::epoch) from before the fingerprint was asked for.
+    pub fn unlock_with_key(&mut self, key: &[u8], since: u64, now_ms: u64) -> Result<Summary, AppError> {
+        if since != self.epoch {
+            return Err(AppError::Interrupted);
+        }
+        self.fingerprint_blob().ok_or(AppError::NoFingerprint)?;
+        let bytes = fs::read(self.copy_path()).map_err(|e| AppError::Storage(e.to_string()))?;
+        let (meta, sealed) = Self::parse_copy(&bytes).ok_or(AppError::Damaged)?;
+        let mut fixed = Zeroizing::new([0u8; vc::KEY_LEN]);
+        if key.len() != fixed.len() {
+            return Err(AppError::NoFingerprint);
+        }
+        fixed.copy_from_slice(key);
+        let summary = self.open_copy(meta, sealed, fixed, now_ms)?;
+        let _ = self.clear_attempts();
+        Ok(summary)
     }
 
     // ── wrong passwords ──
@@ -290,6 +489,11 @@ impl VaultApp {
             _ => AppError::Damaged,
         })?;
         self.clear_attempts()?;
+        self.open_copy(meta, sealed, key, now_ms)
+    }
+
+    /// Opens the copy with its vault key.
+    fn open_copy(&mut self, meta: VaultMeta, sealed: &[u8], key: VaultKey, now_ms: u64) -> Result<Summary, AppError> {
         let vault_id = meta.vault_id_bytes().map_err(|_| AppError::Damaged)?;
         let (kind, plain) = vc::open(&key, &vault_id, sealed).map_err(|_| AppError::Damaged)?;
         if kind != PAYLOAD_KIND {
@@ -313,6 +517,7 @@ impl VaultApp {
     /// Drops the key and the database (both are wiped as they go).
     pub fn lock(&mut self) {
         self.open = None;
+        self.active = None;
         self.epoch += 1;
         self.gone.clear();
         self.accepted.clear();
@@ -397,7 +602,8 @@ impl VaultApp {
             }
         };
         let open = Open {
-            payload: Payload { db: read.db, seen: read.seen, refreshed_ms: now_ms },
+            // What Google said about the account is added by `note_cloud`: an older answer isn't carried over.
+            payload: Payload { db: read.db, seen: read.seen, refreshed_ms: now_ms, cloud: None, devices: read.devices },
             key: read.key,
             vault_id: read.vault_id,
             meta: read.meta,
@@ -406,6 +612,11 @@ impl VaultApp {
         // Saved first: what is shown is what is on the phone.
         self.save(&open)?;
         self.open = Some(open);
+        // A new master password (or another key file) ends fingerprint unlock until the password has been used again.
+        // (Asked after the new key file is in place, so it is that one the fingerprint is compared with.)
+        if self.fingerprint_blob().is_none() {
+            let _ = self.disable_fingerprint();
+        }
         self.revision += 1;
         self.gone.clear();
         self.accepted.clear();
@@ -458,6 +669,7 @@ impl VaultApp {
             self.clear_attempts()?;
         }
         self.lock();
+        self.disable_fingerprint()?;
         match fs::remove_file(self.copy_path()) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

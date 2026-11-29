@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Notiq Vault</title>
+<title>Notiq</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <!-- first download -->
 <section id="setup" class="screen gate" hidden>
-  <div class="mark" data-icon="shield"></div>
-  <h1>Notiq Vault</h1>
-  <p class="lead">Download your synced vault from Google Drive. It stays encrypted on this phone.</p>
+  <img class="logo" src="logo.png" alt="">
+  <h1>Notiq</h1>
+  <p class="lead">Bring your synced vault from Google Drive. It stays encrypted on this phone.</p>
   <form id="setup-form" autocomplete="off">
     <label for="setup-password">Master password</label>
     <input id="setup-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -24,14 +24,15 @@
 
 <!-- locked -->
 <section id="locked" class="screen gate" hidden>
-  <div class="mark" data-icon="lock"></div>
-  <h1>Vault locked</h1>
-  <p class="lead">It opens without a network.</p>
+  <img class="logo" src="logo.png" alt="">
+  <h1>Notiq</h1>
+  <p class="lead">Your vault is locked. It opens without a network.</p>
   <form id="unlock-form" autocomplete="off">
     <label for="unlock-password">Master password</label>
     <input id="unlock-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="primary">Unlock</button>
   </form>
+  <button id="finger-unlock" type="button" class="plain finger" hidden><span data-icon="finger"></span>Unlock with fingerprint</button>
   <p class="status" data-status role="status"></p>
   <button id="remove-open" class="link" type="button">Remove the copy from this phone</button>
   <form id="remove-form" class="card danger-card" autocomplete="off" hidden>
@@ -46,11 +47,13 @@
 <!-- the list -->
 <section id="list" class="screen" hidden>
   <header class="bar">
+    <img class="bar-logo" src="logo.png" alt="">
     <div class="bar-title">
-      <h1>Vault</h1>
+      <h1>Notiq</h1>
       <p id="summary"></p>
     </div>
     <button id="refresh" class="icon" type="button" aria-label="Refresh from Google Drive" data-icon="refresh"></button>
+    <button id="open-settings" class="icon" type="button" aria-label="Settings" data-icon="settings"></button>
     <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
     <div class="search">
       <span data-icon="search"></span>
@@ -59,6 +62,11 @@
     <div id="chips" class="chips" role="group" aria-label="Show"></div>
   </header>
   <p class="status" data-status role="status"></p>
+  <button id="sync-strip" class="strip" type="button">
+    <span data-icon="cloud"></span>
+    <span class="row-text"><span class="row-title">Google Drive</span><span id="sync-sub" class="row-sub"></span></span>
+    <span class="chevron" data-icon="chevron"></span>
+  </button>
   <ul id="items" class="items"></ul>
   <p id="empty" class="empty" hidden></p>
 </section>
@@ -75,16 +83,133 @@
   </header>
   <p class="status" data-status role="status"></p>
   <p id="detail-notice" class="notice" hidden></p>
+  <div id="quick" class="quick" hidden></div>
   <div id="totp" class="card totp" hidden>
-    <div>
-      <span class="field-label">2-step code</span>
-      <span id="totp-code" class="totp-code"></span>
-      <span id="totp-left" class="field-label"></span>
+    <div class="totp-row">
+      <div>
+        <span class="field-label">2-step code</span>
+        <span id="totp-code" class="totp-code"></span>
+        <span id="totp-left" class="field-label"></span>
+      </div>
+      <button id="totp-copy" class="icon" type="button" aria-label="Copy the 2-step code" data-icon="copy"></button>
     </div>
-    <button id="totp-copy" class="icon" type="button" aria-label="Copy the 2-step code" data-icon="copy"></button>
+    <div class="countdown" aria-hidden="true"><span id="totp-bar"></span></div>
   </div>
   <div id="fields" class="fields"></div>
   <p id="detail-updated" class="updated"></p>
+</section>
+
+<!-- settings -->
+<section id="settings" class="screen" hidden>
+  <header class="bar">
+    <button id="settings-back" class="icon" type="button" aria-label="Back to the list" data-icon="back"></button>
+    <div class="bar-title"><h1>Settings</h1></div>
+    <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
+  </header>
+  <p class="status" data-status role="status"></p>
+
+  <h2>Sync</h2>
+  <div class="group">
+    <button id="settings-drive" class="row" type="button">
+      <span data-icon="cloud"></span>
+      <span class="row-text"><span class="row-title">Google Drive</span><span id="settings-drive-sub" class="row-sub"></span></span>
+      <span class="chevron" data-icon="chevron"></span>
+    </button>
+  </div>
+
+  <h2>Security</h2>
+  <div class="group">
+    <div class="row column">
+      <span id="label-autolock" class="row-title">Lock after no touch</span>
+      <div class="choices" data-setting="autoLockS" role="radiogroup" aria-labelledby="label-autolock">
+        <button type="button" data-value="30">30 s</button><button type="button" data-value="60">1 min</button><button type="button" data-value="300">5 min</button><button type="button" data-value="900">15 min</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="row-text"><span id="label-background" class="row-title">Lock when you leave the app</span><span id="background-note" class="row-sub">Another app, home, or screen off</span></span>
+      <button id="set-background" type="button" class="switch" role="switch" aria-labelledby="label-background"></button>
+    </div>
+    <div class="row">
+      <span class="row-text"><span id="label-finger" class="row-title">Fingerprint unlock</span><span id="finger-note" class="row-sub"></span></span>
+      <button id="set-finger" type="button" class="switch" role="switch" aria-labelledby="label-finger"></button>
+    </div>
+    <form id="finger-form" class="row column" autocomplete="off" hidden>
+      <label for="finger-password">Enter your master password to turn it on</label>
+      <input id="finger-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="primary">Continue</button>
+      <button id="finger-cancel" type="button" class="plain">Cancel</button>
+    </form>
+    <div class="row column">
+      <span id="label-clipboard" class="row-title">Clear a copied value after</span>
+      <div class="choices" data-setting="clipboardS" role="radiogroup" aria-labelledby="label-clipboard">
+        <button type="button" data-value="15">15 s</button><button type="button" data-value="30">30 s</button><button type="button" data-value="60">60 s</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>Appearance</h2>
+  <div class="group">
+    <div class="row column">
+      <span id="label-theme" class="row-title">Theme</span>
+      <div class="choices" data-setting="theme" role="radiogroup" aria-labelledby="label-theme">
+        <button type="button" data-value="system">Phone</button><button type="button" data-value="light">Light</button><button type="button" data-value="dark">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>This phone</h2>
+  <div class="group">
+    <div class="row">
+      <span class="row-text"><span class="row-title">Copy of the vault</span><span id="copy-note" class="row-sub"></span></span>
+    </div>
+    <div class="row column">
+      <span class="row-sub">View and copy only: this app never changes your vault in Google Drive. To remove the copy from this phone, lock the app and use the link under the password.</span>
+    </div>
+  </div>
+</section>
+
+<!-- Google Drive: as of the last refresh -->
+<section id="drive" class="screen" hidden>
+  <header class="bar">
+    <button id="drive-back" class="icon" type="button" aria-label="Back" data-icon="back"></button>
+    <div class="bar-title"><h1>Google Drive</h1></div>
+    <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
+  </header>
+  <p class="status" data-status role="status"></p>
+
+  <div class="card account">
+    <span id="drive-avatar" class="avatar" aria-hidden="true"></span>
+    <span class="row-text"><span id="drive-name" class="row-title"></span><span id="drive-email" class="row-sub"></span></span>
+  </div>
+
+  <div id="drive-space" hidden>
+    <h2>Storage</h2>
+    <div class="group">
+      <div class="space">
+        <p id="drive-free" class="space-free"></p>
+        <div id="drive-meter" class="meter" aria-hidden="true"><span id="drive-meter-fill"></span></div>
+        <p id="drive-used" class="row-sub"></p>
+      </div>
+    </div>
+    <p class="footnote">The whole Google account: Drive, Gmail and Photos together.</p>
+  </div>
+
+  <div id="drive-notiq" hidden>
+    <h2>Notiq in your Drive</h2>
+    <div class="group">
+      <div class="row"><span class="row-text"><span id="drive-notiq-size" class="row-title"></span><span id="drive-notiq-files" class="row-sub"></span></span></div>
+    </div>
+  </div>
+
+  <div id="drive-pcs" hidden>
+    <h2>PCs that have synced</h2>
+    <div id="drive-devices" class="group"></div>
+    <p class="footnote">A PC stays here until it is removed in Notiq on a PC: Settings, Vault, Sync, Devices.</p>
+  </div>
+
+  <button id="drive-refresh" class="primary" type="button"><span data-icon="refresh"></span>Refresh now</button>
+  <p id="drive-checked" class="footnote"></p>
+  <p class="footnote">This phone only reads from Google Drive. It never changes anything there.</p>
 </section>
 
 <div id="confirm" class="sheet" hidden>
@@ -95,9 +220,10 @@
   </div>
 </div>
 
-<div id="toast" class="toast" role="status" hidden></div>
+<div id="toast" class="toast" role="status" hidden><span data-icon="check"></span><span id="toast-text"></span></div>
 <p class="test-build">Test build: use a test vault only</p>
 
+<script src="icons.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

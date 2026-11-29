@@ -20,6 +20,7 @@ import app.tauri.plugin.Plugin
 @InvokeArg
 class CopyArgs {
   lateinit var value: String
+  var clearAfterS: Int = 30
 }
 
 /**
@@ -50,14 +51,16 @@ class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun copy(invoke: Invoke) {
-    val clip = ClipData.newPlainText(LABEL, invoke.parseArgs(CopyArgs::class.java).value)
+    val args = invoke.parseArgs(CopyArgs::class.java)
+    val after = args.clearAfterS.coerceIn(5, 120) * 1000L
+    val clip = ClipData.newPlainText(LABEL, args.value)
     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     clipboard().setPrimaryClip(clip)
     ours = true
     marker().edit().putBoolean(OUT, true).apply()
-    due = SystemClock.elapsedRealtime() + CLEAR_AFTER_MS
+    due = SystemClock.elapsedRealtime() + after
     handler.removeCallbacks(wipe)
-    handler.postDelayed(wipe, CLEAR_AFTER_MS)
+    handler.postDelayed(wipe, after)
     invoke.resolve()
   }
 
@@ -78,7 +81,7 @@ class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
     // From the background Android doesn't say what is there (null): it is cleared then, to be on the safe side.
     // Something the user copied elsewhere is left alone whenever it can be told apart.
     val label = manager.primaryClipDescription?.label
-    if (label == null || label == LABEL) {
+    if (label == null || label == LABEL || label == OLD_LABEL) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) manager.clearPrimaryClip()
       else manager.setPrimaryClip(ClipData.newPlainText("", ""))
     }
@@ -87,8 +90,8 @@ class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private companion object {
-    const val LABEL = "Notiq Vault"
-    const val CLEAR_AFTER_MS = 30_000L
+    const val LABEL = "Notiq"
+    const val OLD_LABEL = "Notiq Vault" // a copy still out from before the app was renamed
     const val OUT = "copyOut"
   }
 }

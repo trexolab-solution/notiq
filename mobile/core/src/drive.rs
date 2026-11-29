@@ -9,13 +9,17 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::sync::provider::{validate_name, ProviderError, RemoteObject};
 use crate::sync::reader::ReadStore;
 
 const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
+const ABOUT_URL: &str = "https://www.googleapis.com/drive/v3/about";
+const MAX_ABOUT_BYTES: usize = 64 * 1024;
+/// The longest account name or address that is kept.
+const MAX_ACCOUNT_TEXT: usize = 254;
 /// The largest synced object that is read (the desktop writes none larger). A device copy is the whole database
 /// without attachment data.
 pub const MAX_OBJECT_BYTES: usize = 64 * 1024 * 1024;
@@ -50,8 +54,51 @@ impl Item {
     }
 }
 
+/// What Google Drive says about the account and about Notiq's own files. Each part is `None` when Google didn't say.
+/// It names the account, so it is kept only inside the sealed copy and shown only while unlocked.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cloud {
+    pub email: Option<String>,
+    pub name: Option<String>,
+    /// Bytes used of the account's storage, over all of Google's services.
+    pub used: Option<u64>,
+    /// The account's storage limit. `None` with `used` present means Google states no limit.
+    pub limit: Option<u64>,
+    /// What Notiq's own hidden files weigh, and how many there are.
+    pub notiq_bytes: Option<u64>,
+    pub notiq_files: Option<u64>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct About {
+    user: AboutUser,
+    #[serde(rename = "storageQuota")]
+    quota: Quota,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct AboutUser {
+    display_name: Option<String>,
+    email_address: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Quota {
+    limit: Option<String>,
+    usage: Option<String>,
+}
+
+fn account_text(text: Option<String>) -> Option<String> {
+    text.map(|t| t.trim().chars().take(MAX_ACCOUNT_TEXT).collect::<String>()).filter(|t| !t.is_empty())
+}
+
 pub struct DriveReader {
     http: reqwest::Client,
+    about_url: String,
     files_url: String,
     token: Zeroizing<String>,
     limit: usize,
@@ -68,12 +115,32 @@ impl DriveReader {
             .timeout(Duration::from_secs(120))
             .build()
             .map_err(|_| ProviderError::Other("Couldn't start the network client.".into()))?;
-        Ok(DriveReader { http, files_url: FILES_URL.into(), token: access_token, limit: MAX_OBJECT_BYTES })
+        Ok(DriveReader { http, about_url: ABOUT_URL.into(), files_url: FILES_URL.into(), token: access_token, limit: MAX_OBJECT_BYTES })
     }
 
     #[cfg(test)]
     fn for_test(base: &str, token: &str, limit: usize) -> DriveReader {
-        DriveReader { http: reqwest::Client::new(), files_url: format!("{base}/files"), token: Zeroizing::new(token.into()), limit }
+        DriveReader { http: reqwest::Client::new(), about_url: format!("{base}/about"), files_url: format!("{base}/files"), token: Zeroizing::new(token.into()), limit }
+    }
+
+    /// The account, its storage, and what Notiq's files use. Only for showing: a part that fails is left out.
+    pub async fn cloud(&self) -> Cloud {
+        let mut out = Cloud::default();
+        let query = [("fields", "user(displayName,emailAddress),storageQuota(limit,usage)")];
+        if let Ok(body) = self.fetch(&self.about_url, &query, MAX_ABOUT_BYTES).await {
+            if let Ok(about) = serde_json::from_slice::<About>(&body) {
+                let number = |text: Option<String>| text.and_then(|t| t.parse::<u64>().ok());
+                out.email = account_text(about.user.email_address);
+                out.name = account_text(about.user.display_name);
+                out.used = number(about.quota.usage);
+                out.limit = number(about.quota.limit);
+            }
+        }
+        if let Ok(files) = self.files().await {
+            out.notiq_files = Some(files.len() as u64);
+            out.notiq_bytes = Some(files.values().filter_map(|i| i.size.as_deref()?.parse::<u64>().ok()).fold(0, u64::saturating_add));
+        }
+        out
     }
 
     /// The one way a request leaves this file: a `GET` with the token, its body kept within `limit` bytes.
@@ -242,6 +309,31 @@ mod tests {
         assert!(log.len() >= 7);
         assert!(log.iter().all(|(method, _, authed)| method == "GET" && *authed), "{log:?}");
         assert!(!log.iter().any(|(_, path, _)| path.contains("..")));
+    }
+
+    fn drive_with_about(path: &str) -> (u16, String) {
+        if path.starts_with("/about") {
+            return (200, r#"{"user":{"displayName":"  Demo Person ","emailAddress":"demo@example.com"},"storageQuota":{"limit":"16106127360","usage":"52428800"}}"#.into());
+        }
+        (200, r#"{"files":[{"id":"a","name":"vault.meta","size":"700"},{"id":"b","name":"devices/one.nqs","size":"4300"}]}"#.into())
+    }
+
+    #[tokio::test]
+    async fn tells_the_account_its_space_and_what_notiq_uses_with_get_only() {
+        let (base, log) = fake(drive_with_about).await;
+        let cloud = DriveReader::for_test(&base, "tok-123", 1024).cloud().await;
+        assert_eq!(cloud.email.as_deref(), Some("demo@example.com"));
+        assert_eq!(cloud.name.as_deref(), Some("Demo Person"));
+        assert_eq!((cloud.used, cloud.limit), (Some(52_428_800), Some(16_106_127_360)));
+        assert_eq!((cloud.notiq_files, cloud.notiq_bytes), (Some(2), Some(5000)));
+        assert!(log.lock().unwrap().iter().all(|(method, _, authed)| method == "GET" && *authed));
+    }
+
+    #[tokio::test]
+    async fn a_part_google_does_not_give_is_left_out() {
+        let (base, _) = fake(|path| if path.starts_with("/about") { (403, String::new()) } else { (200, r#"{"files":[]}"#.into()) }).await;
+        let cloud = DriveReader::for_test(&base, "tok-123", 1024).cloud().await;
+        assert_eq!(cloud, Cloud { notiq_files: Some(0), notiq_bytes: Some(0), ..Cloud::default() });
     }
 
     #[tokio::test]

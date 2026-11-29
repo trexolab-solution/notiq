@@ -6,12 +6,17 @@
 //! * The vault lock is never held while waiting for Google or the network.
 
 mod clipboard;
+mod device;
 mod drive_auth;
+mod fingerprint;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Instant;
 
 use notiq_core::drive::DriveReader;
-use notiq_core::session::{AppError, Status, Summary, VaultApp};
+use notiq_core::session::{AppError, DriveStatus, Moment, Status, Summary, VaultApp};
+use notiq_core::settings::Settings;
 use notiq_core::vault_totp::TotpNow;
 use notiq_core::view::{Detail, Item};
 use notiq_core::sync::provider::ProviderError;
@@ -20,16 +25,57 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use zeroize::Zeroizing;
 
-struct Vault(Mutex<VaultApp>);
+struct Vault {
+    inner: Mutex<VaultApp>,
+    started: Instant,
+    /// Google's screen may be up: it covers the app, which is then not the user leaving. (The fingerprint prompt
+    /// doesn't cover the app, so it needs no exception.)
+    system_screen: AtomicBool,
+    /// The app went off the screen while that flag was up; looked into when the flag comes down.
+    left_behind_it: AtomicBool,
+    /// Android tells when the app leaves the screen.
+    watching: AtomicBool,
+}
+
+/// Marks a system screen for as long as it lives, also when the flow ends early.
+struct SystemScreen<'a>(&'a AtomicBool);
+
+impl<'a> SystemScreen<'a> {
+    fn up(flag: &'a AtomicBool) -> SystemScreen<'a> {
+        flag.store(true, Ordering::SeqCst);
+        SystemScreen(flag)
+    }
+}
+
+impl Drop for SystemScreen<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Vault {
     fn app(&self) -> MutexGuard<'_, VaultApp> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// For reading entries: what has passed its time goes first, so it is never served.
+    /// The app left the screen.
+    fn left(&self) {
+        if self.system_screen.load(Ordering::SeqCst) {
+            self.left_behind_it.store(true, Ordering::SeqCst);
+        } else {
+            self.app().backgrounded();
+        }
+    }
+
+    fn moment(&self) -> Moment {
+        Moment { wall_ms: now_ms(), steady_ms: self.started.elapsed().as_millis() as u64 }
+    }
+
+    /// For reading entries: an app that sat untouched locks first, and what has passed its time goes, so neither is
+    /// ever served.
     fn current(&self) -> Result<MutexGuard<'_, VaultApp>, Failure> {
         let mut app = self.app();
+        app.enforce(self.moment());
         if let Err(e) = app.tick(now_ms()) {
             app.lock();
             return Err(e.into());
@@ -58,6 +104,8 @@ impl From<AppError> for Failure {
             AppError::Wait(_) => "wait",
             AppError::PasswordNeeded => "passwordNeeded",
             AppError::NotFound => "notFound",
+            AppError::BadSetting => "badSetting",
+            AppError::NoFingerprint => "noFingerprint",
             AppError::Busy => "busy",
             AppError::Interrupted => "interrupted",
             AppError::Damaged => "damaged",
@@ -85,7 +133,9 @@ fn now_ms() -> u64 {
 #[tauri::command]
 async fn vault_status(app: AppHandle, vault: State<'_, Vault>) -> Result<Status, Failure> {
     let (status, failed) = {
+        let moment = vault.moment();
         let mut vault = vault.app();
+        vault.enforce(moment);
         // Also destroys what has passed its time while the app stayed open.
         let failed = vault.tick(now_ms()).is_err();
         if failed {
@@ -102,7 +152,11 @@ async fn vault_status(app: AppHandle, vault: State<'_, Vault>) -> Result<Status,
 #[tauri::command(async)]
 fn vault_unlock(password: String, vault: State<'_, Vault>) -> Result<Summary, Failure> {
     let password = Zeroizing::new(password);
-    Ok(vault.app().unlock(&password, now_ms())?)
+    let moment = vault.moment();
+    let mut app = vault.app();
+    let summary = app.unlock(&password, now_ms())?;
+    app.enforce(moment); // starts the auto-lock time
+    Ok(summary)
 }
 
 /// Locks, and takes what was copied off the clipboard.
@@ -130,6 +184,12 @@ fn vault_reveal(id: String, key: String, vault: State<'_, Vault>) -> Result<Stri
     Ok(vault.current()?.value(&id, &key)?.to_string())
 }
 
+/// The Google Drive details, as of the last refresh.
+#[tauri::command(async)]
+fn vault_drive(vault: State<'_, Vault>) -> Result<DriveStatus, Failure> {
+    Ok(vault.current()?.drive()?)
+}
+
 /// The current 2-step code of a login.
 #[tauri::command(async)]
 fn vault_totp(id: String, vault: State<'_, Vault>) -> Result<TotpNow, Failure> {
@@ -143,26 +203,174 @@ fn clipboard_failed(why: String) -> Failure {
 /// Copies one field's value, without the web view seeing it.
 #[tauri::command]
 async fn vault_copy(id: String, key: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
-    let value = vault.current()?.value(&id, &key)?;
-    clipboard::copy(&app, value).await.map_err(clipboard_failed)
+    let (value, seconds) = {
+        let current = vault.current()?;
+        (current.value(&id, &key)?, current.settings().clipboard_s)
+    };
+    clipboard::copy(&app, value, seconds).await.map_err(clipboard_failed)
 }
 
 #[tauri::command]
 async fn vault_copy_totp(id: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
-    let code = vault.current()?.totp(&id, now_ms())?.code;
-    clipboard::copy(&app, Zeroizing::new(code)).await.map_err(clipboard_failed)
+    let (code, seconds) = {
+        let current = vault.current()?;
+        (current.totp(&id, now_ms())?.code, current.settings().clipboard_s)
+    };
+    clipboard::copy(&app, Zeroizing::new(code), seconds).await.map_err(clipboard_failed)
 }
+
+// ── settings, auto-lock, fingerprint ──
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsView {
+    settings: Settings,
+    /// The phone has a fingerprint (or other strong biometric) enrolled.
+    fingerprint_available: bool,
+    /// False when Android doesn't report leaving the app; the page's own report and the idle lock remain.
+    leave_lock_watched: bool,
+}
+
+#[tauri::command]
+async fn vault_settings(app: AppHandle, vault: State<'_, Vault>) -> Result<SettingsView, Failure> {
+    let settings = vault.app().settings();
+    let fingerprint_available = fingerprint::available(&app).await;
+    Ok(SettingsView { settings, fingerprint_available, leave_lock_watched: vault.watching.load(Ordering::SeqCst) })
+}
+
+/// The page's own report that it went off the screen: a second way to the same lock. It can only tighten.
+#[tauri::command(async)]
+fn vault_left(vault: State<'_, Vault>) {
+    vault.left();
+}
+
+#[tauri::command(async)]
+fn vault_set_settings(settings: Settings, vault: State<'_, Vault>) -> Result<(), Failure> {
+    Ok(vault.current()?.set_settings(settings)?)
+}
+
+/// The user touched the screen: the auto-lock time starts again.
+#[tauri::command(async)]
+fn vault_touch(vault: State<'_, Vault>) {
+    let moment = vault.moment();
+    vault.app().touch(moment);
+}
+
+fn fingerprint_failed(problem: fingerprint::Problem) -> Failure {
+    use fingerprint::Problem;
+    let (code, message) = match problem {
+        Problem::Cancelled => ("cancelled", "Fingerprint cancelled."),
+        Problem::Invalidated => ("noFingerprint", "The fingerprint or screen-lock setup on this phone changed, so fingerprint unlock was turned off. Use your master password."),
+        Problem::LockedOut => ("lockout", "Too many tries. Android makes you wait before the next fingerprint. Use your master password."),
+        Problem::Failed => ("fingerprint", "The fingerprint didn't work. Use your master password."),
+    };
+    Failure { code, message: message.into(), wait_s: None, ids: Vec::new() }
+}
+
+#[tauri::command]
+async fn vault_fingerprint_enable(password: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
+    let password = Zeroizing::new(password);
+    let key = vault.current()?.key_for_fingerprint(&password, now_ms())?;
+    let sealed = fingerprint::seal(&app, key).await;
+    match sealed {
+        // Fails if the vault locked while the prompt was up: then nothing is kept.
+        Ok(sealed) => {
+            // (Its own statement, so the vault's lock is let go before anything is waited for.)
+            let kept: Result<(), Failure> = vault.current().and_then(|mut app| Ok(app.enable_fingerprint(sealed.iv, sealed.data)?));
+            if kept.is_err() {
+                fingerprint::forget(&app).await;
+            }
+            kept
+        }
+        Err(problem) => {
+            let _ = vault.app().disable_fingerprint();
+            fingerprint::forget(&app).await;
+            Err(fingerprint_failed(problem))
+        }
+    }
+}
+
+/// Turning it off only tightens, so it needs nothing.
+#[tauri::command]
+async fn vault_fingerprint_disable(app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
+    vault.app().disable_fingerprint()?;
+    fingerprint::forget(&app).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn vault_fingerprint_unlock(app: AppHandle, vault: State<'_, Vault>) -> Result<Summary, Failure> {
+    // The epoch is taken before the prompt: leaving the app (or locking) meanwhile voids the fingerprint.
+    let (blob, since) = {
+        let app = vault.app();
+        (app.fingerprint_blob().ok_or(AppError::NoFingerprint)?, app.epoch())
+    };
+    let released = fingerprint::open(&app, &blob.iv, &blob.data).await;
+    match released {
+        Ok(key) => {
+            let moment = vault.moment();
+            let mut open = vault.app();
+            let summary = open.unlock_with_key(&key, since, now_ms())?;
+            open.enforce(moment);
+            Ok(summary)
+        }
+        Err(problem) => {
+            if problem == fingerprint::Problem::Invalidated {
+                let _ = vault.app().disable_fingerprint();
+                fingerprint::forget(&app).await;
+            }
+            Err(fingerprint_failed(problem))
+        }
+    }
+}
+
+#[tauri::command]
+async fn vault_insets(app: AppHandle) -> device::Insets {
+    device::insets(&app).await
+}
+
+#[tauri::command]
+async fn vault_bars(light: bool, app: AppHandle) {
+    device::bars(&app, light).await;
+}
+
+/// The longest a refresh waits for the account's details.
+const CLOUD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Downloads the vault from Google Drive. The first time it needs the master password.
 #[tauri::command]
 async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_, Vault>) -> Result<Summary, Failure> {
     let password = password.map(Zeroizing::new);
-    let job = vault.app().begin_refresh(password, now_ms())?;
+    let moment = vault.moment();
+    let job = {
+        let mut app = vault.app();
+        app.enforce(moment);
+        app.begin_refresh(password, now_ms())?
+    };
     // From here on every path must end in `finish_refresh`.
     let mut sign_in = None;
-    let result = match drive_auth::token(&app).await {
+    vault.left_behind_it.store(false, Ordering::SeqCst);
+    let token = {
+        let _screen = SystemScreen::up(&vault.system_screen);
+        drive_auth::token(&app).await
+    };
+    // The app went off the screen meanwhile. Unless Google's screen simply covered it and the user is back with an
+    // answer, that was the user leaving: they aren't back, or the request ended without a token (such as when they
+    // left Google's screen and opened the app again). This also makes the refresh under way count for nothing.
+    if vault.left_behind_it.swap(false, Ordering::SeqCst) && (token.is_err() || !device::visible(&app).await) {
+        vault.app().backgrounded();
+    }
+    let mut cloud = None;
+    let result = match token {
         Ok(token) => match DriveReader::new(token) {
-            Ok(drive) => job.run(&drive, now_ms()).await,
+            Ok(drive) => {
+                let read = job.run(&drive, now_ms()).await;
+                // Only for the Google Drive screen, so it neither fails a refresh nor holds it up for long.
+                if read.is_ok() {
+                    cloud = tokio::time::timeout(CLOUD_LIMIT, drive.cloud()).await.ok();
+                }
+                read
+            }
             Err(e) => Err(ReadError::Provider(e)),
         },
         Err(why) => {
@@ -171,7 +379,22 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
         }
     };
     let refused_by_drive = sign_in.is_none() && matches!(result, Err(ReadError::Provider(ProviderError::Auth)));
-    vault.app().finish_refresh(job, result, now_ms()).map_err(|e| {
+    // Google's screen left unanswered may mean the phone was put down: don't leave the vault open behind it.
+    if sign_in.as_deref().is_some_and(|why| why.contains("didn't answer")) {
+        vault.app().lock();
+    }
+    let moment = vault.moment();
+    let finished = {
+        let mut app = vault.app();
+        let finished = app.finish_refresh(job, result, now_ms());
+        if let (true, Some(cloud)) = (finished.is_ok(), cloud) {
+            // The new vault copy is already saved; without these details only that screen has less to say.
+            let _ = app.note_cloud(cloud);
+        }
+        app.enforce(moment);
+        finished
+    };
+    finished.map_err(|e| {
         let mut failure = Failure::from(e);
         // "Sign in again" says too little: say whether it was Android's sign-in or Google Drive that said no.
         if let Some(why) = sign_in {
@@ -190,10 +413,12 @@ fn vault_accept_removed(ids: Vec<String>, vault: State<'_, Vault>) -> Result<(),
 
 /// Removes this phone's copy (after the user confirmed). Google Drive is not touched. A readable copy takes the
 /// master password.
-#[tauri::command(async)]
-fn vault_remove_copy(password: Option<String>, vault: State<'_, Vault>) -> Result<(), Failure> {
+#[tauri::command]
+async fn vault_remove_copy(password: Option<String>, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
     let password = password.map(Zeroizing::new);
-    Ok(vault.app().remove_copy(password.as_ref().map(|p| p.as_str()), now_ms())?)
+    vault.app().remove_copy(password.as_ref().map(|p| p.as_str()), now_ms())?;
+    fingerprint::forget(&app).await;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -201,15 +426,40 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(drive_auth::init())
         .plugin(clipboard::init())
+        .plugin(device::init())
+        .plugin(fingerprint::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            app.manage(Vault(Mutex::new(VaultApp::new(dir))));
+            app.manage(Vault {
+                inner: Mutex::new(VaultApp::new(dir)),
+                started: Instant::now(),
+                system_screen: AtomicBool::new(false),
+                left_behind_it: AtomicBool::new(false),
+                watching: AtomicBool::new(false),
+            });
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let left = handle.clone();
+                // Leaving the screen locks (unless turned off). The clipboard is left alone here: a copied value is
+                // usually pasted in another app, and it is cleared after its own time.
+                let watching = device::watch_background(&handle, move || left.state::<Vault>().left()).await;
+                handle.state::<Vault>().watching.store(watching, Ordering::SeqCst);
+                // The idle lock also applies when nothing asks for anything.
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    let vault = handle.state::<Vault>();
+                    let moment = vault.moment();
+                    vault.app().enforce(moment);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
-            vault_items, vault_detail, vault_reveal, vault_totp, vault_copy, vault_copy_totp
+            vault_drive, vault_items, vault_detail, vault_reveal, vault_totp, vault_copy, vault_copy_totp,
+            vault_settings, vault_set_settings, vault_touch, vault_fingerprint_enable, vault_fingerprint_disable,
+            vault_fingerprint_unlock, vault_insets, vault_bars, vault_left
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Notiq Vault");
+        .expect("error while running Notiq");
 }
