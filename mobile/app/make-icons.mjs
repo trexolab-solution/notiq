@@ -16,6 +16,7 @@ const ICONS = {
   cloud: "cloud", pc: "laptop",
   // one for each kind of entry
   login: "user-round", card: "credit-card", ssh: "square-terminal", wifi: "wifi", secret: "key-round",
+  cert: "file-key", database: "database", license: "scroll-text", wallet: "wallet",
   identity: "id-card", codes: "list-checks", note: "file-text",
 };
 

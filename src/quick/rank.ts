@@ -113,6 +113,29 @@ export function copyFields(ext: string, content: string): { main: CopyField | nu
     const s = parseSecret("secret", content).fields;
     return { main: f("API key", s.key), secondary: f("Env variable name", s.env) };
   }
+  if (ext === "cert") {
+    const s = parseSecret("cert", content).fields;
+    return { main: f("File password", s.password) ?? f("Key password", s.keyPassword), secondary: f("Key alias", s.alias) };
+  }
+  if (ext === "database") {
+    const s = parseSecret("database", content).fields;
+    return { main: f("Password", s.password) ?? f("Connection string", s.connectionString), secondary: f("Username", s.username) };
+  }
+  if (ext === "cloud") {
+    const s = parseSecret("cloud", content).fields;
+    return {
+      main: f("Secret access key", s.secretAccessKey) ?? f("Password", s.password),
+      secondary: f("Access key ID", s.accessKeyId) ?? f("Username", s.username),
+    };
+  }
+  if (ext === "license") {
+    const s = parseSecret("license", content).fields;
+    return { main: f("License key", s.licenseKey), secondary: f("Registered email", s.email) };
+  }
+  if (ext === "wallet") {
+    // A recovery phrase or private key is never one key press away: only the public address is copied from here.
+    return { main: null, secondary: f("Public address", parseSecret("wallet", content).fields.address) };
+  }
   if (ext === "codes") {
     // Recovery codes: Enter copies the next unused one (it is NOT marked used; do that in the entry).
     const c = parseCodes(content);
@@ -132,4 +155,4 @@ export function copyFields(ext: string, content: string): { main: CopyField | nu
 
 /** Kinds Enter can copy from (others, e.g. notes, open in the main window instead). */
 export const hasCopyableSecret = (kind: EntryKind) =>
-  kind === "login" || kind === "ssh" || kind === "secret" || kind === "card" || kind === "wifi" || kind === "codes";
+  kind === "login" || kind === "ssh" || kind === "secret" || kind === "card" || kind === "wifi" || kind === "codes" || kind === "cert" || kind === "database" || kind === "cloud" || kind === "license";

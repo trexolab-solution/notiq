@@ -10,7 +10,7 @@ import { CODES_EXT, emptyCodes, serializeCodes } from "./recoveryCodes";
 import { toast } from "./toast";
 import { markNewEntry } from "./entryFocus";
 
-export type NewEntryKind = "note" | "login" | "ssh" | "secret" | "card" | "wifi" | "codes" | "identity";
+export type NewEntryKind = "note" | "login" | "ssh" | "secret" | "card" | "wifi" | "codes" | "identity" | "cert" | "database" | "cloud" | "license" | "wallet";
 
 export const NEW_ENTRY_OPTIONS: { kind: NewEntryKind; label: string; hint: string }[] = [
   { kind: "note",   label: "Secure note",     hint: "Free text, Markdown" },
@@ -21,6 +21,11 @@ export const NEW_ENTRY_OPTIONS: { kind: NewEntryKind; label: string; hint: strin
   { kind: "wifi",   label: SECRET_KINDS.wifi.label,   hint: SECRET_KINDS.wifi.hint },
   { kind: "codes",  label: "Recovery codes",          hint: "Backup codes, mark each one used" },
   { kind: "identity", label: SECRET_KINDS.identity.label, hint: SECRET_KINDS.identity.hint },
+  { kind: "cert",   label: SECRET_KINDS.cert.label,   hint: SECRET_KINDS.cert.hint },
+  { kind: "database", label: SECRET_KINDS.database.label, hint: SECRET_KINDS.database.hint },
+  { kind: "cloud",  label: SECRET_KINDS.cloud.label,  hint: SECRET_KINDS.cloud.hint },
+  { kind: "license", label: SECRET_KINDS.license.label, hint: SECRET_KINDS.license.hint },
+  { kind: "wallet", label: SECRET_KINDS.wallet.label, hint: SECRET_KINDS.wallet.hint },
 ];
 
 const nameOf = (p: string) => (p.split(/[\\/]/).pop() ?? "").replace(/\.nqv$/i, "");
@@ -43,6 +48,8 @@ export async function createVaultEntry(kind: NewEntryKind): Promise<void> {
 export const DEFAULT_ENTRY_NAME: Record<NewEntryKind, string> = {
   note: "Untitled note", login: "New login", ssh: "New server", secret: "New API key",
   card: "New card", wifi: "New Wi-Fi", codes: "New recovery codes", identity: "New identity",
+  cert: "New certificate", database: "New database", cloud: "New cloud account", license: "New license",
+  wallet: "New wallet",
 };
 
 /**

@@ -3,6 +3,8 @@ import { ERR_LOCKED, vaultList, vaultReadFile } from "./vault";
 import { normRel, toFull } from "./vaultTree";
 import { hostOf, LOGIN_EXT, loginUrls, parseLogin, type LoginEntry } from "./loginEntry";
 import { COMMON_PASSWORDS } from "./commonPasswords";
+import { CERT_EXT, entryExpiry, type Expiry } from "./certEntry";
+import { parseSecret } from "./secretEntry";
 
 /**
  * Password health — runs on this device. The only network use is the optional, off-by-default breach check
@@ -215,6 +217,33 @@ export function itemsWithIssue(report: HealthReport, issue: HealthIssue | null):
   const list = report.items.filter((it) => (issue ? it.issues.includes(issue) : it.issues.length > 0));
   const w = (it: HealthItem) => it.issues.reduce((a, k) => a + WEIGHT[k], 0);
   return list.sort((a, b) => w(b) - w(a) || a.title.localeCompare(b.title));
+}
+
+// ─── Certificates ─────────────────────────────────────────────────────────────
+
+export interface CertAttention { rel: string; path: string; title: string; expiry: Expiry }
+
+/**
+ * Certificate entries that have expired or expire soon, the earliest first. Uses only what each entry already says
+ * (the details read from its files): no file is opened. Stops with ERR_LOCKED once locked.
+ */
+export async function certificatesNeedingAttention(isUnlocked: () => boolean, now = Date.now()): Promise<CertAttention[]> {
+  if (!isUnlocked()) throw ERR_LOCKED;
+  const root = await ensureVaultDir();
+  const items = (await vaultList()).filter((i) => !i.dir && i.ext === CERT_EXT);
+  const found: CertAttention[] = [];
+  for (const it of items) {
+    if (!isUnlocked()) throw ERR_LOCKED;
+    const path = toFull(root, it.rel);
+    try {
+      const file = await vaultReadFile(path);
+      if (file.ext !== CERT_EXT) continue;
+      const entry = parseSecret(CERT_EXT, file.content);
+      const expiry = entryExpiry(entry, now);
+      if (expiry && expiry.state !== "ok") found.push({ rel: normRel(it.rel), path, title: entry.title || displayTitle(it.rel), expiry });
+    } catch { /* an entry that can't be read has no date to warn about */ }
+  }
+  return found.sort((a, b) => a.expiry.atMs - b.expiry.atMs || a.title.localeCompare(b.title));
 }
 
 // ─── Reading logins from the vault ────────────────────────────────────────────

@@ -880,6 +880,82 @@ pub fn vault_attach_add(state: State<'_, VaultState>, path: String, name: String
     state.with_db(|db, root, _, _| Ok((db.attach_add(&vdb::rel_from_full(root, &path)?, &name, &data_b64)?, true)))
 }
 
+static INSPECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The right to read one certificate file; given back when dropped.
+struct InspectTurn;
+
+impl InspectTurn {
+    fn take() -> Option<InspectTurn> {
+        (!INSPECTING.swap(true, std::sync::atomic::Ordering::SeqCst)).then_some(InspectTurn)
+    }
+}
+
+impl Drop for InspectTurn {
+    fn drop(&mut self) {
+        INSPECTING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// What a certificate or key file kept in an entry says about itself (see [`crate::cert_info`]). It reads only an
+/// attachment of the unlocked vault: never a path on disk. Opening a keystore can take a while (its file decides how
+/// much work the password takes), so it runs off the main thread.
+#[tauri::command]
+pub async fn vault_cert_inspect(state: State<'_, VaultState>, path: String, id: String, password: Option<String>) -> Result<crate::cert_info::CertReport, String> {
+    let password = Zeroizing::new(password.unwrap_or_default());
+    let bytes = state.with_db(|db, root, _, _| {
+        let a = db.attach_get(&vdb::rel_from_full(root, &path)?, &id)?;
+        Ok((Zeroizing::new(vdb::b64_decode(&a.data).ok_or("The attachment is damaged")?), false))
+    })?;
+    // One file at a time: a file that asks for a lot of work can't be multiplied by opening it again and again.
+    let turn = InspectTurn::take().ok_or_else(|| "CERT_BUSY".to_string())?;
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let _turn = turn; // given back when the reading ends, also if nobody is waiting for it any more
+        crate::cert_info::inspect(&bytes, &password)
+    })
+        .await
+        .map_err(|_| crate::cert_info::CertError::Unreadable.code().to_string())?;
+    // Nothing is handed out if the vault was locked while the file was being read.
+    state.with_db(|_, _, _, _| Ok(((), false)))?;
+    report.map_err(|e| e.code().to_string())
+}
+
+/// Saves a certificate from an attached file, or its public key, as a PEM file at `dest_path` (a path the user chose,
+/// with the same rules as saving an attachment). Only these public parts can be written this way.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn vault_cert_export(
+    state: State<'_, VaultState>,
+    path: String,
+    id: String,
+    password: Option<String>,
+    sha256: String,
+    part: crate::cert_info::PublicPart,
+    dest_path: String,
+    overwrite: bool,
+) -> Result<(), String> {
+    let password = Zeroizing::new(password.unwrap_or_default());
+    let bytes = state.with_db(|db, root, _, _| {
+        let a = db.attach_get(&vdb::rel_from_full(root, &path)?, &id)?;
+        Ok((Zeroizing::new(vdb::b64_decode(&a.data).ok_or("The attachment is damaged")?), false))
+    })?;
+    let turn = InspectTurn::take().ok_or_else(|| "CERT_BUSY".to_string())?;
+    let pem = tauri::async_runtime::spawn_blocking(move || {
+        let _turn = turn;
+        crate::cert_info::public_pem(&bytes, &password, &sha256, part)
+    })
+    .await
+    .map_err(|_| crate::cert_info::CertError::Unreadable.code().to_string())?
+    .map_err(|e| e.code().to_string())?;
+    // Under the vault's lock, so nothing is written if it was locked while the file was being read.
+    state.with_db(|_, root, _, _| {
+        let dest = PathBuf::from(&dest_path);
+        check_export_dest(root, &dest, overwrite)?;
+        atomic_write(&dest, pem.as_bytes())?;
+        Ok(((), false))
+    })
+}
+
 #[tauri::command]
 pub fn vault_attach_list(state: State<'_, VaultState>, path: String) -> Result<Vec<AttachmentMeta>, String> {
     state.with_db(|db, root, _, _| Ok((db.attach_list(&vdb::rel_from_full(root, &path)?)?, false)))

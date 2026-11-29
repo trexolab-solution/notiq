@@ -104,6 +104,51 @@ fn schema(kind: &str) -> Option<Schema> {
             ("password", "Password", true, false),
             ("hidden", "Hidden network", false, false),
         ],
+        "database" => &[
+            ("type", "Type", false, false),
+            ("database", "Database name", false, false),
+            ("host", "Host or IP", false, false),
+            ("port", "Port", false, false),
+            ("username", "Username", false, false),
+            ("password", "Password", true, false),
+            ("connectionString", "Connection string", true, true),
+        ],
+        "cloud" => &[
+            ("provider", "Provider", false, false),
+            ("account", "Account or project ID", false, false),
+            ("console", "Console address", false, false),
+            ("region", "Region", false, false),
+            ("username", "Username or email", false, false),
+            ("password", "Password", true, false),
+            ("accessKeyId", "Access key ID", false, false),
+            ("secretAccessKey", "Secret access key", true, true),
+        ],
+        "license" => &[
+            ("product", "Product", false, false),
+            ("version", "Version or plan", false, false),
+            ("licenseKey", "License key", true, true),
+            ("licensedTo", "Licensed to", false, false),
+            ("email", "Registered email", false, false),
+            ("purchased", "Bought on", false, false),
+            ("renews", "Renews or ends on", false, false),
+            ("website", "Website", false, false),
+        ],
+        "wallet" => &[
+            ("network", "Network or coin", false, false),
+            ("app", "Wallet app or device", false, false),
+            ("address", "Public address", false, false),
+            ("seedPhrase", "Recovery phrase", true, true),
+            ("privateKey", "Private key", true, true),
+            ("password", "Wallet password or PIN", true, false),
+            ("passphrase", "Extra passphrase", true, false),
+        ],
+        // Certificate and key files: the phone shows the entry's fields; the files themselves stay on the PCs.
+        "cert" => &[
+            ("password", "File password", true, false),
+            ("alias", "Alias name", false, false),
+            ("keyPassword", "Key password", true, false),
+            ("usedFor", "Used for", false, false),
+        ],
         "identity" => &[
             ("name", "Full name", false, false),
             ("email", "Email", false, false),
@@ -242,10 +287,46 @@ fn fields_of(e: &Entry) -> (Vec<Raw>, Option<String>) {
                 }
             }
         }
+        if kind == "cert" {
+            cert_fields(&mut out, &text(fields, "certDetails"));
+            notice = Some("The files of this entry open in Notiq on a PC.".into());
+        }
         custom_fields(&mut out, &v);
         out.push("notes", "Notes", false, true, text(fields, "notes"));
     }
     (out.0, notice)
+}
+
+/// What a PC read from the entry's certificate files: a JSON list kept as text.
+fn cert_fields(out: &mut Fields, details: &str) {
+    let Ok(Value::Array(files)) = serde_json::from_str::<Value>(details) else { return };
+    let certs = files.iter().take(20).filter_map(|f| f.get("certs").and_then(Value::as_array)).flatten();
+    for (i, cert) in certs.take(20).enumerate() {
+        let n = if i == 0 { String::new() } else { format!(" ({})", i + 1) };
+        for (key, label) in [("subject", "Issued to"), ("sha1", "SHA-1"), ("sha256", "SHA-256")] {
+            out.push(format!("cert-{i}-{key}"), format!("{label}{n}"), false, true, text(cert, key));
+        }
+        if let Some(until) = cert.get("notAfterMs").and_then(Value::as_i64).and_then(day_of) {
+            out.push(format!("cert-{i}-until"), format!("Valid until{n}"), false, false, Zeroizing::new(until));
+        }
+    }
+}
+
+/// The UTC date of a time in milliseconds, as `YYYY-MM-DD` (Howard Hinnant's days-to-date arithmetic).
+fn day_of(ms: i64) -> Option<String> {
+    if !(0..=253_402_300_799_000).contains(&ms) {
+        return None;
+    }
+    let z = ms / 86_400_000 + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
 /// The secret of a login's 2-step codes, if it has a usable one.
@@ -294,6 +375,15 @@ fn subtitle_of(e: &Entry) -> (String, String) {
             (if last.is_empty() { holder.clone() } else { last.clone() }, join(&[holder, last]))
         }
         "wifi" => (plain(f, "ssid"), plain(f, "ssid")),
+        "database" => {
+            let (host, name) = (plain(f, "host"), plain(f, "database"));
+            let shown = if host.is_empty() { name.clone() } else { host.clone() };
+            (shown, join(&[host, name]))
+        }
+        "cloud" => (plain(f, "provider"), join(&[plain(f, "provider"), plain(f, "account")])),
+        "license" => (plain(f, "product"), join(&[plain(f, "product"), plain(f, "licensedTo")])),
+        "wallet" => (plain(f, "network"), join(&[plain(f, "network"), plain(f, "app")])),
+        "cert" => (plain(f, "usedFor"), join(&[plain(f, "usedFor"), plain(f, "alias")])),
         "identity" => {
             let (name, email) = (plain(f, "name"), plain(f, "email"));
             (if email.is_empty() { name.clone() } else { email.clone() }, join(&[name, email]))

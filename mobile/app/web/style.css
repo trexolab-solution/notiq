@@ -105,8 +105,8 @@ button[data-working] > [data-icon] { display: none; }
 .item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 10px 10px; border-radius: 16px; text-align: left; }
 .item:active:not(:disabled) { background: var(--press); transform: scale(.985); }
 .badge { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--violet-soft); color: var(--violet); }
-.badge[data-kind="card"], .badge[data-kind="codes"] { background: var(--amber-soft); color: var(--amber); }
-.badge[data-kind="ssh"], .badge[data-kind="identity"] { background: var(--blue-soft); color: var(--blue); }
+.badge[data-kind="card"], .badge[data-kind="codes"], .badge[data-kind="license"], .badge[data-kind="wallet"] { background: var(--amber-soft); color: var(--amber); }
+.badge[data-kind="ssh"], .badge[data-kind="identity"], .badge[data-kind="cert"], .badge[data-kind="database"], .badge[data-kind="cloud"] { background: var(--blue-soft); color: var(--blue); }
 .badge[data-kind="wifi"], .badge[data-kind="secret"] { background: var(--green-soft); color: var(--green); }
 .item-text { flex: 1 1 0; min-width: 0; }
 .item-title, .item-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

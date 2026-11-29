@@ -73,11 +73,19 @@ export function entryDisplayName(tab: Pick<Tab, "content" | "title">): string {
  * changes no field); removing one needs Edit mode.
  * Keyed by tab so pending removals and Undo never carry over to another entry.
  */
-export function AttachmentsPanel({ tab }: { tab: Tab }) {
-  return <AttachmentsPanelInner key={tab.id} tab={tab} />;
+export function AttachmentsPanel(props: AttachmentsProps) {
+  return <AttachmentsPanelInner key={props.tab.id} {...props} />;
 }
 
-function AttachmentsPanelInner({ tab }: { tab: Tab }) {
+interface AttachmentsProps {
+  tab: Tab;
+  /** A short line under the drop box in place of the general one. */
+  hint?: string;
+  /** Extensions the file dialog offers first (every file can still be chosen and attached). */
+  fileTypes?: string[];
+}
+
+function AttachmentsPanelInner({ tab, hint, fileTypes }: AttachmentsProps) {
   const readOnly = useEntryReadOnly();
   const path = tab.filePath;
   const name = entryDisplayName(tab);
@@ -233,7 +241,8 @@ function AttachmentsPanelInner({ tab }: { tab: Tab }) {
 
   const pick = async () => {
     if (busyRef.current) { announce("Still adding files. Try again when that finishes."); return; }
-    const picked = await open({ multiple: true, directory: false, title: `Attach files to ${name}` });
+    const filters = fileTypes && [{ name: "Supported files", extensions: fileTypes }, { name: "All files", extensions: ["*"] }];
+    const picked = await open({ multiple: true, directory: false, title: `Attach files to ${name}`, ...(filters ? { filters } : {}) });
     const files = typeof picked === "string" ? [picked] : Array.isArray(picked) ? picked : [];
     await attach(files);
   };
@@ -371,7 +380,7 @@ function AttachmentsPanelInner({ tab }: { tab: Tab }) {
             <Tooltip content={full ? limitText : undefined}>
               <div>
                 <FileDropPrompt what="files" compact={n > 0} browseText={busy ? "adding…" : "browse"}
-                                hint={n === 0 ? "A scan, key file or document." : undefined}
+                                hint={n === 0 && !hint ? "A scan, key file or document." : undefined}
                                 buttonProps={{ "data-list-add": "", "aria-label": "Browse for files to attach", "aria-disabled": full || undefined,
                                                onClick: () => { if (!full) void pick(); } }} />
               </div>
@@ -383,7 +392,7 @@ function AttachmentsPanelInner({ tab }: { tab: Tab }) {
             {` · up to ${formatBytes(VAULT_ATTACH_MAX_BYTES)} each`}
           </span>
           <p id={hintId} className="text-[11px] text-[var(--color-text-muted)]">
-            You can also drop files from your computer anywhere on this entry. {ATTACHMENTS_SYNC_NOTE}
+            {hint ?? <>You can also drop files from your computer anywhere on this entry. {ATTACHMENTS_SYNC_NOTE}</>}
             {readOnly && n > 0 && " Press Edit to remove a file."}
           </p>
         </div>

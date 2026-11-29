@@ -310,11 +310,12 @@ export default function QuickSearchApp() {
     }
   };
 
-  const mainLabel = current?.kind === "login" || current?.kind === "ssh" || current?.kind === "wifi" ? "password"
+  const mainLabel = current?.kind === "login" || current?.kind === "ssh" || current?.kind === "wifi" || current?.kind === "cert" || current?.kind === "database" ? "password"
+    : current?.kind === "cloud" ? "secret key" : current?.kind === "license" ? "license key"
     : current?.kind === "secret" ? "key"
     : current?.kind === "card" ? "card number"
     : current?.kind === "codes" ? "next code" : "open";
-  const secondaryLabel = current?.kind === "secret" ? "env name" : current?.kind === "wifi" ? "network name"
+  const secondaryLabel = current?.kind === "database" ? "username" : current?.kind === "cloud" ? "key ID" : current?.kind === "license" ? "email" : current?.kind === "cert" ? "alias" : current?.kind === "secret" ? "env name" : current?.kind === "wifi" ? "network name"
     : current?.kind === "card" ? "cardholder" : "username";
 
   return (

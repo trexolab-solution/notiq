@@ -79,6 +79,74 @@ export const SECRET_KINDS: Record<string, KindDef> = {
       { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
     ],
   },
+  database: {
+    ext: "database", label: "Database", hint: "Server, user, password, connection string",
+    fields: [
+      { key: "type", label: "Type", type: "select", options: ["PostgreSQL", "MySQL", "MariaDB", "MongoDB", "Redis", "SQL Server", "SQLite", "Oracle", "Other"], group: "Connection", width: "half" },
+      { key: "database", label: "Database name", type: "text", maxLength: 200, group: "Connection", width: "half" },
+      { key: "host", label: "Host or IP", type: "text", placeholder: "db.example.com", maxLength: 300, group: "Connection", width: "half" },
+      { key: "port", label: "Port", type: "text", placeholder: "5432", format: "digits", maxLength: 5, group: "Connection", width: "half" },
+      { key: "username", label: "Username", type: "text", group: "Sign-in", width: "half" },
+      { key: "password", label: "Password", type: "secret", group: "Sign-in", width: "half" },
+      // It usually holds the password, so it is hidden like one.
+      { key: "connectionString", label: "Connection string", type: "multiline-secret", placeholder: "The whole string, if your app uses one", group: "Sign-in" },
+      { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
+    ],
+  },
+  cloud: {
+    ext: "cloud", label: "Cloud account", hint: "Console sign-in and access keys",
+    fields: [
+      { key: "provider", label: "Provider", type: "select", options: ["AWS", "Google Cloud", "Microsoft Azure", "DigitalOcean", "Cloudflare", "Other"], group: "Account", width: "half" },
+      { key: "account", label: "Account or project ID", type: "text", maxLength: 200, group: "Account", width: "half" },
+      { key: "console", label: "Console address", type: "text", placeholder: "https://…", maxLength: 500, group: "Account", width: "half" },
+      { key: "region", label: "Region", type: "text", placeholder: "e.g. ap-south-1", maxLength: 100, group: "Account", width: "half" },
+      { key: "username", label: "Username or email", type: "text", group: "Console sign-in", width: "half" },
+      { key: "password", label: "Password", type: "secret", group: "Console sign-in", width: "half" },
+      { key: "accessKeyId", label: "Access key ID", type: "text", maxLength: 300, group: "Access keys" },
+      { key: "secretAccessKey", label: "Secret access key", type: "multiline-secret", group: "Access keys" },
+      { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
+    ],
+  },
+  license: {
+    ext: "license", label: "Software license", hint: "Product key, owner, renewal",
+    fields: [
+      { key: "product", label: "Product", type: "text", maxLength: 200, group: "License", width: "half" },
+      { key: "version", label: "Version or plan", type: "text", maxLength: 100, group: "License", width: "half" },
+      { key: "licenseKey", label: "License key", type: "multiline-secret", group: "License" },
+      { key: "licensedTo", label: "Licensed to", type: "text", maxLength: 200, group: "Owner", width: "half" },
+      { key: "email", label: "Registered email", type: "text", inputType: "email", maxLength: 200, group: "Owner", width: "half" },
+      { key: "purchased", label: "Bought on", type: "text", placeholder: "e.g. 2026-03-31", maxLength: 40, group: "Owner", width: "half" },
+      { key: "renews", label: "Renews or ends on", type: "text", placeholder: "e.g. 2027-03-31", maxLength: 40, group: "Owner", width: "half" },
+      { key: "website", label: "Website", type: "text", placeholder: "https://…", maxLength: 500, group: "Owner" },
+      { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
+    ],
+  },
+  wallet: {
+    ext: "wallet", label: "Crypto wallet", hint: "Recovery phrase, keys, address",
+    fields: [
+      { key: "network", label: "Network or coin", type: "text", placeholder: "e.g. Bitcoin, Ethereum", maxLength: 100, group: "Wallet", width: "half" },
+      { key: "app", label: "Wallet app or device", type: "text", maxLength: 100, group: "Wallet", width: "half" },
+      { key: "address", label: "Public address", type: "text", maxLength: 300, group: "Wallet" },
+      { key: "seedPhrase", label: "Recovery phrase", type: "multiline-secret", placeholder: "The words, in order", group: "Secrets" },
+      { key: "privateKey", label: "Private key", type: "multiline-secret", group: "Secrets" },
+      { key: "password", label: "Wallet password or PIN", type: "secret", group: "Secrets", width: "half" },
+      { key: "passphrase", label: "Extra passphrase", type: "secret", group: "Secrets", width: "half" },
+      { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
+    ],
+  },
+  // Keystores, certificates and key files. The files themselves are the entry's attachments (lib/certEntry).
+  cert: {
+    ext: "cert", label: "Certificate / key file", hint: "Keystore, certificate, key file",
+    fields: [
+      { key: "alias", label: "Alias name", type: "text", placeholder: "Filled from the file", maxLength: 200, group: "File", width: "half" },
+      { key: "usedFor", label: "Used for", type: "text", placeholder: "e.g. signing the Android app", maxLength: 200, group: "File" },
+      { key: "password", label: "File password", type: "secret", placeholder: "Opens the file", group: "Passwords", width: "half" },
+      { key: "keyPassword", label: "Key password", type: "secret", placeholder: "Only if different", group: "Passwords", width: "half" },
+      // What the files say, as JSON (lib/certEntry); shown by its own panel.
+      { key: "certDetails", label: "Certificate details", type: "multiline", internal: true },
+      { key: "notes", label: "Notes", type: "multiline", group: "Notes" },
+    ],
+  },
   // Contact / address details for forms (e.g. "Home", "Office"). Not tied to a site; filled with approval.
   identity: {
     ext: "identity", label: "Identity", hint: "Name, email, phone, address for forms",

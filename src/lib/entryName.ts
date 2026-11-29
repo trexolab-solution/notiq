@@ -9,7 +9,7 @@ import { uniqueName } from "./vaultTree";
 
 /** File types whose content is a JSON object with a top-level `title` (login, secret kinds, recovery codes). */
 export const STRUCTURED_ENTRY_EXTS: ReadonlySet<string> = new Set([
-  "login", "ssh", "secret", "card", "wifi", "identity", "codes",
+  "login", "ssh", "secret", "card", "wifi", "identity", "codes", "cert", "database", "cloud", "license", "wallet",
 ]);
 
 export const isStructuredExt = (ext?: string | null): boolean => !!ext && STRUCTURED_ENTRY_EXTS.has(ext.toLowerCase());

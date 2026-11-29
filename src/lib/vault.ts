@@ -1,3 +1,5 @@
+import type { CertReport, PublicPart } from "./certEntry";
+import { typeOfStored } from "./entryContent";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Secure Vault — thin typed wrappers over the Rust `vault_*` commands. */
@@ -48,7 +50,9 @@ export const vaultWriteFile = (path: string, content: string, ext: string) =>
   invoke<void>("vault_write_file", { path, content, ext }).then(() => {
     window.dispatchEvent(new Event("vault:file-saved"));
   });
-export const vaultReadFile = (path: string) => invoke<VaultFile>("vault_read_file", { path });
+/** (A plain file whose name looks like an entry type comes back as text: see lib/entryContent.) */
+export const vaultReadFile = (path: string) => invoke<VaultFile>("vault_read_file", { path })
+  .then((f) => (f && typeOfStored(f.ext, f.content) !== f.ext ? { ...f, ext: typeOfStored(f.ext, f.content) } : f));
 
 // ── Entry management (the sidebar file tree) ──────────────────────────────────
 // Every `path` is a FULL virtual path `<root>/<rel>` — the same shape as a tab's
@@ -139,6 +143,12 @@ export const vaultAttachGet = (path: string, id: string) => invoke<string>("vaul
 /** Writes the decrypted file to an absolute `destPath`; rejects an existing file unless `overwrite`. */
 export const vaultAttachExport = (path: string, id: string, destPath: string, overwrite = false) =>
   invoke<void>("vault_attach_export", { path, id, destPath, overwrite });
+/** What an attached certificate or keystore says about itself. Rejects with a `CERT_…` code (lib/certEntry). */
+export const vaultCertInspect = (path: string, id: string, password: string) =>
+  invoke<CertReport>("vault_cert_inspect", { path, id, password });
+/** Saves a certificate (by its SHA-256) or its public key as a PEM file. The private key can't be saved this way. */
+export const vaultCertExport = (path: string, id: string, password: string, sha256: string, part: PublicPart, destPath: string) =>
+  invoke<void>("vault_cert_export", { path, id, password, sha256, part, destPath, overwrite: true });
 export const vaultAttachRemove = (path: string, id: string) =>
   invoke<void>("vault_attach_remove", { path, id }).then(changed);
 

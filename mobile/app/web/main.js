@@ -13,7 +13,8 @@ const ICONS = window.NOTIQ_ICONS; // icons.js
 
 const KINDS = {
   login: ["Login", "Logins"], card: ["Card", "Cards"], ssh: ["Server", "Servers"], wifi: ["Wi-Fi", "Wi-Fi"],
-  secret: ["API key", "Keys"], identity: ["Identity", "Identities"], codes: ["Backup codes", "Codes"], note: ["Note", "Notes"],
+  secret: ["API key", "Keys"], cert: ["Certificate", "Certificates"], database: ["Database", "Databases"],
+  cloud: ["Cloud account", "Cloud"], license: ["License", "Licenses"], wallet: ["Wallet", "Wallets"], identity: ["Identity", "Identities"], codes: ["Backup codes", "Codes"], note: ["Note", "Notes"],
 };
 const kindOf = (kind) => (KINDS[kind] ? kind : "note");
 

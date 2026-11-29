@@ -14,6 +14,7 @@ mod vault;
 mod vault_fs;
 mod vault_share_policy;
 mod vault_totp;
+mod cert_info; // certificate / key file entries: what the file says about itself
 mod ssh_connect; // 0.9.9 built-in terminal: reads a vault SSH entry
 mod ssh_client; // 0.9.9 built-in terminal: the SSH client itself (no system ssh needed)
 mod ssh_keygen; // 0.9.9 generate an SSH key in the entry form
@@ -907,6 +908,8 @@ pub fn run() {
         vault::vault_history_get,
         vault::vault_history_restore,
         vault::vault_attach_add,
+        vault::vault_cert_export,
+        vault::vault_cert_inspect,
         vault::vault_attach_list,
         vault::vault_attach_get,
         vault::vault_attach_export,
@@ -1029,6 +1032,8 @@ pub fn run() {
         vault::vault_history_get,
         vault::vault_history_restore,
         vault::vault_attach_add,
+        vault::vault_cert_export,
+        vault::vault_cert_inspect,
         vault::vault_attach_list,
         vault::vault_attach_get,
         vault::vault_attach_export,

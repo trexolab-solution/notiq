@@ -110,6 +110,11 @@
 .vt-row-icon.k-card   { color: color-mix(in srgb, var(--color-danger) 65%, var(--color-text-muted)); }
 .vt-row-icon.k-wifi   { color: color-mix(in srgb, var(--color-primary) 60%, var(--color-success) 40%); }
 .vt-row-icon.k-codes  { color: color-mix(in srgb, var(--color-accent) 50%, var(--color-warning) 50%); }
+.vt-row-icon.k-cert { color: color-mix(in srgb, var(--color-success) 55%, var(--color-accent) 45%); }
+.vt-row-icon.k-database { color: color-mix(in srgb, var(--color-primary) 45%, var(--color-success) 55%); }
+.vt-row-icon.k-cloud { color: color-mix(in srgb, var(--color-primary) 80%, var(--color-success) 20%); }
+.vt-row-icon.k-license { color: color-mix(in srgb, var(--color-accent) 70%, var(--color-warning) 30%); }
+.vt-row-icon.k-wallet { color: color-mix(in srgb, var(--color-warning) 75%, var(--color-accent) 25%); }
 .vt-row-icon.k-identity { color: color-mix(in srgb, var(--color-primary) 55%, var(--color-accent) 45%); }
 .vt-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .vt-row-sub { margin-left: 6px; font-size: 11px; color: var(--color-text-muted); font-weight: 400; }

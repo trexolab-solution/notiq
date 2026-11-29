@@ -1,4 +1,5 @@
 import { readFile } from "@tauri-apps/plugin-fs";
+import { typeForMovedFile } from "../../lib/entryContent";
 import { bytesToBase64, isVaultPath, extFromPath, vaultAttachAdd, vaultLock, vaultReadFile, vaultWriteFile, vaultErrorMessage, vaultFileExists } from "../../lib/vault";
 import { attachmentLimitError, vaultAttachmentsUsed } from "../../lib/attachmentLimits";
 import { migrateLocalImages } from "../../lib/vaultImageMigrate";
@@ -74,7 +75,8 @@ export function createVaultSlice({ set, get, persist, updateTab, saveTabImpl }: 
           toast.error(`"${target.split(/[\\/]/).pop()}" already exists — rename or remove it first`);
           return { ok: false };
         }
-        const ext = extFromPath(plainPath);
+        // A plain file is never taken for an entry because of how its name ends.
+        const ext = typeForMovedFile(extFromPath(plainPath));
         await vaultWriteFile(target, tab.content, ext);
         // Images are files on disk; a vault note reaches only its own attachments.
         let content = tab.content;

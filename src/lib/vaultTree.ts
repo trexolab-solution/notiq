@@ -10,7 +10,7 @@ import type { Usage, UsageMap } from "./vaultUsage";
  * with ".nqv"; a "full" path is `<root>/<rel>` (what tabs store as filePath).
  */
 
-export type EntryKind = "folder" | "note" | "login" | "ssh" | "secret" | "card" | "wifi" | "codes" | "identity";
+export type EntryKind = "folder" | "note" | "login" | "ssh" | "secret" | "card" | "wifi" | "codes" | "identity" | "cert" | "database" | "cloud" | "license" | "wallet";
 export type SortMode = "name" | "modified" | "recent" | "used";
 
 export interface TreeNode {
@@ -143,6 +143,11 @@ export function entryKind(item: { dir: boolean; ext: string }): EntryKind {
     case "wifi": return "wifi";
     case "codes": return "codes";
     case "identity": return "identity";
+    case "cert": return "cert";
+    case "database": return "database";
+    case "cloud": return "cloud";
+    case "license": return "license";
+    case "wallet": return "wallet";
     default: return "note";
   }
 }

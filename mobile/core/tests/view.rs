@@ -36,6 +36,62 @@ fn id_of(db: &Db, title: &str) -> String {
 }
 
 #[test]
+fn databases_clouds_licences_and_wallets_keep_their_secrets_until_asked() {
+    let cases: [(&str, &[&str], &str); 4] = [
+        ("database", &["password", "connectionString"], "host"),
+        ("cloud", &["password", "secretAccessKey"], "provider"),
+        ("license", &["licenseKey"], "product"),
+        ("wallet", &["seedPhrase", "privateKey", "password", "passphrase"], "network"),
+    ];
+    let mut db = Db::new();
+    db.device = "a".repeat(32);
+    for (kind, secrets, shown) in cases {
+        let mut fields = serde_json::Map::new();
+        fields.insert(shown.into(), json!(format!("shown-{kind}")));
+        for key in secrets {
+            fields.insert((*key).into(), json!(format!("HIDDEN-{kind}-{key}")));
+        }
+        let content = json!({"v":1,"kind":kind,"title":kind,"fields":fields});
+        db.put(&format!("{kind}.nqv"), kind, &content.to_string()).unwrap();
+    }
+    let list = serde_json::to_string(&items(&db)).unwrap();
+    assert!(!list.contains("HIDDEN-"), "no secret in the list or its search words");
+    for (kind, secrets, _) in cases {
+        let id = id_of(&db, kind);
+        assert_eq!(items(&db).into_iter().find(|i| i.id == id).unwrap().subtitle, format!("shown-{kind}"));
+        let d = detail(&db, &id).unwrap();
+        assert!(!serde_json::to_string(&d).unwrap().contains("HIDDEN-"), "{kind}");
+        assert_eq!(d.fields.iter().filter(|f| f.secret).map(|f| f.key.as_str()).collect::<Vec<_>>(), secrets, "{kind}");
+        let first = value_of(&db, &id, secrets[0]).map(|v| v.to_string());
+        assert_eq!(first, Some(format!("HIDDEN-{kind}-{}", secrets[0])));
+    }
+}
+
+#[test]
+fn a_certificate_entry_shows_what_the_pc_read_and_keeps_its_passwords_hidden() {
+    let details = json!([{"id":"f1","name":"app","format":"pkcs12","hasPrivateKey":true,"certs":[
+        {"subject":"CN=Demo App","sha1":"AA:BB","sha256":"CC:DD","notAfterMs":1_939_248_000_000_i64},
+        {"subject":"CN=Demo CA","sha1":"EE:FF","sha256":"11:22","notAfterMs":-5}]}]);
+    let hidden = ["FIRST-HIDDEN-1", "SECOND-HIDDEN-2"];
+    let content = json!({"v":1,"kind":"cert","title":"Signing","fields":{"password":hidden[0],"keyPassword":hidden[1],"alias":"upload",
+        "usedFor":"signing","certDetails":details.to_string()}});
+    let mut db = Db::new();
+    db.device = "a".repeat(32);
+    db.put("Signing.nqv", "cert", &content.to_string()).unwrap();
+    let item = items(&db).remove(0);
+    assert_eq!((item.kind.as_str(), item.subtitle.as_str()), ("cert", "signing"));
+    let d = detail(&db, &item.id).unwrap();
+    let all = serde_json::to_string(&d).unwrap();
+    assert!(hidden.iter().all(|h| !all.contains(h)) && !all.contains("hasPrivateKey"), "no password, and never the stored JSON as it is");
+    let shown: Vec<(&str, &str)> = d.fields.iter().filter(|f| !f.secret).map(|f| (f.label.as_str(), f.value.as_deref().unwrap_or(""))).collect();
+    for want in [("Issued to", "CN=Demo App"), ("SHA-1", "AA:BB"), ("Valid until", "2031-06-15"), ("Issued to (2)", "CN=Demo CA")] {
+        assert!(shown.contains(&want), "{want:?} in {shown:?}");
+    }
+    assert!(!shown.iter().any(|(label, _)| *label == "Valid until (2)"), "a time that makes no sense is left out");
+    assert_eq!(value_of(&db, &item.id, "password").as_deref().map(String::as_str), Some(hidden[0]));
+}
+
+#[test]
 fn the_list_names_things_without_a_single_secret_or_note_text() {
     let db = vault();
     let list = items(&db);

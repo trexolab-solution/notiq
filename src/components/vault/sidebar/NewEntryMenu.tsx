@@ -54,7 +54,7 @@ export function NewEntryMenu({ targetLabel, onPick }: { targetLabel: string; onP
           ref={menu}
           role="menu"
           className="vt-menu"
-          style={pos ? { position: "fixed", left: pos.left, top: pos.top, right: "auto" } : { visibility: "hidden" }}
+          style={pos ? { position: "fixed", left: pos.left, top: pos.top, right: "auto", maxHeight: `calc(100vh - ${pos.top + 8}px)`, overflowY: "auto" } : { visibility: "hidden" }}
           aria-label="New secret"
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); move(1); }

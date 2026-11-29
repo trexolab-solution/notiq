@@ -413,7 +413,7 @@ describe("phone screens", () => {
     const asked = [
       ...[...html.matchAll(/data-icon="(\w+)"/g)].map((m) => m[1]),
       ...[...script.matchAll(/(?:icon\(|setIcon\(\w+, )"(\w+)"/g)].map((m) => m[1]),
-      "login", "card", "ssh", "wifi", "secret", "identity", "codes", "note",
+      "login", "card", "ssh", "wifi", "secret", "identity", "codes", "note", "cert", "database", "cloud", "license", "wallet",
     ];
     expect(asked.length).toBeGreaterThan(20);
     expect(asked.filter((name) => !set[name]?.length)).toEqual([]);

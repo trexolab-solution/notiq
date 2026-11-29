@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { CreditCard, Eye, EyeOff, IdCard, KeyRound, QrCode, Terminal, Wifi, type LucideIcon } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Cloud, CreditCard, Database, Eye, EyeOff, FileKey2, IdCard, ScrollText, Wallet, KeyRound, QrCode, Terminal, Wifi, type LucideIcon } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
@@ -9,6 +9,8 @@ import { useAutoHide } from "../../hooks/useAutoHide";
 import { CopyIconButton } from "./CopyIconButton";
 import { CustomFieldsEditor } from "./CustomFieldsEditor";
 import { AttachmentsPanel } from "./AttachmentsPanel";
+import { CertDetailsPanel } from "./CertDetailsPanel";
+import { CERT_FILE_EXTS, entryExpiry } from "../../lib/certEntry";
 import { EntryHeader, EntryLayout, InputWithActions, SaveHint, Section, SectionedForm, fieldLabel, textArea, type FormPanel } from "./EntryParts";
 import { isChecked, parseSecret, serializeSecret, SECRET_KINDS, type FieldDef, type SecretEntry } from "../../lib/secretEntry";
 import { cardBrand, cardNumberHint, digitsOnly, expiryError, formatCardNumber, formatExpiry } from "../../lib/cardEntry";
@@ -104,13 +106,19 @@ function Field({ kind, def, value, onChange, hideLabel }: {
 }
 
 const ICONS: Record<string, LucideIcon> = {
-  ssh: Terminal, secret: KeyRound, card: CreditCard, wifi: Wifi, identity: IdCard,
+  ssh: Terminal, secret: KeyRound, card: CreditCard, wifi: Wifi, identity: IdCard, cert: FileKey2,
+  database: Database, cloud: Cloud, license: ScrollText, wallet: Wallet,
 };
 
 /** Example names that show what a good title looks like for each kind. */
 const NAME_PLACEHOLDER: Record<string, string> = {
   secret: "e.g. OpenAI production key", card: "e.g. Personal Visa", wifi: "e.g. Home Wi-Fi", identity: "e.g. Home address",
+  cert: "e.g. Phone app signing key", database: "e.g. Production database", cloud: "e.g. Company AWS",
+  license: "e.g. JetBrains licence", wallet: "e.g. Savings wallet",
 };
+
+/** The line under a certificate entry's drop box. */
+const CERT_FILES_HINT = `Supported: ${CERT_FILE_EXTS.map((e) => `.${e}`).join(" ")}`;
 
 /** Fields hidden for the current state (e.g. no password on an open Wi-Fi network). */
 const hiddenField = (e: SecretEntry, key: string) => e.kind === "wifi" && key === "password" && e.fields.security === "Open";
@@ -124,7 +132,9 @@ export function SecretEntryEditor({ tab, kind }: { tab: Tab; kind: string }) {
   if (!def) return null;
   const save = (next: SecretEntry) => useAppStore.getState().updateTabContent(tab.id, serializeSecret(next));
   const Icon = ICONS[kind] ?? KeyRound;
-  const brand = kind === "card" ? cardBrand(entry.fields.number ?? "") : null;
+  const expiry = kind === "cert" ? entryExpiry(entry) : null;
+  const brand = kind === "card" ? cardBrand(entry.fields.number ?? "")
+    : expiry && expiry.state !== "ok" ? (expiry.state === "expired" ? "Expired" : "Expires soon") : null;
   const qr = kind === "wifi" ? wifiQrText(entry.fields) : null;
 
   // Consecutive fields with the same `group` share one section; a half-width field pairs up with its neighbour.
@@ -143,9 +153,12 @@ export function SecretEntryEditor({ tab, kind }: { tab: Tab; kind: string }) {
     </div>
   );
 
-  const fieldsOf = (g: { title: string; fields: FieldDef[] }) => (
+  const nameInRow = kind === "cert";
+
+  const fieldsOf = (g: { title: string; fields: FieldDef[] }, lead?: React.ReactNode) => (
     // Two columns when the form is wide enough; one when it is narrow (half-width fields stack).
     <div className="grid grid-cols-1 @md:grid-cols-2 gap-x-3 gap-y-4">
+      {lead && <div className="@md:col-span-1 min-w-0">{lead}</div>}
       {g.fields.map((f) => (
         <div key={f.key} className={f.width ? "@md:col-span-1 min-w-0" : "@md:col-span-2 min-w-0"}>
           <Field kind={kind} def={f} value={entry.fields[f.key] ?? ""} hideLabel={f.label === g.title}
@@ -171,11 +184,23 @@ export function SecretEntryEditor({ tab, kind }: { tab: Tab; kind: string }) {
     id: `g-${g.title || "main"}`, label: g.title || def.label,
     content: (
       <Section title={g.title || def.label}>
-        {i === 0 && nameField}
-        {fieldsOf(g)}
+        {i === 0 && !nameInRow && nameField}
+        {fieldsOf(g, i === 0 && nameInRow ? nameField : undefined)}
       </Section>
     ),
   }));
+  // A certificate entry is about its file: the file and what it says come first, on the same page as the name.
+  if (kind === "cert" && panels.length) {
+    const form = panels.splice(0, panels.length);
+    panels.push({
+      id: form[0].id, label: "File",
+      content: (<>
+        {form.map((p) => <Fragment key={p.id}>{p.content}</Fragment>)}
+        <AttachmentsPanel tab={tab} hint={CERT_FILES_HINT} fileTypes={CERT_FILE_EXTS} />
+        <CertDetailsPanel key={tab.id} tab={tab} />
+      </>),
+    });
+  }
   if (!main.length) panels.push({ id: "g-main", label: def.label, content: <Section title={def.label}>{nameField}</Section> });
   panels.push({
     id: "details", label: "Details", badge: entry.custom.length,
@@ -184,7 +209,7 @@ export function SecretEntryEditor({ tab, kind }: { tab: Tab; kind: string }) {
       <CustomFieldsEditor value={entry.custom} onChange={(custom) => save({ ...entry, custom })} />
     </>),
   });
-  panels.push({ id: "files", label: "Attachments", content: <AttachmentsPanel tab={tab} /> });
+  if (kind !== "cert") panels.push({ id: "files", label: "Attachments", content: <AttachmentsPanel tab={tab} /> });
 
   return (
     <EntryLayout tab={tab}>
