@@ -13,16 +13,28 @@ import { APP_VERSION } from "./app";
  */
 export const WHATS_NEW = `# What's New in Notiq ${APP_VERSION}
 
-A security fix for browser autofill.
+New kinds of vault items, and safer SSH sessions.
 
-## 🛡️ Look-alike site warning
+## ⚠️ Using Vault Sync? Update every PC first
 
-- When a page **looks like a site you have a login for** but isn't it, Notiq now shows its warning. Before this update the warning did not stay on screen. Nothing was filled on such a page then either.
-- Close the warning (**OK**, **×** or **Esc**) and the browser is told there is no login for this page.
+- Update Notiq on **all your PCs** before you add the new kinds of items. An older Notiq shows them as plain text, **with passwords and recovery phrases visible**.
 
-## 💡 What to do when you see it
+## 🗂️ New vault items
 
-- Check the page's address carefully before you type a password there.
+- **Certificate / key file:** add a .p12, .jks, .pem or .crt file. Notiq reads the alias, validity, SHA-1 and SHA-256, warns before it expires, and can save the certificate or public key. The private key is never exported this way.
+- **Database**, **Cloud account**, **Software license** and **Crypto wallet**. Quick search never copies a wallet's recovery phrase or private key.
+- A new item you close without filling in is removed. If you filled something in, Notiq asks: **Save** or **Discard**.
+
+## 🔒 SSH and files
+
+- When the vault locks, open SSH terminals and file managers are **covered by a lock screen**. Running commands and transfers carry on.
+- The file manager has a button to **open an SSH terminal** on the same server.
+
+## ✨ Also
+
+- A tidier Settings page, and more room at the sides of the terminal and file manager.
+- The "delete from Google Drive?" question is shorter, and a click outside it no longer closes it.
+- A plain file moved into the vault, such as a .license file, always opens as text.
 
 ---
 
