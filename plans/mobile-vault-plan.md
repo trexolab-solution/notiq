@@ -154,6 +154,25 @@ Step 0 fail hua to aage badhne se pehle plan dobara dekhenge.
 - Phone par copy, clipboard saaf hona, Back button aur OTP abhi check nahi hue.
 - Auto-lock, fingerprint aur signed release build Step 4 aur 5 mein.
 
+## 8e. Step 4: settings, auto-lock, fingerprint, UI (29 November 2026)
+
+- Settings: bina touch ke lock (30 s, 1, 5, 15 min), app chhodne par lock (default chalu), clipboard time (15, 30, 60 s), theme. Sirf unlocked app badal sakti hai; kharab file par sakht defaults.
+- Auto-lock Rust mein, wall aur steady dono ghadiyon se. App chhodne ki khabar `DevicePlugin.onStop` se, aur page se bhi (`vault_left`). Chhodna us download ya fingerprint unlock ko bhi radd karta hai jo raaste mein ho.
+- Fingerprint: Android Keystore ki biometric-bound key vault key ko seal karti hai. Chalu karne ke liye master password; naya master password (phone ke refresh ke baad), copy hatana, ya biometric setup badalna ise band karta hai.
+- Background wala lock clipboard saaf nahi karta (copy karke doosri app mein paste karna hota hai); haath se Lock saaf karta hai.
+- Screenshot ki setting jaan-boojhkar nahi jodi; release mein block hai. Rakhna hai ya nahi, ye tay karna baaki.
+- **Phone par check baaki:** lock-on-leave har screen se; Google screen se Home phir icon ya recents; fingerprint chalu karna aur kholna, prompt ke beech Home; nayi ungli jodne par band hona; PC par password badalna; font size badalne ke baad fingerprint aur refresh; logcat mein koi key ya value nahi.
+
+## 8f. UI polish aur Google Drive screen (29 November 2026)
+
+- App ka naam ab sirf **Notiq**. Package id wahi hai (`com.trexolab.notiq.vault`), isliye Google sign-in client badalna nahi pada.
+- Launcher icon: pehle Tauri ka template icon tha. Ab Notiq logo ka adaptive icon (108 dp layer mein 59 dp logo, background `#21232A`).
+- Nayi **Google Drive** screen (list ki strip aur Settings se): account, poore Google account ki jagah (exact free), Notiq ki hidden files ka size, sync karne wale PCs aur unka aakhri upload.
+- Yeh jaankari sirf refresh ke waqt GET se aati hai, sealed copy ke andar rehti hai, aur lock par page se hat jaati hai. Google na bataye to woh hissa dikhta nahi; refresh fail nahi hota.
+- Icons: Lucide (desktop wali `lucide-react` se). `node mobile/app/make-icons.mjs` sirf 21 icons `web/icons.js` mein likhta hai (4 KB), licence `web/icons.LICENSE.txt`.
+- Animations: refresh icon ghumta hai, button ke andar spinner, copy par tick, 2-step countdown bar, screen badalne ki halki movement, galat password par hilna. Phone mein animation band ho to sirf halka fade.
+- Phone par jaanchna baaki: asli account par email/storage aata hai ya nahi (`drive.appdata` permission se), aur icon launcher mein kaisa dikhta hai.
+
 ## 9. Is PC ki haalat (29 November 2026)
 
 - Android Studio aur Android SDK nahi mile; `ANDROID_HOME` aur `NDK_HOME` set nahi.
