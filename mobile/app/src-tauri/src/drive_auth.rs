@@ -16,6 +16,16 @@ mod android {
     pub struct Token {
         pub token: String,
     }
+
+    #[derive(serde::Serialize)]
+    pub struct Authorize<'a> {
+        pub account: Option<&'a str>,
+    }
+
+    #[derive(serde::Deserialize)]
+    pub struct Chosen {
+        pub account: String,
+    }
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
@@ -57,15 +67,31 @@ fn describe(error: &str) -> String {
     if code.is_empty() { step.into() } else { format!("{step} (code {code})") }
 }
 
-/// A short-lived access token for the hidden app folder. Android may show Google's consent screen first. The error is
-/// a sentence for the user.
-pub async fn token<R: Runtime>(_app: &AppHandle<R>) -> Result<Zeroizing<String>, String> {
+/// The user picks a Google account in Android's own list. `None`: they closed it. The error is a sentence for them.
+pub async fn choose_account<R: Runtime>(_app: &AppHandle<R>) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let handle = _app.state::<android::Handle<R>>();
+        let reply: android::Chosen = tokio::time::timeout(CONSENT_LIMIT, handle.0.run_mobile_plugin_async("chooseAccount", ()))
+            .await
+            .map_err(|_| "Google's screen didn't answer within 3 minutes".to_string())?
+            .map_err(|_| "Android's account list couldn't be opened".to_string())?;
+        return Ok(Some(reply.account).filter(|a| !a.is_empty()));
+    }
+    #[allow(unreachable_code)]
+    Err("Google sign-in works on the phone only".into())
+}
+
+/// A short-lived access token for the hidden app folder of `account`. Android may show Google's consent screen first.
+/// The error is a sentence for the user.
+pub async fn token<R: Runtime>(_app: &AppHandle<R>, _account: Option<&str>) -> Result<Zeroizing<String>, String> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let handle = _app.state::<android::Handle<R>>();
         // A consent screen whose answer never comes back must not leave the refresh waiting for ever.
-        let reply: android::Token = tokio::time::timeout(CONSENT_LIMIT, handle.0.run_mobile_plugin_async("authorize", ()))
+        let reply: android::Token = tokio::time::timeout(CONSENT_LIMIT, handle.0.run_mobile_plugin_async("authorize", android::Authorize { account: _account }))
             .await
             .map_err(|_| "Google's screen didn't answer within 3 minutes".to_string())?
             .map_err(|e| describe(&e.to_string()))?;

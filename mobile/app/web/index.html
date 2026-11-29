@@ -13,12 +13,31 @@
 <section id="setup" class="screen gate" hidden>
   <img class="logo" src="logo.png" alt="">
   <h1>Notiq</h1>
-  <p class="lead">Bring your synced vault from Google Drive. It stays encrypted on this phone.</p>
-  <form id="setup-form" autocomplete="off">
-    <label for="setup-password">Master password</label>
-    <input id="setup-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button type="submit" class="primary">Download vault</button>
-  </form>
+  <p id="setup-lead" class="lead"></p>
+  <ol class="steps" aria-label="Setup">
+    <li id="step-connect"><span class="step-dot">1</span>Connect</li>
+    <li id="step-unlock"><span class="step-dot">2</span>Unlock</li>
+  </ol>
+
+  <div id="setup-connect">
+    <button id="connect" type="button" class="primary"><span data-icon="cloud"></span>Connect Google Drive</button>
+    <p class="hint">Choose the Google account that Notiq on your PC uses. This phone only reads Notiq's own hidden folder and never changes it.</p>
+  </div>
+
+  <div id="setup-unlock" hidden>
+    <div class="card account connected">
+      <span id="connected-avatar" class="avatar" aria-hidden="true"></span>
+      <span class="row-text"><span id="connected-name" class="row-title"></span><span id="connected-email" class="row-sub"></span></span>
+      <span class="ok" data-icon="check" role="img" aria-label="Connected"></span>
+    </div>
+    <form id="setup-form" autocomplete="off">
+      <label for="setup-password">Master password</label>
+      <input id="setup-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="primary">Download vault</button>
+    </form>
+    <p class="hint">It is the password you unlock the vault with on your PC. It never leaves this phone.</p>
+    <button id="change-account" type="button" class="link">Use another account</button>
+  </div>
   <p class="status" data-status role="status"></p>
 </section>
 
@@ -34,12 +53,12 @@
   </form>
   <button id="finger-unlock" type="button" class="plain finger" hidden><span data-icon="finger"></span>Unlock with fingerprint</button>
   <p class="status" data-status role="status"></p>
-  <button id="remove-open" class="link" type="button">Remove the copy from this phone</button>
+  <button id="remove-open" class="link" type="button">Disconnect Google Drive</button>
   <form id="remove-form" class="card danger-card" autocomplete="off" hidden>
-    <p>Removing the copy also forgets which version was read, so an older copy in Google Drive would then be accepted. Google Drive is not touched. If the copy is damaged, leave the field empty.</p>
+    <p>Removes the vault and fingerprint unlock from this phone. Google Drive and your PCs stay as they are. If the copy is damaged, leave the password empty.</p>
     <label for="remove-password">Master password</label>
     <input id="remove-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button type="submit" class="danger">Remove the copy</button>
+    <button type="submit" class="danger">Disconnect</button>
     <button id="remove-cancel" type="button" class="plain">Cancel</button>
   </form>
 </section>
@@ -163,7 +182,7 @@
       <span class="row-text"><span class="row-title">Copy of the vault</span><span id="copy-note" class="row-sub"></span></span>
     </div>
     <div class="row column">
-      <span class="row-sub">View and copy only: this app never changes your vault in Google Drive. To remove the copy from this phone, lock the app and use the link under the password.</span>
+      <span class="row-sub">View and copy only: this app never changes your vault in Google Drive. To disconnect this phone, open Google Drive above.</span>
     </div>
   </div>
 </section>
@@ -210,6 +229,14 @@
   <button id="drive-refresh" class="primary" type="button"><span data-icon="refresh"></span>Refresh now</button>
   <p id="drive-checked" class="footnote"></p>
   <p class="footnote">This phone only reads from Google Drive. It never changes anything there.</p>
+  <button id="disconnect-open" class="plain danger-text" type="button">Disconnect Google Drive</button>
+  <form id="disconnect-form" class="card danger-card" autocomplete="off" hidden>
+    <p>Removes the vault and fingerprint unlock from this phone. Google Drive and your PCs stay as they are.</p>
+    <label for="disconnect-password">Master password</label>
+    <input id="disconnect-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="danger">Disconnect</button>
+    <button id="disconnect-cancel" type="button" class="plain">Cancel</button>
+  </form>
 </section>
 
 <div id="confirm" class="sheet" hidden>

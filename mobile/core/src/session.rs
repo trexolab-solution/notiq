@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 use crate::drive::Cloud;
 use crate::settings::Settings;
 use crate::sync::reader::{read_vault_with, DeviceCopy, Opener, ReadError, ReadStore, ReadVault, Seen};
+use crate::sync::seal::META_NAME;
 use crate::vault_core::{self as vc, VaultError, VaultKey, VaultMeta, VAULT_ID_LEN};
 use crate::vault_db::{self as vdb, Db};
 use crate::vault_totp::TotpNow;
@@ -152,6 +153,9 @@ struct Payload {
     cloud: Option<Cloud>,
     #[serde(default)]
     devices: Vec<DeviceCopy>,
+    /// The Google account the phone was connected with, so a refresh asks the same one.
+    #[serde(default)]
+    account: Option<String>,
 }
 
 struct Open {
@@ -161,6 +165,12 @@ struct Open {
     meta: VaultMeta,
     /// Something was destroyed in memory and the file doesn't know yet.
     unsaved: bool,
+}
+
+/// Before a password is asked for: is there a synced vault in this Drive at all? Only the file list is read.
+pub async fn find_vault(store: &dyn ReadStore) -> Result<(), ReadError> {
+    let listing = store.list("").await?;
+    if listing.iter().any(|o| o.name == META_NAME) { Ok(()) } else { Err(ReadError::NoVault) }
 }
 
 enum Secret {
@@ -229,6 +239,20 @@ impl VaultApp {
     pub fn drive(&self) -> Result<DriveStatus, AppError> {
         let p = &self.open.as_ref().ok_or(AppError::Locked)?.payload;
         Ok(DriveStatus { cloud: p.cloud.clone(), devices: p.devices.clone(), refreshed_ms: p.refreshed_ms })
+    }
+
+    /// The account to refresh with. A copy made before this was kept answers with the address Google last gave.
+    pub fn account(&self) -> Option<String> {
+        let p = &self.open.as_ref()?.payload;
+        p.account.clone().or_else(|| p.cloud.as_ref().and_then(|c| c.email.clone()))
+    }
+
+    /// Keeps the account the first download was made with, inside the sealed copy.
+    pub fn note_account(&mut self, account: String) -> Result<(), AppError> {
+        let open = self.open.as_mut().ok_or(AppError::Locked)?;
+        open.payload.account = Some(account);
+        let open = self.open.as_ref().ok_or(AppError::Locked)?;
+        self.save(open)
     }
 
     /// Keeps what Google said during the refresh that just succeeded, inside the sealed copy.
@@ -603,7 +627,7 @@ impl VaultApp {
         };
         let open = Open {
             // What Google said about the account is added by `note_cloud`: an older answer isn't carried over.
-            payload: Payload { db: read.db, seen: read.seen, refreshed_ms: now_ms, cloud: None, devices: read.devices },
+            payload: Payload { db: read.db, seen: read.seen, refreshed_ms: now_ms, cloud: None, devices: read.devices, account: self.account() },
             key: read.key,
             vault_id: read.vault_id,
             meta: read.meta,

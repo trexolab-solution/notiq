@@ -51,6 +51,7 @@ const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
     case "vault_lock": unlocked = false; return null;
     case "vault_items": locked(); return ITEMS;
     case "vault_drive": locked(); return driveData;
+    case "vault_connect": return { email: ACCOUNT, name: "Demo Person" };
     case "vault_refresh": return {};
     case "vault_detail": locked(); return DETAIL;
     case "vault_reveal": locked(); return SECRET;
@@ -111,9 +112,129 @@ afterEach(() => {
 });
 
 describe("phone screens", () => {
-  it("asks for the first download when the phone has no copy", async () => {
+  it("disconnects from the Google Drive screen only after asking, with the master password", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click($("sync-strip"));
+    expect($("disconnect-form").hidden).toBe(true);
+    await click($("disconnect-open"));
+    expect($("disconnect-form").hidden).toBe(false);
+    expect(calls.some(([c]) => c === "vault_remove_copy")).toBe(false);
+    ($("disconnect-password") as HTMLInputElement).value = "half typed";
+    await click($("disconnect-cancel"));
+    expect($("disconnect-form").hidden).toBe(true);
+    expect(($("disconnect-password") as HTMLInputElement).value).toBe("");
+    await click($("disconnect-open"));
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_remove_copy") { unlocked = false; hasCopy = false; calls.push([cmd, args]); return null; }
+      return plain(cmd, args);
+    });
+    await submit("disconnect-form", "disconnect-password", "right");
+    invoke.mockImplementation(plain);
+    expect(calls).toContainEqual(["vault_remove_copy", { password: "right" }]);
+    expect(shownScreen()).toEqual(["setup"]);
+    expect($("setup-connect").hidden).toBe(false);
+    for (const left of [ACCOUNT, "Work PC", "Mail"]) expect(document.body.textContent).not.toContain(left);
+  });
+
+  it("keeps no typed password after leaving the app, on any screen", async () => {
+    await start({ unlocked: false, hasCopy: true });
+    await click($("remove-open"));
+    const fields = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+    expect(fields.length).toBeGreaterThan(3);
+    fields.forEach((f) => { f.value = "typed and not sent"; });
+    await hide(true);
+    expect(fields.filter((f) => f.value !== "")).toEqual([]);
+    await hide(false);
+  });
+
+  it("forgets a half-typed disconnect password when the screen changes", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click($("open-settings"));
+    await click($("settings-drive"));
+    await click($("disconnect-open"));
+    ($("disconnect-password") as HTMLInputElement).value = "half typed";
+    history.replaceState({ entry: true }, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    expect(($("disconnect-password") as HTMLInputElement).value).toBe("");
+    await click($("settings-drive"));
+    expect($("disconnect-form").hidden).toBe(true);
+  });
+
+  it("doesn't let the account be changed while the first download runs", async () => {
+    await start({ unlocked: false, hasCopy: false });
+    await click($("connect"));
+    let done: () => void = () => {};
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") await new Promise<void>((r) => { done = r; });
+      return plain(cmd, args);
+    });
+    await submit("setup-form", "setup-password", "right");
+    expect(($("change-account") as HTMLButtonElement).disabled).toBe(true);
+    done();
+    await settle();
+    invoke.mockImplementation(plain);
+  });
+
+  it("lets another account be picked before the download", async () => {
+    await start({ unlocked: false, hasCopy: false });
+    await click($("connect"));
+    ($("setup-password") as HTMLInputElement).value = "typed for the first account";
+    await click($("change-account"));
+    expect(calls.filter(([c]) => c === "vault_connect")).toHaveLength(2);
+    expect(($("setup-password") as HTMLInputElement).value).toBe("");
+    expect($("setup-unlock").hidden).toBe(false);
+  });
+
+  it("connects Google Drive first and asks for the master password only then", async () => {
     await start({ unlocked: false, hasCopy: false });
     expect(shownScreen()).toEqual(["setup"]);
+    expect([$("setup-connect").hidden, $("setup-unlock").hidden]).toEqual([false, true]);
+    expect($("step-connect").getAttribute("aria-current")).toBe("step");
+    await click($("connect"));
+    expect(calls.some(([c]) => c === "vault_connect")).toBe(true);
+    expect([$("setup-connect").hidden, $("setup-unlock").hidden]).toEqual([true, false]);
+    expect($("step-unlock").getAttribute("aria-current")).toBe("step");
+    expect($("step-connect").hasAttribute("data-done")).toBe(true);
+    expect($("connected-name").textContent).toBe("Demo Person");
+    expect($("connected-email").textContent).toBe(ACCOUNT);
+    await submit("setup-form", "setup-password", "right");
+    expect(calls).toContainEqual(["vault_refresh", { password: "right" }]);
+    expect(($("setup-password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("stays on the connect step with the reason when the Drive can't be used", async () => {
+    await start({ unlocked: false, hasCopy: false });
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_connect") throw { code: "read", message: "There is no synced vault in this Google Drive.", ids: [] };
+      return plain(cmd, args);
+    });
+    await click($("connect"));
+    invoke.mockImplementation(plain);
+    expect([$("setup-connect").hidden, $("setup-unlock").hidden]).toEqual([false, true]);
+    expect(document.querySelector("#setup [data-status]")!.textContent).toContain("no synced vault");
+    expect(($("connect") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("goes back to connecting when Google refuses during the download, and names no account once a copy exists", async () => {
+    await start({ unlocked: false, hasCopy: false });
+    await click($("connect"));
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") throw { code: "signIn", message: "Google refused the request.", ids: [] };
+      return plain(cmd, args);
+    });
+    await submit("setup-form", "setup-password", "right");
+    invoke.mockImplementation(plain);
+    expect([$("setup-connect").hidden, $("setup-unlock").hidden]).toEqual([false, true]);
+    await click($("connect"));
+    hasCopy = true; // the vault is on the phone now, and locked
+    await hide(false);
+    expect(shownScreen()).toEqual(["locked"]);
+    for (const left of [ACCOUNT, "Demo Person"]) expect(document.body.textContent).not.toContain(left);
   });
 
   it("unlocks to the list, and a wrong password stays locked with its message", async () => {

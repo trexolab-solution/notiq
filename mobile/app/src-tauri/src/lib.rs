@@ -15,7 +15,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use notiq_core::drive::DriveReader;
-use notiq_core::session::{AppError, DriveStatus, Moment, Status, Summary, VaultApp};
+use notiq_core::session::{find_vault, AppError, DriveStatus, Moment, Status, Summary, VaultApp};
 use notiq_core::settings::Settings;
 use notiq_core::vault_totp::TotpNow;
 use notiq_core::view::{Detail, Item};
@@ -33,6 +33,8 @@ struct Vault {
     system_screen: AtomicBool,
     /// The app went off the screen while that flag was up; looked into when the flag comes down.
     left_behind_it: AtomicBool,
+    /// The account just connected, until the first download has put it into the sealed copy. Memory only.
+    connected: Mutex<Option<String>>,
     /// Android tells when the app leaves the screen.
     watching: AtomicBool,
 }
@@ -65,6 +67,10 @@ impl Vault {
         } else {
             self.app().backgrounded();
         }
+    }
+
+    fn connected(&self) -> MutexGuard<'_, Option<String>> {
+        self.connected.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn moment(&self) -> Moment {
@@ -336,6 +342,45 @@ async fn vault_bars(light: bool, app: AppHandle) {
     device::bars(&app, light).await;
 }
 
+/// Who was just connected, to show above the password field. Kept nowhere.
+#[derive(Serialize)]
+struct Connected {
+    email: Option<String>,
+    name: Option<String>,
+}
+
+/// What the web view is told when Android's sign-in itself said no.
+fn sign_in_message(why: &str) -> String {
+    format!("{why}. Check that this Google account and this app are set up for sign-in.")
+}
+
+/// The first step on a new phone: choose a Google account and make sure its Drive holds a vault, before a password is
+/// asked for. Only while the phone has no copy, so a locked app never says whose account it uses. The token isn't kept:
+/// the download asks Android for one again.
+#[tauri::command]
+async fn vault_connect(app: AppHandle, vault: State<'_, Vault>) -> Result<Connected, Failure> {
+    if vault.app().has_copy() {
+        return Err(AppError::Locked.into());
+    }
+    *vault.connected() = None;
+    let sign_in = |why: String| Failure { code: "signIn", message: sign_in_message(&why), wait_s: None, ids: Vec::new() };
+    let (account, token) = {
+        let _screen = SystemScreen::up(&vault.system_screen);
+        let account = drive_auth::choose_account(&app).await.map_err(sign_in)?
+            .ok_or_else(|| Failure { code: "cancelled", message: String::new(), wait_s: None, ids: Vec::new() })?;
+        let token = drive_auth::token(&app, Some(&account)).await;
+        (account, token)
+    };
+    let token = token.map_err(sign_in)?;
+    let provider = |e| Failure::from(AppError::Read(ReadError::Provider(e)));
+    let drive = DriveReader::new(token).map_err(provider)?;
+    find_vault(&drive).await.map_err(AppError::Read)?;
+    let cloud = tokio::time::timeout(CLOUD_LIMIT, drive.cloud()).await.unwrap_or_default();
+    let email = cloud.email.or_else(|| Some(account.clone()));
+    *vault.connected() = Some(account);
+    Ok(Connected { email, name: cloud.name })
+}
+
 /// The longest a refresh waits for the account's details.
 const CLOUD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -344,6 +389,14 @@ const CLOUD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_, Vault>) -> Result<Summary, Failure> {
     let password = password.map(Zeroizing::new);
     let moment = vault.moment();
+    let (account, first) = {
+        let app = vault.app();
+        if app.has_copy() { (app.account(), false) } else { (vault.connected().clone(), true) }
+    };
+    // Without a connected account Android would pick one by itself: connect again instead.
+    if first && account.is_none() {
+        return Err(Failure { code: "signIn", message: "Connect Google Drive again.".into(), wait_s: None, ids: Vec::new() });
+    }
     let job = {
         let mut app = vault.app();
         app.enforce(moment);
@@ -354,7 +407,7 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
     vault.left_behind_it.store(false, Ordering::SeqCst);
     let token = {
         let _screen = SystemScreen::up(&vault.system_screen);
-        drive_auth::token(&app).await
+        drive_auth::token(&app, account.as_deref()).await
     };
     // The app went off the screen meanwhile. Unless Google's screen simply covered it and the user is back with an
     // answer, that was the user leaving: they aren't back, or the request ended without a token (such as when they
@@ -389,6 +442,11 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
     let finished = {
         let mut app = vault.app();
         let finished = app.finish_refresh(job, result, now_ms());
+        if let (true, true, Some(account)) = (finished.is_ok(), first, account) {
+            // The copy is already saved; without this, refreshes fall back to the address Google gives.
+            let _ = app.note_account(account);
+            *vault.connected() = None;
+        }
         if let (true, Some(cloud)) = (finished.is_ok(), cloud) {
             // The new vault copy is already saved; without these details only that screen has less to say.
             let _ = app.note_cloud(cloud);
@@ -400,7 +458,7 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
         let mut failure = Failure::from(e);
         // "Sign in again" says too little: say whether it was Android's sign-in or Google Drive that said no.
         if let Some(why) = sign_in {
-            failure.message = format!("{why}. Check that this Google account and this app are set up for sign-in.");
+            failure.message = sign_in_message(&why);
         } else if refused_by_drive && failure.code == "signIn" {
             failure.message = "Google signed you in, but Google Drive refused the request.".into();
         }
@@ -413,12 +471,15 @@ fn vault_accept_removed(ids: Vec<String>, vault: State<'_, Vault>) -> Result<(),
     Ok(vault.app().accept_removed_devices(&ids)?)
 }
 
-/// Removes this phone's copy (after the user confirmed). Google Drive is not touched. A readable copy takes the
-/// master password.
+/// "Disconnect Google Drive": removes this phone's copy, with it the account it came from, and fingerprint unlock.
+/// Google Drive is not touched, and Google's permission isn't withdrawn (that could sign out the PCs too). A readable
+/// copy takes the master password.
 #[tauri::command]
 async fn vault_remove_copy(password: Option<String>, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
     let password = password.map(Zeroizing::new);
     vault.app().remove_copy(password.as_ref().map(|p| p.as_str()), now_ms())?;
+    *vault.connected() = None;
+    clipboard::clear(&app).await;
     fingerprint::forget(&app).await;
     Ok(())
 }
@@ -437,6 +498,7 @@ pub fn run() {
                 started: Instant::now(),
                 system_screen: AtomicBool::new(false),
                 left_behind_it: AtomicBool::new(false),
+                connected: Mutex::new(None),
                 watching: AtomicBool::new(false),
             });
             let handle = app.handle().clone();
@@ -457,7 +519,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
+            vault_connect, vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
             vault_drive, vault_items, vault_detail, vault_reveal, vault_totp, vault_copy, vault_copy_totp,
             vault_settings, vault_set_settings, vault_touch, vault_fingerprint_enable, vault_fingerprint_disable,
             vault_fingerprint_unlock, vault_insets, vault_bars, vault_left

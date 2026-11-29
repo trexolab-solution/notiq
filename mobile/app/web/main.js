@@ -40,6 +40,7 @@ document.querySelectorAll("[data-icon]").forEach((el) => setIcon(el, el.dataset.
 
 let items = [];
 let drive = null; // what the Google Drive screen shows, as of the last refresh
+let connected = null; // first start: the Google account just connected, until the vault is on the phone
 let syncing = false;
 let listScroll = 0;
 let filter = "all";
@@ -129,6 +130,7 @@ function forget() {
   drive = null;
   listScroll = 0;
   clearDrive();
+  closeDisconnect();
   for (const id of ["items", "chips", "fields", "quick"]) $(id).replaceChildren();
   $("quick").hidden = true;
   $("finger-form").hidden = true;
@@ -149,10 +151,13 @@ async function sync() {
   $("finger-unlock").hidden = !status.fingerprint;
   if (!status.unlocked) {
     if (inside()) forget();
+    if (status.hasCopy) connected = null; // the account isn't named on a locked screen
+    drawSetup();
     screen(status.hasCopy ? "locked" : "setup");
     if (status.waitS > 0) say(`Too many wrong passwords. Try again in ${status.waitS} s.`, "error");
     return;
   }
+  if (connected) { connected = null; drawSetup(); }
   if (status.summary) refreshedMs = status.summary.refreshedMs;
   const showing = inside();
   if (showing && status.revision === revision) return;
@@ -365,6 +370,7 @@ async function backToList() {
   $("finger-form").hidden = true;
   $("finger-password").value = "";
   $("totp-code").textContent = "";
+  closeDisconnect();
   say("");
   const status = await invoke("vault_status");
   if (mine !== view) return;
@@ -448,6 +454,7 @@ function drawDrive() {
 
 async function openDrive() {
   say("");
+  closeDisconnect();
   const mine = ++view;
   const status = await invoke("vault_status");
   if (!status.unlocked) { await sync(); return; }
@@ -460,6 +467,39 @@ async function openDrive() {
   window.scrollTo(0, 0);
   // One step further in, so Back returns to where this was opened from.
   if (fromSettings || !history.state || history.state.entry !== true) history.pushState({ entry: true, drive: true }, "");
+}
+
+// ── disconnecting ──
+
+/** [the button that opens it, the form, its cancel button, its password field] */
+const DISCONNECT = [["remove-open", "remove-form", "remove-cancel", "remove-password"], ["disconnect-open", "disconnect-form", "disconnect-cancel", "disconnect-password"]];
+function disconnectForm(open, form, field, shown) {
+  $(form).hidden = !shown;
+  $(open).hidden = shown;
+  $(field).value = "";
+}
+function closeDisconnect() {
+  for (const [open, form, , field] of DISCONNECT) disconnectForm(open, form, field, false);
+}
+
+// ── first start ──
+
+/** Step 1 connects Google Drive; step 2, with the account shown, asks for the master password. */
+function drawSetup() {
+  const done = !!connected;
+  $("setup-connect").hidden = done;
+  $("setup-unlock").hidden = !done;
+  $("setup-lead").textContent = done ? "Google Drive is connected. Unlock your vault to bring it to this phone."
+    : "Your vault from Google Drive, to view and copy on this phone.";
+  const [first, second] = [$("step-connect"), $("step-unlock")];
+  first.toggleAttribute("data-done", done);
+  (done ? second : first).setAttribute("aria-current", "step");
+  (done ? first : second).removeAttribute("aria-current");
+  const who = connected ? connected.name || connected.email : "";
+  if (who) $("connected-avatar").textContent = [...who][0].toUpperCase();
+  else setIcon($("connected-avatar"), "cloud");
+  $("connected-name").textContent = connected ? who || "Google Drive" : "";
+  $("connected-email").textContent = connected ? (connected.name && connected.email ? connected.email : "Vault found") : "";
 }
 
 // ── settings ──
@@ -510,6 +550,7 @@ function drawSettings() {
 
 async function openSettings() {
   say("");
+  closeDisconnect(); // a password typed on another screen doesn't wait there
   const mine = ++view;
   try { await loadSettings(); } catch (e) { say(messageOf(e), "error"); return; }
   if (mine !== view) return;
@@ -548,7 +589,7 @@ async function run(working, action, done, button) {
   busy = true;
   closeConfirm();
   say(working);
-  const off = [...document.querySelectorAll("form button, #refresh, #drive-refresh, #finger-unlock")];
+  const off = [...document.querySelectorAll("form button, #connect, #change-account, #refresh, #drive-refresh, #finger-unlock")];
   off.forEach((b) => { b.disabled = true; });
   if (button) button.dataset.working = "";
   try {
@@ -557,6 +598,8 @@ async function run(working, action, done, button) {
     if (done) toast(done);
   } catch (e) {
     if (e && e.code === "cancelled") say(""); else say(messageOf(e), "error");
+    // Google said no during the download: back to connecting.
+    if (e && e.code === "signIn") connected = null;
     const field = button && button.form && button.form.querySelector("input");
     if (field && e && e.code === "wrongPassword") {
       field.classList.add("shake");
@@ -599,6 +642,13 @@ async function refresh(action, button) {
 /** Takes the password out of its field, so it doesn't stay on the screen. */
 function take(id) { const v = $(id).value; $(id).value = ""; return v; }
 
+$("connect").addEventListener("click", () => run("", async () => { connected = await invoke("vault_connect"); }, "", $("connect")));
+$("change-account").addEventListener("click", () => {
+  connected = null;
+  $("setup-password").value = "";
+  drawSetup();
+  $("connect").click();
+});
 $("setup-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const password = take("setup-password");
@@ -609,14 +659,16 @@ $("unlock-form").addEventListener("submit", (ev) => {
   const password = take("unlock-password");
   run("", () => invoke("vault_unlock", { password }), "", ev.target.querySelector('[type="submit"]'));
 });
-const removeForm = (open) => { $("remove-form").hidden = !open; $("remove-open").hidden = open; $("remove-password").value = ""; };
-$("remove-open").addEventListener("click", () => removeForm(true));
-$("remove-cancel").addEventListener("click", () => removeForm(false));
-$("remove-form").addEventListener("submit", (ev) => {
-  ev.preventDefault();
-  const password = take("remove-password") || null;
-  run("", async () => { await invoke("vault_remove_copy", { password }); removeForm(false); }, "Removed from this phone.", ev.target.querySelector('[type="submit"]'));
-});
+// "Disconnect Google Drive" sits on the lock screen and on the Google Drive screen; both ask the same way.
+for (const [open, form, cancel, field] of DISCONNECT) {
+  $(open).addEventListener("click", () => { disconnectForm(open, form, field, true); $(form).scrollIntoView?.({ block: "nearest" }); });
+  $(cancel).addEventListener("click", () => disconnectForm(open, form, field, false));
+  $(form).addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const password = take(field) || null;
+    run("", async () => { await invoke("vault_remove_copy", { password }); closeDisconnect(); }, "Google Drive is disconnected.", ev.target.querySelector('[type="submit"]'));
+  });
+}
 
 $("refresh").addEventListener("click", () => refresh());
 $("drive-refresh").addEventListener("click", () => refresh(null, $("drive-refresh")));
@@ -683,7 +735,8 @@ $("confirm-no").addEventListener("click", closeConfirm);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     hideSecrets();
-    $("finger-password").value = "";
+    // A password typed and not sent doesn't wait for whoever picks the phone up next.
+    document.querySelectorAll('input[type="password"]').forEach((field) => { field.value = ""; });
     // The page is emptied now, so nothing of the vault is there on the way back, also while a refresh is running.
     // When what covers the app is Google's own screen, the Rust side stays unlocked and the next sync draws it again.
     if (settings.lockOnBackground && inside()) {

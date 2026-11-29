@@ -1,10 +1,13 @@
 package com.trexolab.notiq.vault
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -19,15 +22,35 @@ import com.google.android.gms.common.api.Scope
  * Asks Android for a short-lived token for the app's hidden Drive folder, and for nothing else.
  *
  * Only the app's Rust code calls this (the web view has no permission for the plugin). The token is handed back and
- * not kept: nothing here stores it, logs it or sends a request with it.
+ * not kept: nothing here stores it, logs it or sends a request with it. The same goes for the chosen account's name.
  */
+@InvokeArg
+class AuthorizeArgs {
+  var account: String? = null
+}
+
 @TauriPlugin
 class DriveAuthPlugin(private val activity: Activity) : Plugin(activity) {
+  /** Android's own list of Google accounts. It always asks, so another account can be picked after disconnecting. */
+  @Command
+  fun chooseAccount(invoke: Invoke) {
+    val intent = AccountManager.newChooseAccountIntent(null, null, arrayOf(GOOGLE), null, null, null, null)
+    startActivityForResult(invoke, intent, "chosen")
+  }
+
+  @ActivityCallback
+  fun chosen(invoke: Invoke, result: ActivityResult) {
+    val name = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+    // No name: the list was closed without choosing.
+    invoke.resolve(JSObject().apply { put("account", if (result.resultCode == Activity.RESULT_OK) name ?: "" else "") })
+  }
+
   @Command
   fun authorize(invoke: Invoke) {
-    val request = AuthorizationRequest.builder()
-      .setRequestedScopes(listOf(Scope(DRIVE_APP_DATA)))
-      .build()
+    val account = invoke.parseArgs(AuthorizeArgs::class.java).account
+    val builder = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_APP_DATA)))
+    if (!account.isNullOrEmpty()) builder.setAccount(Account(account, GOOGLE))
+    val request = builder.build()
     Identity.getAuthorizationClient(activity).authorize(request)
       .addOnSuccessListener { result ->
         val consent = result.pendingIntent
@@ -59,6 +82,7 @@ class DriveAuthPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private companion object {
+    const val GOOGLE = "com.google"
     const val DRIVE_APP_DATA = "https://www.googleapis.com/auth/drive.appdata"
   }
 }

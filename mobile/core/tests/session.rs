@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use notiq_core::drive::Cloud;
-use notiq_core::session::{AppError, Moment, VaultApp};
+use notiq_core::session::{find_vault, AppError, Moment, VaultApp};
 use notiq_core::settings::Settings;
 use notiq_core::sync::provider::{ProviderError, RemoteObject};
 use notiq_core::sync::reader::{ReadError, ReadStore};
@@ -117,6 +117,35 @@ async fn set_up() -> (Pc, PathBuf, VaultApp) {
 
 fn copy_bytes(d: &std::path::Path) -> Vec<u8> {
     std::fs::read(d.join("vault-copy.nqp")).unwrap()
+}
+
+#[tokio::test]
+async fn the_connected_account_stays_inside_the_sealed_copy_across_refreshes_and_goes_with_it() {
+    let (pc, d, mut app) = set_up().await;
+    assert_eq!(app.account(), None);
+    app.note_account("chosen-account@example.com".into()).unwrap();
+    assert!(!String::from_utf8_lossy(&copy_bytes(&d)).contains("chosen-account"));
+    refresh(&mut app, &pc, None).await.unwrap();
+    app.lock();
+    assert_eq!(app.account(), None, "a locked app names no account");
+    app.unlock(&pc.password, now_ms()).unwrap();
+    assert_eq!(app.account().as_deref(), Some("chosen-account@example.com"));
+    app.remove_copy(Some(&pc.password), now_ms()).unwrap();
+    assert_eq!(refresh(&mut app, &pc, Some(&pc.password)).await, Ok(2));
+    assert_eq!(app.account(), None);
+}
+
+#[tokio::test]
+async fn an_older_copy_refreshes_with_the_address_google_gave() {
+    let (_pc, _d, mut app) = set_up().await;
+    app.note_cloud(Cloud { email: Some("from-google@example.com".into()), ..Cloud::default() }).unwrap();
+    assert_eq!(app.account().as_deref(), Some("from-google@example.com"));
+}
+
+#[tokio::test]
+async fn connecting_says_whether_the_drive_holds_a_vault_without_any_password() {
+    assert_eq!(find_vault(&Mem::default()).await, Err(ReadError::NoVault));
+    assert_eq!(find_vault(&Pc::new().store).await, Ok(()));
 }
 
 #[tokio::test]
