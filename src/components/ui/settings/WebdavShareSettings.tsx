@@ -9,9 +9,7 @@ import { QrCode } from "../QrCode";
 import { WebdavSignInDialog } from "./WebdavSignInDialog";
 import { toast } from "../../../lib/toast";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
-import {
-  DEFAULT_SHARE_USER, getQrWithLogin, getShareFolder, setQrWithLogin, setShareFolder, shareErrorMessage, shareLink, shareMode, useShareStore,
-} from "../../../lib/webdavShare";
+import { DEFAULT_SHARE_USER, shareErrorMessage, shareLink, shareMode, useShareStore } from "../../../lib/webdavShare";
 import type { SettingMeta } from "../../../lib/settingsIndex";
 
 const KW = ["webdav", "phone", "mobile", "share", "local network", "wifi", "lan", "files", "qr"];
@@ -38,20 +36,23 @@ function Field({ label, value, secret = false }: { label: string; value: string;
 
 /** The WebDAV section (Settings → WebDAV): share one folder of this computer with a phone on the same Wi-Fi. */
 export function WebdavShareSettings() {
-  const [folder, setFolder] = useState(getShareFolder);
-  const [qrLogin, setQrLogin] = useState(getQrWithLogin);
   const [editing, setEditing] = useState(false);
-  const { info, busy, user, pass, upload, manage, https, refresh, setLogin, setUpload, setManage, setHttps, start, stop, restart } = useShareStore();
+  const {
+    info, busy, user, pass, upload, manage, https, folder, qrLogin,
+    refresh, setLogin, setUpload, setManage, setHttps, setFolder, setQrLogin, openStartDialog, stop, restart,
+  } = useShareStore();
 
   useEffect(() => { void refresh(); }, [refresh]);
 
   const choose = async () => {
     const picked = await open({ directory: true, multiple: false, defaultPath: folder || undefined });
-    if (typeof picked === "string") { setFolder(picked); setShareFolder(picked); }
+    if (typeof picked === "string") setFolder(picked);
   };
 
+  /** On asks first (the "Start sharing" dialog); off stops at once. */
   const toggle = async (on: boolean) => {
-    try { if (on) await start(folder); else await stop(); } catch (e) { toast.error(shareErrorMessage(e)); }
+    if (on) { openStartDialog(); return; }
+    try { await stop(); } catch (e) { toast.error(shareErrorMessage(e)); }
   };
 
   /** The dialog's Save / Update: stores the sign-in, and when sharing is on restarts it so the new one applies. */
@@ -89,29 +90,16 @@ export function WebdavShareSettings() {
 
   return (
     <div className="flex flex-col gap-5">
-      <SettingsGroup title="Sharing" description="Open the files of this computer on your phone, on the same Wi-Fi, in the phone's browser or any WebDAV app.">
-        <SettingRow id="share.enabled" label="Share this folder" keywords={[...KW, "server", "turn on"]}
-                    description={info ? `On${info.https ? ", encrypted" : ""}. A phone can: ${mode.toLowerCase()}.` : https ? "Turns on while Notiq is open. The connection is encrypted with a certificate Notiq makes." : "Turns on while Notiq is open. The connection isn't encrypted, so use a network you trust."}>
+      <SettingsGroup title="Sharing" description="Open files of this computer on a phone on the same Wi-Fi, in its browser or a WebDAV app.">
+        <SettingRow id="share.enabled" label="Share with phone" keywords={[...KW, "server", "turn on", "start", "stop"]}
+                    description={info ? `On${info.https ? ", encrypted" : ""}. A phone can: ${mode.toLowerCase()}.` : "Runs only while Notiq is open."}>
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]" aria-live="polite">
               <span aria-hidden className={`h-2 w-2 rounded-full ${info ? "bg-[var(--color-success)]" : "bg-[var(--color-border)]"}`} />
               {busy ? "Working…" : info ? "Sharing" : "Off"}
             </span>
-            <Toggle aria-label="Share this folder to phone" value={!!info} disabled={busy || (!info && !folder)} onChange={(v) => void toggle(v)} />
+            <Toggle aria-label="Share with phone" value={!!info} disabled={busy} onChange={(v) => void toggle(v)} />
           </div>
-        </SettingRow>
-
-        <SettingRow id="share.folder" label="Folder to share"
-                    description={`${folder || "No folder picked yet"} — the folder of this computer a phone can open.${info ? " Stop sharing to change it." : ""}`}
-                    keywords={[...KW, "folder", "directory", "choose", "path"]}
-                    modified={!!folder} onReset={() => { setFolder(""); setShareFolder(""); }} disabled={!!info}>
-          <Button className="settings-btn" size="sm" icon={<FolderOpen size={12} />} disabled={!!info || busy} onClick={() => void choose()}>Choose…</Button>
-        </SettingRow>
-
-        <SettingRow id="share.https" label="Use HTTPS (encrypted)" keywords={[...KW, "https", "ssl", "tls", "certificate", "encrypt", "secure", "self-signed"]}
-                    description="Encrypts the connection with a self-signed certificate. Browsers warn once; some WebDAV apps refuse it. Changing this restarts sharing."
-                    modified={https} onReset={() => void changeHttps(false)}>
-          <Toggle aria-label="Use HTTPS" value={https} disabled={busy} onChange={(v) => void changeHttps(v)} />
         </SettingRow>
 
         {info && (
@@ -144,31 +132,44 @@ export function WebdavShareSettings() {
         )}
       </SettingsGroup>
 
-      <SettingsGroup title="Sign-in" description="What a phone must enter. Changing it while sharing restarts sharing, and phones sign in again.">
+      <SettingsGroup title="What is shared" description="A phone can always look at the folder and download from it. Changes here restart a running share.">
+        <SettingRow id="share.folder" label="Folder to share"
+                    description={`${folder || "No folder picked yet"}${info ? " · Stop sharing to change it." : ""}`}
+                    keywords={[...KW, "folder", "directory", "choose", "path"]}
+                    modified={!!folder} onReset={() => setFolder("")} disabled={!!info}>
+          <Button className="settings-btn" size="sm" icon={<FolderOpen size={12} />} disabled={!!info || busy} onClick={() => void choose()}>Choose…</Button>
+        </SettingRow>
+
+        <SettingRow id="share.upload" label="Allow uploads from the phone" keywords={[...KW, "upload", "send", "write", "add files", "camera", "photos"]}
+                    description={manage ? "Included in renaming, moving and deleting." : "Add new files and folders. Nothing is replaced."}
+                    disabled={manage} modified={!upload && !manage} onReset={() => void changeUpload(true)}>
+          <Toggle aria-label="Allow uploads from the phone" value={upload || manage} disabled={busy || manage} onChange={(v) => void changeUpload(v)} />
+        </SettingRow>
+
+        <SettingRow id="share.manage" label="Allow renaming, moving and deleting" keywords={[...KW, "manage", "rename", "move", "copy", "delete", "remove", "file manager"]}
+                    description="Also allows uploading and copying. A delete can't be undone."
+                    modified={manage} onReset={() => void changeManage(false)}>
+          <Toggle aria-label="Allow renaming, moving and deleting" value={manage} disabled={busy} onChange={(v) => void changeManage(v)} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="How phones sign in" description="Changing the sign-in or HTTPS restarts a running share, and phones sign in again.">
         <SettingRow id="share.login" label="User name and password" keywords={[...KW, "user name", "username", "password", "login", "custom", "change", "update"]}
                     description={`User name ${shownUser} · password ${shownPass}`}
                     modified={!!user || !!pass} onReset={() => void save("", "")}>
           <Button className="settings-btn" size="sm" disabled={busy} onClick={() => setEditing(true)}>Edit…</Button>
         </SettingRow>
 
+        <SettingRow id="share.https" label="Use HTTPS (encrypted)" keywords={[...KW, "https", "ssl", "tls", "certificate", "encrypt", "secure", "self-signed"]}
+                    description="Uses a certificate Notiq makes. The phone warns once; some WebDAV apps refuse it."
+                    modified={https} onReset={() => void changeHttps(false)}>
+          <Toggle aria-label="Use HTTPS" value={https} disabled={busy} onChange={(v) => void changeHttps(v)} />
+        </SettingRow>
+
         <SettingRow id="share.qr-login" label="Put the password in the QR code"
-                    description="Off: after scanning, the phone asks for the sign-in. On: it signs in without asking, but anyone who can see the QR code can sign in."
-                    keywords={[...KW, "password", "ask", "prompt", "scan"]} modified={qrLogin} onReset={() => { setQrLogin(false); setQrWithLogin(false); }}>
-          <Toggle aria-label="Put the password in the QR code" value={qrLogin} onChange={(v) => { setQrLogin(v); setQrWithLogin(v); }} />
-        </SettingRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="What a phone can do" description="A phone can always look at the folder and download from it.">
-        <SettingRow id="share.upload" label="Allow uploads from the phone" keywords={[...KW, "upload", "send", "write", "add files", "camera", "photos"]}
-                    description={manage ? "Included in renaming, moving and deleting (turn that off to change this)." : "The phone can add new files and folders. Nothing is ever replaced. Changing this restarts sharing."}
-                    disabled={manage} modified={!upload && !manage} onReset={() => void changeUpload(true)}>
-          <Toggle aria-label="Allow uploads from the phone" value={upload || manage} disabled={busy || manage} onChange={(v) => void changeUpload(v)} />
-        </SettingRow>
-
-        <SettingRow id="share.manage" label="Allow renaming, moving and deleting" keywords={[...KW, "manage", "rename", "move", "copy", "delete", "remove", "file manager"]}
-                    description="The phone can rename, move, copy and delete files and folders of the shared folder. A delete can't be undone. Existing files are never replaced. Changing this restarts sharing."
-                    modified={manage} onReset={() => void changeManage(false)}>
-          <Toggle aria-label="Allow renaming, moving and deleting" value={manage} disabled={busy} onChange={(v) => void changeManage(v)} />
+                    description="Anyone who sees or photographs the QR code can sign in. Off: the phone asks for the password."
+                    keywords={[...KW, "password", "ask", "prompt", "scan"]} modified={!qrLogin} onReset={() => setQrLogin(true)}>
+          <Toggle aria-label="Put the password in the QR code" value={qrLogin} onChange={setQrLogin} />
         </SettingRow>
       </SettingsGroup>
 
@@ -182,13 +183,13 @@ const meta = (id: string, group: string, label: string, description: string, ext
 
 /** The searchable settings this section renders (see lib/settingsIndex.ts). */
 export const SHARE_INDEX: SettingMeta[] = [
-  meta("share.enabled", "Sharing", "Share this folder", "Turns on a WebDAV server for the folder, on the local network, with a user name and password.", ["server", "turn on"]),
-  meta("share.https", "Sharing", "Use HTTPS (encrypted)", "Encrypts the connection with a self-signed certificate that Notiq makes for this computer.", ["https", "ssl", "tls", "certificate", "encrypt", "secure", "self-signed"]),
-  meta("share.folder", "Sharing", "Folder to share", "The folder of this computer a phone on the same Wi-Fi can open.", ["folder", "directory", "choose"]),
-  meta("share.login", "Sign-in", "User name and password", "The user name and password a phone must enter. Change them while sharing, or reset to notiq and a random password.", ["user name", "username", "password", "login", "custom"]),
-  meta("share.qr-login", "Sign-in", "Put the password in the QR code", "Off: after scanning, the phone asks for the user name and password. On: it signs in without asking.", ["password", "ask", "prompt", "scan"]),
-  meta("share.upload", "What a phone can do", "Allow uploads from the phone", "The phone can add new files and folders. Nothing is overwritten, deleted or moved.", ["upload", "send", "write", "add files", "camera", "photos"]),
-  meta("share.manage", "What a phone can do", "Allow renaming, moving and deleting", "The phone can rename, move, copy and delete files and folders of the shared folder. A delete can't be undone.", ["manage", "rename", "move", "copy", "delete", "remove", "file manager"]),
+  meta("share.enabled", "Sharing", "Share with phone", "Turns on a WebDAV server on the local network.", ["server", "turn on", "start", "stop"]),
+  meta("share.folder", "What is shared", "Folder to share", "The folder of this computer a phone on the same Wi-Fi can open.", ["folder", "directory", "choose"]),
+  meta("share.upload", "What is shared", "Allow uploads from the phone", "Add new files and folders. Nothing is replaced.", ["upload", "send", "write", "add files", "camera", "photos"]),
+  meta("share.manage", "What is shared", "Allow renaming, moving and deleting", "Rename, move, copy and delete. A delete can't be undone.", ["manage", "rename", "move", "copy", "delete", "remove", "file manager"]),
+  meta("share.login", "How phones sign in", "User name and password", "What a phone must enter. Reset gives notiq and a random password.", ["user name", "username", "password", "login", "custom"]),
+  meta("share.https", "How phones sign in", "Use HTTPS (encrypted)", "Encrypts the connection with a self-signed certificate.", ["https", "ssl", "tls", "certificate", "encrypt", "secure", "self-signed"]),
+  meta("share.qr-login", "How phones sign in", "Put the password in the QR code", "Anyone who sees or photographs the QR code can sign in.", ["password", "ask", "prompt", "scan"]),
 ];
 
 export const SETTINGS_INDEX: SettingMeta[] = SHARE_INDEX;

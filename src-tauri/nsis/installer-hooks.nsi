@@ -12,6 +12,10 @@
   DeleteRegKey HKCU "Software\Classes\directory\shell\Open with Notiq"
   DeleteRegKey HKCU "Software\Classes\directory\background\shell\Open with Notiq"
 
+  ; ── "Default apps" listing ────────────────────────────────────────────────
+  DeleteRegValue HKCU "Software\RegisteredApplications" "Notiq"
+  DeleteRegKey HKCU "Software\Notiq\Capabilities"
+
   ; ── "Open With" list entry ────────────────────────────────────────────────
   DeleteRegKey HKCU "Software\Classes\Applications\${MAINBINARYNAME}.exe"
 

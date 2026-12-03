@@ -10,7 +10,7 @@ import { useAppStore } from "../../store";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { getQrWithLogin, getShareFolder, shareErrorMessage, shareLink, shareMode, useShareStore } from "../../lib/webdavShare";
+import { shareErrorMessage, shareLink, shareMode, useShareStore } from "../../lib/webdavShare";
 
 /**
  * Status-bar quick access for WebDAV sharing (Settings: "WebDAV"): a button that shows whether sharing is on, and a small panel in
@@ -18,7 +18,7 @@ import { getQrWithLogin, getShareFolder, shareErrorMessage, shareLink, shareMode
  * address or jump to the QR code.
  */
 export function ShareIndicator() {
-  const { info, busy, upload, manage, refresh, start, stop } = useShareStore();
+  const { info, busy, upload, manage, folder, qrLogin, refresh, stop, openStartDialog } = useShareStore();
   const [open, setOpen] = useState(false);
   /** The QR code is shown inside the panel (opened from the QR button). */
   const [qr, setQr] = useState(false);
@@ -30,10 +30,10 @@ export function ShareIndicator() {
   useEffect(() => { void refresh(); }, [refresh]);
   if (!isTauri) return null;
 
-  const folder = getShareFolder();
   const settings = (id: string) => { setOpen(false); useAppStore.getState().openSettings("share", id); };
-  const toggle = async () => {
-    try { if (info) await stop(); else await start(folder); } catch (e) { toast.error(shareErrorMessage(e)); }
+  const start = () => { setOpen(false); openStartDialog(); };
+  const stopSharing = async () => {
+    try { await stop(); } catch (e) { toast.error(shareErrorMessage(e)); }
   };
   const on = !!info;
   const mode = info ? shareMode(info.upload, info.manage) : shareMode(upload, manage);
@@ -85,9 +85,9 @@ export function ShareIndicator() {
                 </div>
                 {qr && (
                   <div className="flex flex-col items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3" data-testid="share-qr">
-                    <QrCode value={getQrWithLogin() ? shareLink(info) : info.url} size={176} label="QR code to open the share on a phone" />
+                    <QrCode value={qrLogin ? shareLink(info) : info.url} size={176} label="QR code to open the share on a phone" />
                     <span className="text-center text-[11px] leading-snug text-[var(--color-text-muted)]">
-                      Scan with the phone's camera.{getQrWithLogin() ? "" : <> It asks for the user name <b className="font-medium text-[var(--color-text)]">{info.username}</b> and the password.</>}
+                      Scan with the phone's camera.{qrLogin ? " It holds the password: anyone who sees it can sign in." : <> It asks for the user name <b className="font-medium text-[var(--color-text)]">{info.username}</b> and the password.</>}
                     </span>
                   </div>
                 )}
@@ -102,7 +102,7 @@ export function ShareIndicator() {
                   <span className={`min-w-0 flex-1 truncate ${folder ? "" : "text-[var(--color-text-muted)]"}`}>{folder || "No folder picked yet"}</span>
                   <button type="button" className="sync-pop__link shrink-0" onClick={() => settings("share.folder")}>{folder ? "Change" : "Choose"}</button>
                 </div>
-                <button type="button" className="sync-pop__btn sync-pop__btn--primary w-full justify-center" disabled={!folder || busy} onClick={() => void toggle()}>
+                <button type="button" className="sync-pop__btn sync-pop__btn--primary w-full justify-center" disabled={busy} onClick={start}>
                   {busy ? <Spinner size={12} /> : null}{busy ? "Starting…" : "Start sharing"}
                 </button>
               </>
@@ -111,7 +111,7 @@ export function ShareIndicator() {
             <div className="flex items-center border-t border-[var(--color-border)] pt-1.5">
               <button type="button" className="sync-pop__link" style={{ marginLeft: 0 }} onClick={() => settings("share.login")}>Settings</button>
               {info && (
-                <button type="button" className="sync-pop__link text-[var(--color-danger)]" disabled={busy} onClick={() => void toggle()}>
+                <button type="button" className="sync-pop__link text-[var(--color-danger)]" disabled={busy} onClick={() => void stopSharing()}>
                   {busy ? "Stopping…" : "Stop sharing"}
                 </button>
               )}

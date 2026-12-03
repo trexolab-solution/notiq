@@ -15,6 +15,7 @@ import { AutofillPrompt } from "../vault/AutofillPrompt";
 import { AutofillSavePrompt } from "../vault/AutofillSavePrompt";
 import { VaultDestinationDialog } from "../vault/VaultDestinationDialog";
 import { LegacyVaultImport } from "../vault/LegacyVaultImport";
+import { ShareStartDialog } from "../ui/settings/ShareStartDialog";
 
 import type { CtxMenuState } from "../../hooks/useGlobalContextMenu";
 import type { Tab } from "../../types";
@@ -159,6 +160,7 @@ export function AppOverlays({
       <AutofillSavePrompt />
       <VaultDestinationDialog />
       <LegacyVaultImport />
+      <ShareStartDialog />
 
       <ToastProvider />
 

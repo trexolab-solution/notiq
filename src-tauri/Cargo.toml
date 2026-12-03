@@ -1,6 +1,6 @@
 [package]
 name = "notiq"
-version = "0.18.0"
+version = "0.19.0"
 description = "Notiq — a smart note-taking application"
 authors = ["TrexoLab <trexolab@outlook.com>"]
 edition = "2021"
@@ -47,6 +47,8 @@ ssh-key = { version = "0.6", default-features = false, features = ["std", "alloc
 russh = { version = "0.65", default-features = false, features = ["flate2", "ring", "rsa"] }
 dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
 hyper = { version = "1", features = ["server", "http1"] }
+# Several shared files as one download (already in the tree through the updater). Stored only, no compressors.
+zip = { version = "9", default-features = false }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"

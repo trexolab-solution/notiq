@@ -24,9 +24,10 @@ const setShareUser = (u: string) => { try { if (u) localStorage.setItem(USER_KEY
 /** The address with the sign-in inside it: a scan then needs no typing (the phone does not ask for the password). */
 export const shareLink = (i: ShareInfo) => i.url.replace("://", `://${encodeURIComponent(i.username)}:${encodeURIComponent(i.password)}@`);
 
-/** Whether the QR code carries the password. Off by default: anyone who sees the screen could scan it. */
+/** Whether the QR code carries the password (anyone who sees it can then sign in). On unless the user turned it off. */
 const QR_LOGIN_KEY = "notiq.webdavQrLogin";
-export const getQrWithLogin = (): boolean => { try { return localStorage.getItem(QR_LOGIN_KEY) === "1"; } catch { return false; } };
+// Unreadable storage counts as off: the user may have turned it off.
+export const getQrWithLogin = (): boolean => { try { return localStorage.getItem(QR_LOGIN_KEY) !== "0"; } catch { return false; } };
 export const setQrWithLogin = (on: boolean) => { try { localStorage.setItem(QR_LOGIN_KEY, on ? "1" : "0"); } catch { /* not remembered */ } };
 
 /** Whether a phone may upload (add new files and folders). On unless the user turned it off. */
@@ -75,12 +76,25 @@ interface ShareStore {
   /** The sign-in the next start uses ("" = the default / a random password). Kept in memory; only the user name is saved. */
   user: string;
   pass: string;
+  /** The password in `pass` was made up by the app, not chosen: a restart then makes a new one. */
+  passMade: boolean;
   /** Whether the next start allows uploads from the phone. */
   upload: boolean;
   /** Whether the next start also allows renaming, moving, copying and deleting. */
   manage: boolean;
   /** Whether the next start encrypts the connection (HTTPS). */
   https: boolean;
+  /** The folder the next start shares ("" = none picked). */
+  folder: string;
+  /** Whether the QR code carries the password. */
+  qrLogin: boolean;
+  /** The "Start sharing" dialog: null = closed. `onStarted` runs once sharing has started. */
+  startDialog: { onStarted?: () => void } | null;
+  setFolder: (folder: string) => void;
+  setQrLogin: (on: boolean) => void;
+  /** Every way of starting a share goes through the dialog. */
+  openStartDialog: (onStarted?: () => void) => void;
+  closeStartDialog: () => void;
   /** Asks the app what is being shared (the server lives in the backend, not in this page). */
   refresh: () => Promise<void>;
   /** Remembers the sign-in for the next start (it does not touch a running share: see `restart`). */
@@ -100,17 +114,30 @@ export const useShareStore = create<ShareStore>((set, get) => ({
   busy: false,
   user: getShareUser(),
   pass: "",
+  passMade: false,
   upload: getShareUpload(),
   manage: getShareManage(),
   https: getShareHttps(),
+  folder: getShareFolder(),
+  qrLogin: getQrWithLogin(),
+  startDialog: null,
+  setFolder(folder) { setShareFolder(folder); set({ folder }); },
+  setQrLogin(on) { setQrWithLogin(on); set({ qrLogin: on }); },
+  openStartDialog(onStarted) { set({ startDialog: { onStarted } }); },
+  closeStartDialog() { set({ startDialog: null }); },
   async refresh() { try { set({ info: await webdavStatus() }); } catch { /* not the desktop app */ } },
-  setLogin(user, pass) { setShareUser(user.trim()); set({ user: user.trim(), pass }); },
+  setLogin(user, pass) { setShareUser(user.trim()); set({ user: user.trim(), pass, passMade: get().passMade && pass === get().pass }); },
   setUpload(on) { setShareUpload(on); set({ upload: on }); },
   setManage(on) { setShareManage(on); set({ manage: on }); },
   setHttps(on) { setShareHttps(on); set({ https: on }); },
   async start(folder) {
     set({ busy: true });
-    try { const { user, pass, upload, manage, https } = get(); set({ info: await webdavStart(folder, user, pass, upload, manage, https) }); } finally { set({ busy: false }); }
+    try {
+      const { user, pass, upload, manage, https } = get();
+      const info = await webdavStart(folder, user, pass, upload, manage, https);
+      // A password that was made up is kept in the field too (in memory), so the next start is the same sign-in.
+      set({ info, pass: info.password, passMade: pass ? get().passMade : true });
+    } finally { set({ busy: false }); }
   },
   async stop() {
     set({ busy: true });
@@ -120,25 +147,23 @@ export const useShareStore = create<ShareStore>((set, get) => ({
     set({ busy: true });
     try {
       await webdavStop(); set({ info: null });
-      const { user, pass, upload, manage, https } = get();
-      set({ info: await webdavStart(folder, user, pass, upload, manage, https) });
+      const { user, pass, passMade, upload, manage, https } = get();
+      // A restart (what a phone may do changed, say) must not leave an already signed-in phone with the new rights.
+      const info = await webdavStart(folder, user, passMade ? "" : pass, upload, manage, https);
+      set({ info, pass: info.password, passMade: passMade || !pass });
     } finally { set({ busy: false }); }
   },
 }));
 
 /**
- * One-step on / off from anywhere (palette, tray): stops a running share; otherwise starts the last folder and opens
- * the settings where the QR code is. With no folder yet it opens the settings to pick one.
+ * On / off from anywhere (palette, tray): stops a running share at once; otherwise opens the "Start sharing" dialog,
+ * and once started opens the settings where the QR code is.
  */
 export async function quickToggleShare(openSettings: (section: "share", settingId: string) => void) {
   const s = useShareStore.getState();
   await s.refresh();
   try {
     if (useShareStore.getState().info) { await s.stop(); toast.success("WebDAV sharing is off."); return; }
-    const folder = getShareFolder();
-    if (!folder) { toast.info("Pick a folder to share first."); openSettings("share", "share.folder"); return; }
-    await s.start(folder);
-    toast.success("WebDAV sharing is on. Scan the QR code.");
-    openSettings("share", "share.enabled");
+    s.openStartDialog(() => openSettings("share", "share.enabled"));
   } catch (e) { toast.error(shareErrorMessage(e)); }
 }

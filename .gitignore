@@ -57,3 +57,6 @@ notiq-updater.key
 nul
 .local-scripts/
 ui-preview-shots/
+
+# Local design-tool state: holds paths of this machine
+.impeccable/

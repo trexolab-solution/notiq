@@ -28,6 +28,8 @@ mod webdav_tls; // 0.14.0 self-signed certificate for HTTPS WebDAV sharing
 mod remote_archive; // 0.14.0 compress / extract on the SFTP server (zip, unzip, tar over SSH)
 #[cfg(desktop)]
 mod webdav_share; // 0.13.0 read-only WebDAV server for one folder, on the local network
+mod webdav_zip; // several shared items as one ZIP download
+mod default_editor; // "make Notiq the default text editor": registration, status, Windows' settings page
 mod vault_backup;
 mod vault_core;
 mod vault_db;
@@ -205,6 +207,9 @@ mod file_assoc {
                 let _ = parent.set_value("Icon", &format!("{},0", exe));
             }
         }
+
+        // ── Listed in Settings → Default apps ─────────────────────────────────
+        crate::default_editor::register(&hkcu);
 
         // Notify Explorer to reload file-type associations immediately.
         // SAFETY: SHChangeNotify with SHCNE_ASSOCCHANGED + SHCNF_IDLIST accepts
@@ -830,6 +835,8 @@ pub fn run() {
         webdav_share::webdav_start,
         webdav_share::webdav_stop,
         webdav_share::webdav_status,
+        default_editor::default_editor_status,
+        default_editor::default_editor_open_settings,
         sftp_client::sftp_close,
         sftp_client::sftp_list,
         sftp_client::sftp_props,

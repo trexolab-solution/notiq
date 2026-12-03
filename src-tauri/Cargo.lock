@@ -3617,7 +3617,7 @@ dependencies = [
 
 [[package]]
 name = "notiq"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "argon2 0.5.3",
  "async-trait",
@@ -3664,6 +3664,7 @@ dependencies = [
  "winreg 0.55.0",
  "x509-parser",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

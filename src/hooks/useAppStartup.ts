@@ -14,6 +14,7 @@ import { updater } from "../lib/updater";
 import { routeOpenedPath } from "../lib/restoreRequest";
 import { canAutoCheck, UPDATE_CHECK_INTERVAL_MS } from "../lib/updateSchedule";
 import { OPEN_SETTINGS_EVENT, RUN_AI_ONBOARDING_EVENT, parseOpenSettingsDetail } from "../lib/settingsEvents";
+import { countLaunch, maybeAskDefaultEditor } from "../lib/defaultEditor";
 
 interface Options {
   setShowTour:     (show: boolean) => void;
@@ -71,6 +72,12 @@ export function useAppStartup({
     const every = setInterval(run, UPDATE_CHECK_INTERVAL_MS);
     return () => { clearTimeout(t); clearInterval(every); };
   }, [autoUpdateCheck]);
+
+  // Now and then, from the fourth launch: "open text files with Notiq?". A while after start, out of the way.
+  useEffect(() => {
+    const t = setTimeout(() => void maybeAskDefaultEditor(countLaunch()), 8000);
+    return () => clearTimeout(t);
+  }, []); // the timer is dropped on unmount, so a launch is counted once
 
   // First-run welcome tour + post-update "What's New" note. Both gate on
   // standalone localStorage flags (lib/firstRun) so a preferences reset won't

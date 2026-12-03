@@ -609,10 +609,10 @@ a { color: inherit; text-decoration: none; }
   const CHECK = '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>';
   const selItems = () => st.items.filter((i) => st.sel.has(i.href));
   function updateSelbar() {
-    const n = st.sel.size, files = selItems().filter((i) => !i.dir).length, off = (id, v) => { $("#" + id).disabled = !v; };
+    const n = st.sel.size, off = (id, v) => { $("#" + id).disabled = !v; };
     $("#sel").setAttribute("aria-pressed", String(st.selecting));
     $("#chip").hidden = !n; $("#selc").textContent = n + " selected";
-    off("sdl", files > 0); off("sren", n === 1 && canManage); off("scut", n > 0 && canManage); off("sccopy", n > 0 && canManage); off("sdel", n > 0 && canManage); off("spaste", !!clip && canManage);
+    off("sdl", n > 0); off("sren", n === 1 && canManage); off("scut", n > 0 && canManage); off("sccopy", n > 0 && canManage); off("sdel", n > 0 && canManage); off("spaste", !!clip && canManage);
     for (const id of ["scut", "sccopy", "spaste", "sren", "sdel", "sepm"]) $("#" + id).hidden = !canManage;
     for (const id of ["up", "mk", "nf"]) $("#" + id).hidden = !canUpload;
     $("#upBtn").disabled = st.path === "/"; $("#sa").disabled = !shown.length;
@@ -665,13 +665,21 @@ a { color: inherit; text-decoration: none; }
   async function dav(method, from, to) {
     try { const h = { Overwrite: "F" }; if (to) h.Destination = abs(to); return (await fetch(abs(from), { method, headers: h, credentials: "same-origin" })).status; } catch { return 0; }
   }
-  async function doDownload() {
+  // One file comes as itself; several items, or a folder, come as one ZIP made by the server.
+  function saveAs(href, name) { const a = document.createElement("a"); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove(); }
+  function zipName(items) {
+    const t = new Date(), two = (n) => String(n).padStart(2, "0");
+    return (items.length === 1 ? items[0].name : folderName()) + "-" + t.getFullYear() + two(t.getMonth() + 1) + two(t.getDate()) + "-" + two(t.getHours()) + two(t.getMinutes()) + ".zip";
+  }
+  function doDownload() {
     const items = selItems();
-    for (const it of items.filter((i) => !i.dir)) {
-      const a = document.createElement("a"); a.href = abs(it.href); a.download = it.name; document.body.append(a); a.click(); a.remove();
-      await new Promise((d) => setTimeout(d, 350));
-    }
-    if (items.some((i) => i.dir)) say("Folders can't be downloaded. Open one to pick its files.");
+    if (!items.length) return;
+    if (items.length === 1 && !items[0].dir) { saveAs(abs(items[0].href), items[0].name); return; }
+    const url = abs(st.path) + "?zip=1" + items.map((i) => "&n=" + encodeURIComponent(i.name)).join("");
+    // The server takes at most 500 names, and an address can only be so long.
+    if (items.length > 500 || url.length > 60000) { say("That's too many to pick at once. Put them in a folder and download the folder.", true); return; }
+    saveAs(url, zipName(items));
+    say("Making the ZIP… it appears in your downloads.");
   }
   async function doRename() {
     const it = selItems()[0]; if (!it) return;
@@ -813,9 +821,9 @@ a { color: inherit; text-decoration: none; }
     const first = ctx.querySelector("button:not(:disabled)"); if (first) first.focus({ preventScroll: true });
   }
   function itemMenu() {
-    const items = selItems(), one = items.length === 1 ? items[0] : null, files = items.filter((i) => !i.dir), m = [];
+    const items = selItems(), one = items.length === 1 ? items[0] : null, m = [];
     if (one) m.push({ label: one.dir ? "Open" : PREVIEW.has(kindOf(one)) ? "Preview" : "Download", icon: I.open, run: () => openItem(one), key: fine ? "Enter" : "" });
-    if (files.length) m.push({ label: files.length > 1 ? "Download " + files.length + " files" : "Download", icon: I.dl, run: doDownload });
+    if (items.length) m.push({ label: one && !one.dir ? "Download" : "Download as ZIP", icon: I.dl, run: doDownload });
     if (canManage) m.push("sep", { label: "Rename", icon: I.ren, disabled: !one, run: doRename, key: "F2" }, { label: "Cut", icon: I.cut, run: () => setClip("cut"), key: "Ctrl+X" }, { label: "Copy", icon: I.cp, run: () => setClip("copy"), key: "Ctrl+C" },
       { label: "Move to\u2026", icon: I.mv, run: () => openPicker("move") }, { label: "Copy to\u2026", icon: I.mv, run: () => openPicker("copy") }, { label: "Delete", icon: I.del, danger: true, run: doDelete, key: "Del" });
     m.push("sep", { label: "Properties", icon: I.info, run: () => showProps(items) });

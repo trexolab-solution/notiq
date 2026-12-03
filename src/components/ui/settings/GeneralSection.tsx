@@ -5,6 +5,7 @@ import { Toggle } from "../Toggle";
 import { Button } from "../Button";
 import { setAutostart as saveAutostart, isEnabled } from "../../../lib/autostart";
 import { toast } from "../../../lib/toast";
+import { defaultEditorStatus, openDefaultApps, type DefaultEditorStatus } from "../../../lib/defaultEditor";
 import { GENERAL_INDEX, indexProps } from "./sectionIndexes";
 import type { SettingMeta } from "../../../lib/settingsIndex";
 
@@ -24,6 +25,22 @@ export const GeneralSection = React.memo(function GeneralSection() {
       .catch(() => { /* dev / portable build — ignore */ });
     return () => { cancelled = true; };
   }, []);
+
+  // Chosen in Windows Settings, so read again whenever the window gets the focus back.
+  const [editor, setEditor] = useState<DefaultEditorStatus | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const read = () => void defaultEditorStatus().then((s) => { if (!cancelled) setEditor(s); });
+    read();
+    window.addEventListener("focus", read);
+    return () => { cancelled = true; window.removeEventListener("focus", read); };
+  }, []);
+  const editorState = !editor ? "Checking…"
+    : !editor.supported ? "Available in the installed app on Windows."
+    : editor.txt && editor.md ? ".txt and .md files open with Notiq."
+    : editor.txt ? ".txt files open with Notiq, .md files don't."
+    : editor.md ? ".md files open with Notiq, .txt files don't."
+    : "Another app opens .txt and .md files. Windows asks you to make the choice.";
 
   const handleAutostartToggle = async (next: boolean) => {
     if (busy) return;
@@ -48,6 +65,14 @@ export const GeneralSection = React.memo(function GeneralSection() {
         {/* Notiq turns this on at first run, so "off" counts as modified. Not known until read, nor in a dev build. */}
         <SettingRow {...m("general.startup.launch")} modified={loaded && !autostart && !import.meta.env.DEV} onReset={() => handleAutostartToggle(true)}>
           <Toggle value={autostart} onChange={handleAutostartToggle} aria-label="Launch at sign-in" />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup id="general.files" title="Files">
+        <SettingRow {...m("general.files.default-editor")} description={editorState}>
+          <Button variant="ghost" size="md" className="settings-btn" disabled={!editor?.supported} onClick={() => void openDefaultApps()}>
+            {editor?.txt && editor.md ? "Change…" : "Set as default…"}
+          </Button>
         </SettingRow>
       </SettingsGroup>
 

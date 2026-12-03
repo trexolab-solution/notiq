@@ -11,6 +11,7 @@
 //!    nothing is overwritten, deleted or moved. A second switch, "manage", also answers MOVE (rename / move), COPY and
 //!    DELETE, still never replacing an existing file, never touching the shared folder itself and never following links;
 //!  * symbolic links are hidden, so a link inside the folder can't lead out of it;
+//!  * the page can ask for several items as one ZIP (see webdav_zip.rs): reading only, same checks;
 //!  * sharing lasts until it is stopped or the app closes. Nothing is stored on disk.
 //!
 //! Without HTTPS the connection is plain HTTP, so use it on a network you trust.
@@ -31,13 +32,16 @@ use hyper::header::{ALLOW, AUTHORIZATION, WWW_AUTHENTICATE};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
+use http_body_util::Either;
 use hyper_util::rt::TokioIo;
 use rand::Rng;
 use serde::Serialize;
 use tauri::State;
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 use tokio_rustls::TlsAcceptor;
+
+use crate::webdav_zip::{self, Refused, ZipBody};
 
 const DEFAULT_USERNAME: &str = "notiq";
 const MIN_PASSWORD: usize = 8;
@@ -176,6 +180,8 @@ struct Guard {
     manage: bool,
     /// The shared folder, canonical.
     root: std::path::PathBuf,
+    /// A turn for each archive being made.
+    zips: std::sync::Arc<Semaphore>,
 }
 
 fn allowed(g: &Guard) -> &'static str { if g.manage { ALLOWED_MANAGE } else if g.upload { ALLOWED_UPLOAD } else { ALLOWED } }
@@ -206,13 +212,42 @@ fn percent_decode(s: &str) -> Option<String> {
 fn clean_parts(uri_path: &str) -> Result<Vec<String>, &'static str> {
     let decoded = percent_decode(uri_path).ok_or("That name isn't valid.")?;
     let parts: Vec<String> = decoded.trim_end_matches('/').split('/').skip(1).map(str::to_string).collect();
-    if parts.is_empty() { return Err("That name isn't valid."); }
-    for p in &parts {
-        let bad = p.is_empty() || p == "." || p == ".." || p.contains(['\\', ':', '<', '>', '"', '|', '?', '*']) || p.chars().any(char::is_control)
-            || p.ends_with('.') || p.ends_with(' ') || windows_reserved(p);
-        if bad { return Err("That name isn't valid."); }
-    }
+    if parts.is_empty() || !parts.iter().all(|p| name_ok(p)) { return Err("That name isn't valid."); }
     Ok(parts)
+}
+
+/// Whether one name of a path is acceptable.
+fn name_ok(p: &str) -> bool {
+    !(p.is_empty() || p == "." || p == ".." || p.contains(['\\', ':', '<', '>', '"', '|', '?', '*']) || p.chars().any(char::is_control)
+        || p.ends_with('.') || p.ends_with(' ') || windows_reserved(p))
+}
+
+/// Several items of one folder as a ZIP. The caller has checked the password.
+async fn archive(req: &Request<Incoming>, guard: &Guard) -> Response<Either<Body, ZipBody>> {
+    let refuse = |status, text| reply(status, &[], text).map(Either::Left);
+    let Ok(turn) = guard.zips.clone().try_acquire_owned() else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "Other ZIP downloads are still running. Try again when they finish.");
+    };
+    let path = req.uri().path().to_string();
+    let folder = if path == "/" { Ok(Vec::new()) } else { clean_parts(&path) };
+    let Ok(folder) = folder else { return refuse(StatusCode::BAD_REQUEST, "That name isn't valid.") };
+    let (root, query) = (guard.root.clone(), req.uri().query().unwrap_or("").to_string());
+    // Walking a big folder takes a while: not on the thread that serves the other requests.
+    // The turn goes with the walk, so it stays taken even if the request is dropped while the walk runs.
+    let listed = tokio::task::spawn_blocking(move || (webdav_zip::plan(&root, &folder, &query, percent_decode, name_ok), turn)).await;
+    let Ok((listed, turn)) = listed else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "The ZIP couldn't be made.") };
+    match listed {
+        Ok(plan) => {
+            let mut res = Response::new(Either::Right(webdav_zip::stream(plan, turn)));
+            for (name, value) in [("content-type", "application/zip"), ("content-disposition", "attachment"), ("cache-control", "no-store"), ("x-content-type-options", "nosniff")] {
+                res.headers_mut().insert(hyper::header::HeaderName::from_static(name), hyper::header::HeaderValue::from_static(value));
+            }
+            res
+        }
+        Err(Refused::BadRequest) => refuse(StatusCode::BAD_REQUEST, "That name isn't valid."),
+        Err(Refused::NotFound) => refuse(StatusCode::NOT_FOUND, "That file or folder doesn't exist."),
+        Err(Refused::TooMany) => refuse(StatusCode::PAYLOAD_TOO_LARGE, "That is too much for one ZIP. Pick fewer items."),
+    }
 }
 
 /// The path of `parts` under `root`, with its parent folder checked to be a real folder inside the share.
@@ -249,14 +284,22 @@ fn destination_path(req: &Request<Incoming>) -> Option<String> {
     Some(uri.path().to_string())
 }
 
-/// One request: password check, then only the reading methods (and, if turned on, adding new things) go on to the WebDAV handler.
-async fn serve(mut req: Request<Incoming>, dav: DavHandler, guard: std::sync::Arc<Guard>) -> Result<Response<Body>, Infallible> {
+/// One request: the password check comes first; an archive request is answered here, everything else by `answer`.
+async fn serve(req: Request<Incoming>, dav: DavHandler, guard: std::sync::Arc<Guard>) -> Result<Response<Either<Body, ZipBody>>, Infallible> {
     let header = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok());
     if !authorized(header, &guard.login) {
         // A short pause makes guessing passwords slow.
         tokio::time::sleep(Duration::from_millis(400)).await;
-        return Ok(reply(StatusCode::UNAUTHORIZED, &[(WWW_AUTHENTICATE.as_str(), "Basic realm=\"Notiq\", charset=\"UTF-8\"")], "Sign in"));
+        return Ok(reply(StatusCode::UNAUTHORIZED, &[(WWW_AUTHENTICATE.as_str(), "Basic realm=\"Notiq\", charset=\"UTF-8\"")], "Sign in").map(Either::Left));
     }
+    if req.method() == Method::GET && req.uri().path().ends_with('/') && webdav_zip::asked(req.uri().query()) {
+        return Ok(archive(&req, &guard).await);
+    }
+    Ok(answer(req, dav, &guard).await?.map(Either::Left))
+}
+
+/// A signed-in request: only the reading methods (and, if turned on, adding new things) go on to the WebDAV handler.
+async fn answer(mut req: Request<Incoming>, dav: DavHandler, guard: &Guard) -> Result<Response<Body>, Infallible> {
     match *req.method() {
         Method::OPTIONS => Ok(reply(StatusCode::OK, &[("DAV", "1"), (ALLOW.as_str(), allowed(&guard)), ("MS-Author-Via", "DAV")], "")),
         Method::GET if wants_page(&req) => Ok(page()),
@@ -301,7 +344,7 @@ async fn run(listener: TcpListener, dir: std::path::PathBuf, login: String, uplo
         .hide_symlinks(true)
         .autoindex(true) // a browser opening the address gets a page listing the folder
         .build_handler();
-    let guard = std::sync::Arc::new(Guard { login, upload: upload || manage, manage, root: dir.clone() });
+    let guard = std::sync::Arc::new(Guard { login, upload: upload || manage, manage, root: dir.clone(), zips: std::sync::Arc::new(Semaphore::new(webdav_zip::MAX_AT_ONCE)) });
     loop {
         tokio::select! {
             _ = stopped.changed() => break,
@@ -400,6 +443,77 @@ mod tests {
         assert!(credentials(Some("x".repeat(33)), None).is_err());
         assert!(credentials(None, Some("short".into())).is_err());
         assert!(credentials(None, Some("tab	here-long".into())).is_err());
+    }
+
+    #[tokio::test]
+    async fn several_items_come_as_one_zip_of_what_is_inside_the_share() {
+        use std::io::Read as _;
+        let base_dir = std::env::temp_dir().join(format!("notiq-dav-zip-{}", make_password()));
+        let dir = base_dir.join("share");
+        std::fs::create_dir_all(dir.join("Trip 1").join("deeper")).unwrap();
+        std::fs::create_dir_all(dir.join("Trip 1").join("empty")).unwrap();
+        std::fs::write(dir.join("a + b.txt"), "AB").unwrap();
+        std::fs::write(dir.join("c.txt"), "C").unwrap();
+        std::fs::write(dir.join("not-picked.txt"), "no").unwrap();
+        std::fs::write(dir.join("Trip 1").join("deeper").join("photo.jpg"), vec![7u8; 300_000]).unwrap();
+        std::fs::write(base_dir.join("outside.txt"), "private").unwrap();
+        // A link (on Windows a junction, which needs no special right) that leads out of the share.
+        let link = dir.join("Trip 1").join("out");
+        #[cfg(windows)]
+        let linked = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&base_dir).output().is_ok_and(|o| o.status.success());
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&base_dir, &link).is_ok();
+        assert!(linked, "the test needs its link");
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (stop, stopped) = watch::channel(false);
+        tokio::spawn(run(listener, dir.clone(), "notiq:pw".into(), false, false, None, stopped));
+
+        let c = reqwest::Client::new();
+        let get = |path: &str| c.get(format!("{base}{path}")).basic_auth("notiq", Some("pw")).header("Accept", "text/html").send();
+        let all = "/?zip=1&n=a%20%2B%20b.txt&n=c.txt&n=Trip%201&n=c.txt";
+        // The password comes first.
+        assert_eq!(c.get(format!("{base}{all}")).send().await.unwrap().status(), 401);
+        assert_eq!(c.get(format!("{base}{all}")).basic_auth("notiq", Some("wrong")).send().await.unwrap().status(), 401);
+
+        let res = get(all).await.unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["content-type"], "application/zip");
+        assert_eq!(res.headers()["content-disposition"], "attachment");
+        let bytes = res.bytes().await.unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let mut names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["Trip 1/", "Trip 1/deeper/", "Trip 1/deeper/photo.jpg", "Trip 1/empty/", "a + b.txt", "c.txt"]);
+        let mut read = |name: &str| { let mut v = Vec::new(); zip.by_name(name).unwrap().read_to_end(&mut v).unwrap(); v };
+        assert_eq!(read("a + b.txt"), b"AB");
+        assert_eq!(read("Trip 1/deeper/photo.jpg"), vec![7u8; 300_000]);
+
+        // From inside a folder, names are relative to it.
+        let res = get("/Trip%201/?zip=1&n=deeper").await.unwrap();
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(res.bytes().await.unwrap().to_vec())).unwrap();
+        assert!(zip.file_names().any(|n| n.unwrap() == "deeper/photo.jpg"));
+
+        // Nothing outside the share, by any spelling; no link is followed.
+        for (path, status) in [
+            ("/?zip=1", 400), ("/?zip=1&n=", 400), ("/?zip=1&n=..", 400), ("/?zip=1&n=%2e%2e", 400),
+            ("/?zip=1&n=..%2Foutside.txt", 400), ("/?zip=1&n=Trip%201%2Fdeeper", 400), ("/?zip=1&n=a%5Cb", 400),
+            ("/?zip=1&n=c%3A", 400), ("/?zip=1&n=bad%zz", 400), ("/?zip=1&n=missing.txt", 404),
+            ("/?zip=1&n=c.txt&n=missing.txt", 404), ("/%2e%2e/?zip=1&n=outside.txt", 404), // the client folds %2e%2e into the share root
+            ("/Trip%201/?zip=1&n=out", 404), ("/Trip%201/out/?zip=1&n=outside.txt", 404),
+        ] {
+            assert_eq!(get(path).await.unwrap().status(), status, "{path}");
+        }
+        let many = (0..501).map(|i| format!("&n=f{i}")).collect::<String>();
+        assert_eq!(get(&format!("/?zip=1{many}")).await.unwrap().status(), 413);
+        // Without the question, a folder is still the page, and a file is still the file.
+        assert!(get("/").await.unwrap().text().await.unwrap().contains("<!"));
+        assert_eq!(get("/c.txt?zip=1").await.unwrap().text().await.unwrap(), "C");
+        stop.send(true).unwrap();
+        #[cfg(windows)]
+        std::fs::remove_dir(dir.join("Trip 1").join("out")).ok();
+        std::fs::remove_dir_all(&base_dir).ok();
     }
 
     #[test]
