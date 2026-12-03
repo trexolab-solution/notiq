@@ -86,8 +86,10 @@ fn login_host(ext: &str, content: &str) -> Option<String> {
 }
 
 fn known_hosts(state: &VaultState) -> Result<Vec<String>, String> {
-    state.with_db_quiet(|db, _, _, _| {
-        // Not for items imported from someone's share: their addresses were chosen by the sender.
+    // `with_db`: should this read be what destroys an expired item, that change is still synced.
+    state.with_db(|db, _, _, _| {
+        // Not for items imported with a time limit: their addresses were chosen by someone else. (A share without a
+        // limit leaves no mark, so its logins count as the user's own.)
         let hosts = db.entries.values().filter(|e| e.is_live() && !e.dir && e.expires_at.is_none()).filter_map(|e| login_host(&e.ext, &e.content));
         Ok((fetcher::known_hosts(hosts), false))
     })

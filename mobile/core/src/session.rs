@@ -351,7 +351,8 @@ impl VaultApp {
     /// The sites of the vault's logins that may have an icon.
     fn icon_hosts(&self) -> Result<Vec<String>, AppError> {
         let db = self.db()?;
-        // Not for items imported from someone's share: their addresses were chosen by the sender.
+        // Not for items imported with a time limit: their addresses were chosen by someone else. (A share without a
+        // limit leaves no mark, so its logins count as the user's own.)
         let own = view::items(db).into_iter().filter(|i| db.entries.get(&i.id).is_some_and(|e| e.expires_at.is_none()));
         Ok(icons::known_hosts(own.map(|i| i.site)))
     }

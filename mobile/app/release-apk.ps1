@@ -5,8 +5,9 @@
 #   .\mobile\app\release-apk.ps1 -Upload     also add the APK to release v<version>
 #   .\mobile\app\release-apk.ps1 -Check      only show what would be used; builds and signs nothing
 #
-# The password is asked by sign-release.ps1 (Java's own prompt). With -Upload, the phone app's code must be exactly
-# what the release's tag holds, so the file offered for download matches the published source.
+# The password is asked by sign-release.ps1 (Java's own prompt). With -Upload, this folder must be exactly the
+# release's tag (the same one GitHub has) with nothing uncommitted: the app is built from files in several folders, and
+# the file offered for download must match the published source. The signature is checked against your key's too.
 # The APK is for 64-bit ARM phones (arm64-v8a).
 [CmdletBinding()]
 param(
@@ -20,6 +21,9 @@ $repo = (Resolve-Path (Join-Path $app '..\..')).Path
 $version = (Get-Content (Join-Path $app 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected version in tauri.conf.json: $version" }
 $tag = "v$version"
+# The SHA-1 of your signing certificate (public: it is also what Google Cloud is told). An APK signed with any other
+# key would not install over the app people have.
+$expectedSha1 = 'DF:D1:C3:21:0B:0B:40:5B:91:18:31:25:26:54:2B:BE:64:0E:4F:AC'
 
 # As in sign-release.ps1: an SDK installed from inside the Claude desktop app is only visible in that app's own folder.
 $places = @($env:ANDROID_HOME, (Join-Path $env:LOCALAPPDATA 'Android\Sdk'))
@@ -52,11 +56,12 @@ if ($Check) {
 if ($Upload) {
     # Checked before the long build.
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'The GitHub CLI (gh) is needed for -Upload.' }
-    git -C $repo rev-parse -q --verify "refs/tags/$tag" | Out-Null
+    $tagged = git -C $repo rev-parse -q --verify "refs/tags/$tag^{commit}"
     if ($LASTEXITCODE -ne 0) { throw "There is no tag $tag. Release that version first, then upload its APK." }
-    git -C $repo diff --quiet $tag -- mobile
-    if ($LASTEXITCODE -ne 0) { throw "The phone app's code differs from $tag. Release a new version first, so the APK matches its source." }
-    if (git -C $repo ls-files --others --exclude-standard -- mobile) { throw 'There are new, uncommitted files under mobile/.' }
+    if ((git -C $repo rev-parse HEAD) -ne $tagged) { throw "This folder is not at $tag. Release a new version first (or check that tag out), so the APK matches its source." }
+    if (git -C $repo status --porcelain) { throw 'There are uncommitted or new files. The APK must be built from exactly the tagged source.' }
+    $published = @(git -C $repo ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
+    if ($LASTEXITCODE -ne 0 -or -not ($published | Where-Object { $_.StartsWith($tagged) })) { throw "GitHub's tag $tag is missing or is not this commit." }
     gh release view $tag --json tagName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "There is no GitHub release for $tag." }
 }
@@ -82,6 +87,12 @@ if (-not (Test-Path $unsigned)) { throw "The build made no APK: $unsigned" }
 
 & (Join-Path $app 'sign-release.ps1')
 if (-not (Test-Path $signed)) { throw 'The APK was not signed.' }
+
+$tools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+$certificate = & (Join-Path $tools.FullName 'apksigner.bat') verify --print-certs $signed
+$line = $certificate | Where-Object { $_ -match 'SHA-1 digest' } | Select-Object -First 1
+$sha1 = (("$line" -split ':')[-1].Trim().ToUpper() -replace '(..)(?!$)', '$1:')
+if ($sha1 -ne $expectedSha1) { throw "This APK is signed with a different key ($sha1). Use your own signing key; it is not uploaded." }
 
 $named = Join-Path $apk "Notiq_${version}_android-arm64.apk"
 Copy-Item $signed $named -Force
