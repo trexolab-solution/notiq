@@ -17,11 +17,13 @@ pub struct Settings {
     /// Seconds after which a copied value is taken off the clipboard.
     pub clipboard_s: u32,
     pub theme: String,
+    /// Fetch website icons for the list. Each site asked learns this phone's address.
+    pub site_icons: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_s: 60, lock_on_background: true, clipboard_s: 30, theme: "system".into() }
+        Settings { auto_lock_s: 60, lock_on_background: true, clipboard_s: 30, theme: "system".into(), site_icons: false }
     }
 }
 

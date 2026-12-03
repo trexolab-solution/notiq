@@ -20,6 +20,7 @@ mod android {
     #[derive(serde::Serialize)]
     pub struct Authorize<'a> {
         pub account: Option<&'a str>,
+        pub silent: bool,
     }
 
     #[derive(serde::Deserialize)]
@@ -83,15 +84,15 @@ pub async fn choose_account<R: Runtime>(_app: &AppHandle<R>) -> Result<Option<St
     Err("Google sign-in works on the phone only".into())
 }
 
-/// A short-lived access token for the hidden app folder of `account`. Android may show Google's consent screen first.
-/// The error is a sentence for the user.
-pub async fn token<R: Runtime>(_app: &AppHandle<R>, _account: Option<&str>) -> Result<Zeroizing<String>, String> {
+/// A short-lived access token for the hidden app folder of `account`. Android may show Google's consent screen first,
+/// unless `silent`: then that is an error. The error is a sentence for the user.
+pub async fn token<R: Runtime>(_app: &AppHandle<R>, _account: Option<&str>, _silent: bool) -> Result<Zeroizing<String>, String> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let handle = _app.state::<android::Handle<R>>();
         // A consent screen whose answer never comes back must not leave the refresh waiting for ever.
-        let reply: android::Token = tokio::time::timeout(CONSENT_LIMIT, handle.0.run_mobile_plugin_async("authorize", android::Authorize { account: _account }))
+        let reply: android::Token = tokio::time::timeout(CONSENT_LIMIT, handle.0.run_mobile_plugin_async("authorize", android::Authorize { account: _account, silent: _silent }))
             .await
             .map_err(|_| "Google's screen didn't answer within 3 minutes".to_string())?
             .map_err(|e| describe(&e.to_string()))?;

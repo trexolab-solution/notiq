@@ -13,7 +13,8 @@ fn vault() -> Db {
     let login = json!({"v":1,"kind":"login","title":"Mail","url":"https://mail.example.com/inbox","urls":["accounts.example.org"],
         "username":"me@example.com","password":HIDDEN[0],"totp":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ","notes":"work mail",
         "custom":[{"label":"Recovery email","value":"other@example.com","secret":false},{"label":"Answer","value":HIDDEN[2],"secret":true}],
-        "recovery":[{"code":HIDDEN[3],"used":true}],"passkeys":[{"key":"PASSKEY-PRIVATE"}]});
+        "recovery":[{"code":HIDDEN[3],"used":true}],"passkeys":[{"rpId":"mail.example.com","userName":"me@example.com","created":1700000000000i64,"credentialId":"CRED-ID-1","userHandle":"HANDLE-1","key":"PASSKEY-PRIVATE"},
+            {"key":"PASSKEY-PRIVATE"}]});
     db.put("Work/Mail.nqv", "login", &login.to_string()).unwrap();
     let card = json!({"v":1,"kind":"card","title":"","fields":{"cardholder":"A B","number":HIDDEN[4],"cvv":HIDDEN[5],"expiry":"12/30"}});
     db.put("Card.nqv", "card", &card.to_string()).unwrap();
@@ -129,6 +130,14 @@ fn a_detail_holds_secret_fields_without_their_values() {
     assert_eq!(labels, ["Username", "Password", "Website", "Other website", "Recovery email", "Answer", "Backup code 1 (used)", "Notes"]);
     assert!(mail.has_totp);
     assert!(mail.notice.unwrap().contains("passkey"));
+    let keys: Vec<(&str, &str, &str)> = mail.passkeys.iter().map(|p| (p.site.as_str(), p.user.as_str(), p.created.as_str())).collect();
+    assert_eq!(keys, [("mail.example.com", "me@example.com", "2023-11-14")], "one that names no website is left out");
+    let shown = serde_json::to_string(&detail(&db, &id_of(&db, "Mail")).unwrap()).unwrap();
+    for never in ["PASSKEY-PRIVATE", "CRED-ID-1", "HANDLE-1"] {
+        assert!(!shown.contains(never), "{never}");
+    }
+    let flags: Vec<&str> = items(&db).iter().filter(|i| i.has_passkey).map(|i| i.title.as_str()).map(|t| if t == "Mail" { "Mail" } else { "other" }).collect();
+    assert_eq!(flags, ["Mail"]);
     let diary = detail(&db, &id_of(&db, "Diary")).unwrap();
     assert_eq!(diary.fields[0].value.as_deref(), Some("dear diary"), "a note is what was opened");
 }

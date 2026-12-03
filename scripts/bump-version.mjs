@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Sync the app version across all FOUR sources of truth in one shot, so a release
+// Sync the app version across all SIX sources of truth in one shot, so a release
 // can never ship with mismatched versions (the #1 footgun in the manual runbook).
 //   Usage:  bun run bump 1.2.3     (or:  node scripts/bump-version.mjs 1.2.3)
 import { readFileSync, writeFileSync } from "node:fs";
@@ -32,7 +32,10 @@ function patch(relPath, pattern, replacement, label) {
 patch("package.json", /("version":\s*")[^"]*(")/, `$1${version}$2`, "package version");
 patch("src-tauri/tauri.conf.json", /("version":\s*")[^"]*(")/, `$1${version}$2`, "version");
 patch("src-tauri/Cargo.toml", /^(version = ")[^"]*(")/m, `$1${version}$2`, "package version");
+// The phone app carries the same number, so an installed APK is always updated by a newer release's.
+patch("mobile/app/src-tauri/tauri.conf.json", /("version":\s*")[^"]*(")/, `$1${version}$2`, "phone version");
+patch("mobile/app/src-tauri/Cargo.toml", /^(version = ")[^"]*(")/m, `$1${version}$2`, "phone package version");
 patch("src/config/app.ts", /(APP_VERSION = ')[^']*(')/, `$1${version}$2`, "APP_VERSION");
 
-console.log(`\nVersion set to ${version} across all four files.`);
+console.log(`\nVersion set to ${version} across all six files.`);
 console.log(`Next: commit, then  git tag v${version} && git push origin v${version}  to trigger the release workflow.`);

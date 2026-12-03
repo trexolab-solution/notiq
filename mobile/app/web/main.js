@@ -52,11 +52,18 @@ let busy = false;
 let confirmAction = null;
 let totpTimer = null;
 let revision = null; // the vault data's version that is on screen
-let settings = { autoLockS: 60, lockOnBackground: true, clipboardS: 30, theme: "system" };
+let settings = { autoLockS: 60, lockOnBackground: true, clipboardS: 30, theme: "system", siteIcons: false };
 let fingerprintAvailable = false;
 let leaveLockWatched = true;
 let fingerprintOn = false;
 let refreshedMs = 0;
+let listTab = "home"; // the dock's choice: "home", "recent", "codes" or "settings"
+let codesTimer = null;
+/** The codes on the 2-step tab, by entry id. In memory only. */
+const codes = new Map();
+let syncFailed = false; // the app's own refresh, after unlocking, didn't get through
+let sessions = 0; // goes up at every lock
+let siteIcons = {}; // by website host, as data addresses; only when the setting is on. Dropped at lock.
 const SCREENS = ["setup", "locked", "list", "detail", "settings", "drive"];
 /** How far in each screen is: it says which way a change of screen moves. */
 const DEPTH = { setup: 0, locked: 0, list: 1, detail: 2, settings: 2, drive: 3 };
@@ -122,10 +129,19 @@ function screen(name) {
     $(name).classList.add(opening ? "enter-unlock" : DEPTH[name] === 0 ? "enter-gate" : DEPTH[name] >= DEPTH[from] ? "enter-forward" : "enter-back");
   }
   for (const id of SCREENS) $(id).hidden = id !== name;
+  // The dock belongs to the tabs; an open entry or the Drive screen has the whole height.
+  $("dock").hidden = name !== "list" && name !== "settings";
+  markDock();
+  // Codes aren't kept, or fetched, behind another screen.
+  if (name !== "list") stopCodes();
+  // Nor does a password typed in Settings wait for whoever comes back to it.
+  if (name !== "settings") fingerForm(false);
 }
 
 /** Takes everything that came out of the vault off the page. */
 function forget() {
+  siteIcons = {};
+  sessions += 1;
   view += 1;
   items = [];
   current = null;
@@ -133,13 +149,22 @@ function forget() {
   drive = null;
   listScroll = 0;
   opened.clear();
+  stopCodes();
+  listTab = "home";
+  syncFailed = false;
+  clearTimeout(spinTimer);
+  spin(false);
+  closeConfirm();
   clearDrive();
   closeDisconnect();
-  for (const id of ["items", "chips", "fields", "quick"]) $(id).replaceChildren();
+  for (const id of ["items", "recent", "chips", "fields", "quick", "codes", "passkeys"]) $(id).replaceChildren();
+  $("passkeys").hidden = true;
+  $("stale").hidden = true;
+  $("stale").textContent = "";
   $("quick").hidden = true;
   $("finger-form").hidden = true;
   $("finger-password").value = "";
-  for (const id of ["detail-title", "detail-sub", "detail-notice", "detail-updated", "totp-code", "totp-left", "summary", "sync-sub", "settings-drive-sub"]) $(id).textContent = "";
+  for (const id of ["detail-title", "detail-sub", "detail-notice", "detail-updated", "totp-code", "totp-ring", "summary", "sync-sub", "settings-drive-sub"]) $(id).textContent = "";
   $("search").value = "";
   filter = "all";
   revision = null;
@@ -166,16 +191,69 @@ async function sync() {
   const showing = inside();
   if (showing && status.revision === revision) return;
   if (!$("settings").hidden || !$("drive").hidden) {
-    revision = status.revision;
     const mine = view;
-    await loadDrive(mine);
-    if (mine === view) { drawSettings(); drawDrive(); }
+    const [found] = await Promise.all([invoke("vault_items"), loadDrive(mine)]);
+    if (mine !== view) return;
+    items = found;
+    revision = status.revision;
+    drawSettings();
+    drawDrive();
     return;
   }
   revision = status.revision;
   // The data changed under an open screen (refreshed, or something expired): what is shown is drawn again.
   if (showing) { $("fields").replaceChildren(); clearInterval(totpTimer); }
   await openList(status.summary);
+  if (!showing) autoSync(); // not waited for: the list is already there
+}
+
+// ── syncing by itself ──
+
+/** A copy younger than this is not fetched again just because the vault was unlocked. */
+const FRESH_MS = 60_000;
+
+/** Not getting through says nothing about the vault; anything else about what Drive holds is said. */
+const QUIET_CODES = ["offline", "signIn", "locked", "interrupted", "busy", "cancelled"];
+
+/**
+ * After unlocking: a quiet refresh. No Google screen, and no message when it merely doesn't get through. It runs
+ * beside the user's actions (it is not `busy`), so locking, unlocking and leaving work as if it weren't there.
+ */
+async function autoSync() {
+  if (busy || syncing || !inside() || Date.now() - refreshedMs < FRESH_MS) return;
+  if (navigator.onLine === false) { syncFailed = true; drawStrip(); return; }
+  const since = Date.now();
+  const session = sessions;
+  spin(true);
+  let failure = null;
+  try {
+    await invoke("vault_refresh", { password: null, quiet: true });
+  } catch (e) { failure = e || {}; }
+  // Locked (or disconnected) meanwhile: this answer belongs to what was there before.
+  if (session !== sessions) return;
+  syncFailed = !!failure;
+  // Whether a PC was removed on purpose is still asked; the arrows stop first, so the answer can be acted on.
+  if (failure && failure.code === "deviceGone") { spin(false); askDeviceGone(failure.ids); }
+  else {
+    if (failure && !QUIET_CODES.includes(failure.code)) say(messageOf(failure), "error");
+    spinTimer = setTimeout(() => spin(false), Math.max(0, 800 - (Date.now() - since)));
+  }
+  // An entry being read stays open: it is read again in place.
+  if (!$("detail").hidden && current) await reread(current);
+  else await sync();
+}
+
+/** The open entry, with the data as it is now. Gone meanwhile: back to the list. */
+async function reread(id) {
+  const mine = view;
+  const status = await invoke("vault_status");
+  if (mine !== view) return;
+  if (!status.unlocked || status.revision === revision) { await sync(); return; }
+  const found = await invoke("vault_items");
+  if (mine !== view) return;
+  items = found;
+  revision = status.revision;
+  if (items.some((i) => i.id === id)) await openEntry(id); else await openList(status.summary);
 }
 
 /** The Drive details are kept in the phone's copy: reading them asks Google nothing. */
@@ -196,13 +274,58 @@ async function openList(summary) {
   drawChips();
   drawItems();
   screen("list");
+  drawTabs();
+  loadIcons(); // not waited for
+}
+
+// ── website icons ──
+
+const SAFE_ICON = /^data:image\/(png|jpeg|x-icon);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** One run at a time, so no site is asked twice at once. */
+let loadingIcons = false;
+/** The icons the phone has first, then (the sites are asked by the Rust side) the ones it gets now. */
+async function loadIcons() {
+  if (loadingIcons || !settings.siteIcons || !inside()) return;
+  loadingIcons = true;
+  try { await runIcons(); } finally { loadingIcons = false; }
+}
+async function runIcons() {
+  const session = sessions;
+  const commands = navigator.onLine === false ? ["vault_icons"] : ["vault_icons", "vault_icons_fetch"];
+  for (const command of commands) {
+    let got = null;
+    try { got = await invoke(command); } catch (e) { return; /* the letters and symbols stay */ }
+    if (session !== sessions || !settings.siteIcons) return;
+    if (got && JSON.stringify(got) !== JSON.stringify(siteIcons)) {
+      siteIcons = got;
+      redrawIcons();
+    }
+  }
+}
+function redrawIcons() {
+  if ($("list").hidden) return;
+  if (listTab === "home") drawItems(); else if (listTab === "recent") drawRecent(); else if (listTab === "codes") drawCodes();
+}
+
+/** Puts the website's icon in a badge, when there is one. */
+function withIcon(badge, host) {
+  const data = host && settings.siteIcons ? siteIcons[host] : null;
+  if (!data || !SAFE_ICON.test(data)) return false;
+  const img = document.createElement("img");
+  img.alt = "";
+  img.src = data;
+  badge.replaceChildren(img);
+  badge.classList.add("has-icon");
+  return true;
 }
 
 function drawChips() {
   const present = [...new Set(items.map((i) => kindOf(i.kind)))];
   const order = Object.keys(KINDS).filter((k) => present.includes(k));
-  if (filter !== "all" && !order.includes(filter)) filter = "all";
-  const chips = [["all", "All"], ...order.map((k) => [k, KINDS[k][1]])].map(([key, label]) => {
+  const extra = items.some((i) => i.hasPasskey) ? [["passkey", "Passkeys"]] : [];
+  if (filter !== "all" && !order.includes(filter) && !extra.some(([k]) => k === filter)) filter = "all";
+  const chips = [["all", "All"], ...extra, ...order.map((k) => [k, KINDS[k][1]])].map(([key, label]) => {
     const b = make("button", "", label);
     b.type = "button";
     b.setAttribute("aria-pressed", String(filter === key));
@@ -214,7 +337,7 @@ function drawChips() {
     });
     return b;
   });
-  $("chips").replaceChildren(...(order.length > 1 ? chips : []));
+  $("chips").replaceChildren(...(order.length > 1 || extra.length ? chips : []));
 }
 
 /** The website a login belongs to, by the desktop's own rule; null for anything else. */
@@ -296,6 +419,7 @@ function drawLevel(node, path, forced) {
     if (placed.has(site)) continue;
     placed.add(site);
     const mark = make("span", "badge site", [...site][0].toUpperCase());
+    withIcon(mark, members.map((m) => m.site).find((h) => siteIcons[h]));
     entries.push(drawBranch({ id: `s:${path}/${site}`, mark, name: site, note: { text: `${members.length} logins` }, forced, children: { rows: () => members.map((m) => drawRow(m)) } }));
   }
   return [...folders, ...entries];
@@ -303,14 +427,13 @@ function drawLevel(node, path, forced) {
 
 function drawItems() {
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = items.filter((i) => (filter === "all" || kindOf(i.kind) === filter) && words.every((w) => i.search.includes(w)));
+  const ofKind = (i) => filter === "all" || (filter === "passkey" ? !!i.hasPasskey : kindOf(i.kind) === filter);
+  const shown = items.filter((i) => ofKind(i) && words.every((w) => i.search.includes(w)));
   const narrowed = words.length > 0 || filter !== "all";
   const rows = [];
   // Favourites are a shortcut: they also stay where they are in the folders. (Not while searching: no doubles.)
   const starred = narrowed ? [] : shown.filter((i) => i.starred);
-  if (starred.length) {
-    rows.push(make("li", "section-title", "Favourites"), ...starred.map((i) => drawRow(i, true)), make("li", "section-title", "All items"));
-  }
+  if (starred.length) rows.push(make("li", "section-title", "Favourites"), ...starred.map((i) => drawRow(i, true)), make("li", "section-title", "All items"));
   rows.push(...drawLevel(treeOf(shown), "", narrowed));
   rows.forEach((li, n) => li.style.setProperty("--i", String(Math.min(n, 10))));
   $("items").replaceChildren(...rows);
@@ -318,19 +441,31 @@ function drawItems() {
   $("empty").textContent = items.length === 0 ? "This vault has nothing in it yet." : "Nothing matches.";
 }
 
+/** The picture in front of a row: the website's icon or first letter for a login of a site, else what kind it is. */
+function badgeOf(i) {
+  const badge = make("span", "badge");
+  badge.dataset.kind = kindOf(i.kind);
+  if (i.kind !== "login" || !i.site) badge.appendChild(icon(kindOf(i.kind)));
+  else if (!withIcon(badge, i.site)) {
+    const name = websiteOf(i) || i.title;
+    badge.textContent = [...name.replace(/^www./, "")][0].toUpperCase();
+    badge.classList.add("letter", `tone-${[...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 4, 0)}`);
+  }
+  return badge;
+}
+
 function drawRow(i, withFolder) {
     const li = make("li");
     const row = make("button", "item");
     row.type = "button";
-    const badge = make("span", "badge");
-    badge.dataset.kind = kindOf(i.kind);
-    badge.appendChild(icon(kindOf(i.kind)));
+    const badge = badgeOf(i);
     const text = make("span", "item-text");
     text.appendChild(make("span", "item-title", i.title));
     // Inside the folders the folder's name is already above the row.
     const sub = [i.subtitle, withFolder ? i.folder : ""].filter(Boolean).join(" · ") || KINDS[kindOf(i.kind)][0];
     text.appendChild(make("span", "item-sub", sub));
     row.append(badge, text);
+    if (i.hasPasskey) row.appendChild(make("span", "tag", "Passkey"));
     if (i.hasTotp) row.appendChild(make("span", "tag", "2-step"));
     row.addEventListener("click", () => openEntry(i.id));
     li.appendChild(row);
@@ -345,6 +480,9 @@ async function openEntry(id) {
   try { d = await invoke("vault_detail", { id }); } catch (e) { say(messageOf(e), "error"); await sync(); return; }
   if (mine !== view) return;
   current = id;
+  remember(id);
+  stopCodes();
+  drawPasskeys(d.passkeys || []);
   $("detail-title").textContent = d.title;
   $("detail-sub").textContent = [KINDS[kindOf(d.kind)][0], d.folder].filter(Boolean).join(" · ");
   $("detail-notice").textContent = d.notice || "";
@@ -363,8 +501,226 @@ async function openEntry(id) {
   startTotp(id, d.hasTotp, mine);
   screen("detail");
   window.scrollTo(0, 0);
-  // So that the phone's Back button comes back to the list.
+  // So that the phone's Back button comes back to the list, on the tab it was opened from.
   if (!history.state || history.state.entry !== true) history.pushState({ entry: true }, "");
+}
+
+/** A ring that empties as a code runs out, with the seconds in it. Its colour says how long is left. */
+function countdown() {
+  const el = make("span", "ring");
+  el.setAttribute("role", "timer");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 36 36");
+  svg.setAttribute("aria-hidden", "true");
+  const [track, arc] = ["ring-track", "ring-arc"].map((name) => {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    for (const [key, value] of Object.entries({ class: name, cx: "18", cy: "18", r: "15.5", pathLength: "100" })) circle.setAttribute(key, value);
+    return circle;
+  });
+  svg.append(track, arc);
+  const number = make("span", "ring-number");
+  el.append(svg, number);
+  let shown = null;
+  return {
+    el,
+    /** Returns the level: "ok", "soon" or "low". */
+    set(left, period) {
+      // The arc heads for where it will be a second from now, so it moves without steps.
+      const gone = 100 - (Math.max(0, left - 1) / period) * 100;
+      // A new code fills the ring at once instead of winding back.
+      arc.style.transition = shown !== null && gone < shown ? "none" : "";
+      shown = gone;
+      arc.style.strokeDashoffset = String(gone);
+      number.textContent = String(left);
+      el.setAttribute("aria-label", `New code in ${left} seconds`);
+      el.dataset.level = left <= 5 ? "low" : left <= 10 ? "soon" : "ok";
+      return el.dataset.level;
+    },
+  };
+}
+
+/** What is known about a login's passkeys. Their keys never come to this page. */
+function drawPasskeys(list) {
+  $("passkeys").replaceChildren(...list.map((p) => {
+    const row = make("div", "row");
+    const mark = make("span", "row-icon");
+    setIcon(mark, "finger");
+    const text = make("span", "row-text");
+    text.append(make("span", "row-title", p.site), make("span", "row-sub", [p.user, p.created ? `Passkey made ${p.created}` : "Passkey"].filter(Boolean).join(" · ")));
+    row.append(mark, text);
+    return row;
+  }));
+  $("passkeys").hidden = list.length === 0;
+}
+
+// ── recently used ──
+
+// Only the entries' ids and when they were used are kept (random ids, they say nothing about the vault); the names
+// are looked up after unlocking.
+const RECENT_KEY = "notiq.recent";
+const RECENT_MAX = 20;
+function recentUses() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((u) => u && typeof u.id === "string" && typeof u.at === "number").slice(0, RECENT_MAX) : [];
+  } catch (e) { return []; }
+}
+function remember(id) {
+  const next = [{ id, at: Date.now() }, ...recentUses().filter((u) => u.id !== id)].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch (e) { /* not kept */ }
+}
+function forgetRecent() { try { localStorage.removeItem(RECENT_KEY); } catch (e) { /* nothing kept */ } }
+
+// ── the 2-step tab ──
+
+/** What a row of "Recent" copies in one tap. A wallet's secrets are never copied this way. */
+const QUICK_KEY = { login: ["password", "Password"], wifi: ["password", "Password"], database: ["password", "Password"], card: ["number", "Card number"], secret: ["key", "Key"], license: ["licenseKey", "License key"] };
+
+function drawRecent() {
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const today = new Date().toDateString();
+  const rows = [];
+  let heading = "";
+  for (const use of recentUses()) {
+    const i = items.find((x) => x.id === use.id);
+    if (!i || !words.every((w) => i.search.includes(w))) continue;
+    const group = new Date(use.at).toDateString() === today ? "Today" : "Earlier";
+    if (group !== heading) { heading = group; rows.push(make("li", "section-title", group)); }
+    const li = drawRow(i, true);
+    const quick = QUICK_KEY[kindOf(i.kind)];
+    if (quick) {
+      const [key, label] = quick;
+      const copy = make("button", "icon");
+      copy.type = "button";
+      copy.setAttribute("aria-label", `Copy ${label.toLowerCase()} of ${i.title}`);
+      setIcon(copy, "copy");
+      copy.addEventListener("click", () => copyOut("vault_copy", { id: i.id, key }, label, copy));
+      li.classList.add("with-copy");
+      li.appendChild(copy);
+    }
+    rows.push(li);
+  }
+  $("recent").replaceChildren(...rows);
+  $("empty").hidden = rows.length > 0;
+  $("empty").textContent = words.length ? "Nothing matches." : "What you open or copy shows up here.";
+}
+
+const TITLES = { home: "Notiq", recent: "Recent", codes: "Codes" };
+
+const DOCK = ["home", "recent", "codes", "settings"];
+
+function markDock() {
+  // The mark behind the chosen tab slides there (style.css reads the number).
+  $("dock").style.setProperty("--at", String(Math.max(0, DOCK.indexOf(listTab))));
+  $("dock").querySelectorAll("button").forEach((b) => {
+    if (b.dataset.tab === listTab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+}
+
+/** What a tab shows comes in from the side it lies on in the dock. */
+function slideIn(from, to) {
+  const way = DOCK.indexOf(to) > DOCK.indexOf(from) ? "slide-from-right" : "slide-from-left";
+  const views = { home: ["chips", "sync-strip", "items"], recent: ["recent"], codes: ["codes"] }[to] || [];
+  for (const id of views) {
+    const el = $(id);
+    el.classList.remove("slide-from-right", "slide-from-left");
+    void el.offsetWidth; // so the same movement can run again
+    el.classList.add(way);
+  }
+}
+
+/** Draws the list screen for the dock's choice. */
+function drawTabs() {
+  if (listTab === "settings") listTab = "home";
+  markDock();
+  $("list-title").textContent = TITLES[listTab];
+  const home = listTab === "home";
+  document.querySelector("#list .bar-logo").hidden = !home;
+  for (const id of ["chips", "sync-strip", "items"]) $(id).hidden = !home;
+  $("recent").hidden = listTab !== "recent";
+  $("codes").hidden = listTab !== "codes";
+  if (!home) $("stale").hidden = true; else drawStrip();
+  if (listTab === "codes") { drawCodes(); return; }
+  stopCodes();
+  if (home) drawItems(); else drawRecent();
+}
+
+/** A tap on the dock. The tabs besides Home are one step in the phone's history, so Back returns to Home. */
+async function showTab(name) {
+  say("");
+  if (name === "settings") { await openSettings(); return; }
+  const wasSettings = !$("settings").hidden;
+  const from = listTab;
+  listTab = name;
+  if (wasSettings) await backToList();
+  else { drawTabs(); if (from !== name) slideIn(from, name); }
+  window.scrollTo(0, 0);
+  if (name === "home") {
+    if (history.state && history.state.tab) { swallowPop = true; history.back(); }
+  } else if (!history.state || history.state.tab !== true) history.pushState({ tab: true }, "");
+}
+for (const b of document.querySelectorAll("#dock button")) b.addEventListener("click", () => showTab(b.dataset.tab));
+// With the keyboard up there is no room for the dock.
+const typing = (el) => !!el && el.tagName === "INPUT" && ["search", "password", "text"].includes(el.type);
+document.addEventListener("focusin", (ev) => { $("dock").classList.toggle("away", typing(ev.target)); });
+document.addEventListener("focusout", () => { $("dock").classList.remove("away"); });
+
+function stopCodes() {
+  clearInterval(codesTimer);
+  codesTimer = null;
+  codes.clear();
+  $("codes").replaceChildren();
+}
+
+function drawCodes() {
+  stopCodes();
+  if (document.hidden) return; // drawn when the app is back
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = items.filter((i) => i.hasTotp && words.every((w) => i.search.includes(w)));
+  $("empty").hidden = shown.length > 0;
+  $("empty").textContent = items.some((i) => i.hasTotp) ? "Nothing matches." : "No 2-step codes in this vault.";
+  $("codes").replaceChildren(...shown.map((i) => {
+    const li = make("li");
+    const row = make("button", "item code-row");
+    row.type = "button";
+    row.dataset.id = i.id;
+    const text = make("span", "item-text");
+    text.append(make("span", "item-title", i.title), make("span", "item-sub", i.subtitle || i.folder));
+    const timer = countdown();
+    row.countdown = timer;
+    row.append(badgeOf(i), text, make("span", "code-value", "··· ···"), timer.el);
+    row.setAttribute("aria-label", `Copy the 2-step code of ${i.title}`);
+    row.addEventListener("click", async () => { remember(i.id); await copyOut("vault_copy_totp", { id: i.id }, "2-step code", null); });
+    li.appendChild(row);
+    return li;
+  }));
+  codesTimer = setInterval(tickCodes, 1000);
+  tickCodes();
+}
+
+/** Counts down, and asks for a new code only when the one shown has run out. */
+async function tickCodes() {
+  const mine = view;
+  for (const row of $("codes").querySelectorAll(".code-row")) {
+    const id = row.dataset.id;
+    let code = codes.get(id);
+    if (!code || (!code.asking && Date.now() >= code.until)) {
+      codes.set(id, { asking: true });
+      try {
+        const now = await invoke("vault_totp", { id });
+        if (mine !== view || !row.isConnected) return;
+        code = { text: `${now.code.slice(0, 3)} ${now.code.slice(3)}`, until: Date.now() + now.remaining * 1000, period: now.period || 30 };
+        codes.set(id, code);
+      } catch (e) {
+        if (mine === view) { stopCodes(); await sync(); }
+        return;
+      }
+    }
+    if (code.asking) continue;
+    const left = Math.max(0, Math.ceil((code.until - Date.now()) / 1000));
+    row.querySelector(".code-value").textContent = code.text;
+    row.dataset.level = row.countdown.set(left, code.period);
+  }
 }
 
 const MASK = "••••••••";
@@ -415,7 +771,8 @@ async function copyOut(command, args, label, button) {
   try {
     await invoke(command, args);
     if (mine !== view) return; // locked or left meanwhile: the label belongs to what was on screen
-    tick(button);
+    if (args.id) remember(args.id);
+    if (button) tick(button);
     toast(`${label} copied. Clears in about ${settings.clipboardS} s.`);
   } catch (e) { say(messageOf(e), "error"); await sync(); }
 }
@@ -424,19 +781,17 @@ function startTotp(id, has, mine) {
   clearInterval(totpTimer);
   $("totp").hidden = !has;
   $("totp-code").textContent = "";
-  $("totp-left").textContent = "";
-  $("totp-bar").style.transform = "scaleX(0)";
-  $("totp").classList.remove("low");
+  $("totp-ring").replaceChildren();
+  delete $("totp").dataset.level;
   if (!has) return;
+  const timer = countdown();
+  $("totp-ring").appendChild(timer.el);
   const update = async () => {
     try {
       const now = await invoke("vault_totp", { id });
       if (mine !== view) return;
       $("totp-code").textContent = `${now.code.slice(0, 3)} ${now.code.slice(3)}`;
-      $("totp-left").textContent = `New code in ${now.remaining} s`;
-      // The bar heads for where it will be a second from now, so it moves without steps.
-      $("totp-bar").style.transform = `scaleX(${Math.max(0, now.remaining - 1) / (now.period || 30)})`;
-      $("totp").classList.toggle("low", now.remaining <= 5);
+      $("totp").dataset.level = timer.set(now.remaining, now.period || 30);
     } catch (e) {
       clearInterval(totpTimer);
       if (mine === view) await sync();
@@ -455,8 +810,10 @@ async function backToList() {
   $("finger-form").hidden = true;
   $("finger-password").value = "";
   $("totp-code").textContent = "";
+  $("totp-ring").replaceChildren();
   closeDisconnect();
   say("");
+  if (listTab === "settings") { await openSettings(); return; }
   const status = await invoke("vault_status");
   if (mine !== view) return;
   if (!status.unlocked) { await sync(); return; }
@@ -464,6 +821,7 @@ async function backToList() {
   if (status.revision !== revision) { revision = status.revision; await openList(status.summary); return; }
   drawStrip();
   screen("list");
+  drawTabs();
   window.scrollTo(0, listScroll);
 }
 
@@ -489,8 +847,13 @@ function size(bytes) {
 function drawStrip() {
   const email = drive && drive.cloud && drive.cloud.email;
   const at = refreshedMs ? `Synced ${shortWhen(refreshedMs)}` : "";
-  $("sync-sub").textContent = syncing ? "Syncing…" : [at, email].filter(Boolean).join(" · ");
+  $("sync-sub").textContent = syncing ? "Syncing…" : [syncFailed ? "Not synced just now" : "", at, email].filter(Boolean).join(" · ");
+  const days = refreshedMs ? Math.floor((Date.now() - refreshedMs) / 86_400_000) : 0;
+  const stale = !syncing && days >= STALE_DAYS;
+  $("stale").textContent = stale ? `Last synced ${days} days ago. Changes made since then aren't here.` : "";
+  $("stale").hidden = !stale;
 }
+const STALE_DAYS = 7;
 
 function clearDrive() {
   for (const id of ["drive-avatar", "drive-name", "drive-email", "drive-free", "drive-used", "drive-notiq-size", "drive-notiq-files", "drive-checked"]) $(id).textContent = "";
@@ -626,6 +989,7 @@ async function loadSettings() {
   const release = got.testBuild === false;
   $("test-build").hidden = release;
   document.documentElement.classList.toggle("release", release);
+  $("about-version").textContent = got.version ? `Version ${got.version}` : "";
   applyTheme();
 }
 
@@ -635,6 +999,7 @@ function drawSettings() {
     group.querySelectorAll("button").forEach((b) => b.setAttribute("role", "radio"));
   });
   $("set-background").setAttribute("aria-checked", String(settings.lockOnBackground));
+  $("set-icons").setAttribute("aria-checked", String(!!settings.siteIcons));
   $("background-note").textContent = leaveLockWatched ? "Another app, home, or screen off"
     : "Android isn't reporting this on this phone. Rely on the time above and lock by hand.";
   $("set-finger").setAttribute("aria-checked", String(fingerprintOn));
@@ -658,9 +1023,10 @@ async function openSettings() {
   await loadDrive(mine);
   if (mine !== view) return;
   drawSettings();
+  listTab = "settings";
   screen("settings");
   window.scrollTo(0, 0);
-  if (!history.state || history.state.entry !== true) history.pushState({ entry: true }, "");
+  if (!history.state || (history.state.tab !== true && history.state.entry !== true)) history.pushState({ tab: true }, "");
 }
 
 async function change(patch) {
@@ -702,11 +1068,7 @@ async function run(working, action, done, button) {
       field.classList.add("shake");
       setTimeout(() => field.classList.remove("shake"), 600);
     }
-    if (e && e.code === "deviceGone") {
-      const ids = e.ids;
-      ask("A device that was synced before is gone. If you removed it in Notiq on a PC, you can go on. What you see may change: its latest changes may not be in the other copies.",
-        "I removed it, go on", () => refresh(async () => { await invoke("vault_accept_removed", { ids }); await refreshed(); }));
-    }
+    if (e && e.code === "deviceGone") askDeviceGone(e.ids);
   } finally {
     busy = false;
     off.forEach((b) => { b.disabled = false; });
@@ -738,8 +1100,13 @@ async function arrive() {
 /** Set when the app was really left, not just covered by its own fingerprint prompt. */
 let away = false;
 
+function askDeviceGone(ids) {
+  ask("A device that was synced before is gone. If you removed it in Notiq on a PC, you can go on. What you see may change: its latest changes may not be in the other copies.",
+    "I removed it, go on", () => refresh(async () => { await invoke("vault_accept_removed", { ids }); await refreshed(); }));
+}
+
 // `sync`, which runs after every action, sees the new revision and draws the new data.
-async function refreshed() { await invoke("vault_refresh", { password: null }); }
+async function refreshed() { await invoke("vault_refresh", { password: null }); syncFailed = false; }
 
 let spinTimer = null;
 function spin(on) {
@@ -751,7 +1118,7 @@ function spin(on) {
 
 /** A refresh with its arrows turning: long enough to be seen even when the answer is instant. */
 async function refresh(action, button) {
-  if (busy) return;
+  if (busy || syncing) return;
   const since = Date.now();
   spin(true);
   await run("", action || refreshed, "Up to date.", button);
@@ -785,7 +1152,7 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("di
 $("disconnect-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const password = take("disconnect-password") || null;
-  run("", async () => { await invoke("vault_remove_copy", { password }); dismissDisconnect(); }, "Google Drive is disconnected.", ev.target.querySelector('[type="submit"]'));
+  run("", async () => { await invoke("vault_remove_copy", { password }); forgetRecent(); dismissDisconnect(); }, "Google Drive is disconnected.", ev.target.querySelector('[type="submit"]'));
 });
 $("refresh").addEventListener("click", () => refresh());
 $("drive-refresh").addEventListener("click", () => refresh(null, $("drive-refresh")));
@@ -801,24 +1168,30 @@ document.querySelectorAll("[data-lock]").forEach((b) => b.addEventListener("clic
   await invoke("vault_lock");
   await sync();
 }));
-$("search").addEventListener("input", drawItems);
+$("search").addEventListener("input", () => { if (listTab === "codes") drawCodes(); else if (listTab === "recent") drawRecent(); else drawItems(); });
 const goBack = () => { if (history.state && history.state.entry) history.back(); else backToList(); };
 $("back").addEventListener("click", goBack);
-$("settings-back").addEventListener("click", goBack);
 $("drive-back").addEventListener("click", goBack);
 window.addEventListener("popstate", () => {
   if (swallowPop) { swallowPop = false; return; }
   if (!$("disconnect").hidden) { closeDisconnect(); say(""); return; }
-  // From the Drive screen, one step back may still be inside: that was Settings.
-  if (!$("drive").hidden && history.state && history.state.entry && !history.state.drive) openSettings();
-  else if (!$("detail").hidden || !$("settings").hidden || !$("drive").hidden) backToList();
+  // An entry or the Drive screen goes back to the tab under it; a tab goes back to Home.
+  if (!$("detail").hidden || !$("drive").hidden) backToList();
+  else if (inside() && listTab !== "home") {
+    listTab = "home";
+    if (!$("settings").hidden) backToList(); else drawTabs();
+  }
 });
-$("open-settings").addEventListener("click", openSettings);
 document.querySelectorAll("[data-setting]").forEach((group) => group.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
   const key = group.dataset.setting;
   change({ [key]: key === "theme" ? b.dataset.value : Number(b.dataset.value) });
 })));
 $("set-background").addEventListener("click", () => change({ lockOnBackground: !settings.lockOnBackground }));
+$("set-icons").addEventListener("click", async () => {
+  await change({ siteIcons: !settings.siteIcons });
+  // Turned off: they are gone from the page too (the Rust side removes the file).
+  if (!settings.siteIcons) siteIcons = {}; else loadIcons();
+});
 const fingerForm = (open) => { $("finger-form").hidden = !open; $("finger-password").value = ""; };
 $("set-finger").addEventListener("click", async () => {
   if (!fingerprintOn) { fingerForm($("finger-form").hidden); return; }
@@ -855,6 +1228,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     if (!fingering) away = true;
     hideSecrets();
+    stopCodes();
     // A password typed and not sent doesn't wait for whoever picks the phone up next.
     document.querySelectorAll('input[type="password"]').forEach((field) => { field.value = ""; });
     // The page is emptied now, so nothing of the vault is there on the way back, also while a refresh is running.
@@ -868,7 +1242,8 @@ document.addEventListener("visibilitychange", () => {
     }
   } else {
     applyInsets();
-    if (away) { away = false; arrive(); } else sync();
+    const back = () => { if (listTab === "codes" && !$("list").hidden && !codesTimer) drawCodes(); };
+    if (away) { away = false; arrive().then(back); } else sync().then(back);
   }
 });
 

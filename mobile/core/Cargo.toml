@@ -20,6 +20,8 @@ ring = "0.17"
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 futures-util = "0.3"
+# Name lookups for website icons (reqwest runs on it already).
+tokio = { version = "1", features = ["net"] }
 
 [dev-dependencies]
 async-trait = "0.1"

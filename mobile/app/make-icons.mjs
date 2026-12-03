@@ -13,7 +13,7 @@ const library = dirname(createRequire(import.meta.url).resolve("lucide-react/pac
 const ICONS = {
   back: "arrow-left", chevron: "chevron-right", search: "search", refresh: "refresh-cw", settings: "settings",
   lock: "lock", finger: "fingerprint-pattern", copy: "copy", check: "check", eye: "eye", eyeOff: "eye-off",
-  cloud: "cloud", pc: "laptop", folder: "folder", unplug: "unplug",
+  cloud: "cloud", pc: "laptop", folder: "folder", unplug: "unplug", home: "house", recent: "rotate-ccw-clock", shield: "shield-check",
   // one for each kind of entry
   login: "user-round", card: "credit-card", ssh: "square-terminal", wifi: "wifi", secret: "key-round",
   cert: "file-key", database: "database", license: "scroll-text", wallet: "wallet",

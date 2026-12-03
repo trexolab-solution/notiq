@@ -27,7 +27,7 @@ let revision = 1;
 let fingerprint = false;
 let available = true;
 let stored: Record<string, unknown>;
-const DEFAULTS = { autoLockS: 60, lockOnBackground: true, clipboardS: 30, theme: "system" };
+const DEFAULTS = { autoLockS: 60, lockOnBackground: true, clipboardS: 30, theme: "system", siteIcons: false };
 const GB = 1024 ** 3;
 const ACCOUNT = "demo-account@example.com";
 const DRIVE = {
@@ -37,9 +37,14 @@ const DRIVE = {
 };
 let driveData: unknown;
 let testBuild: boolean | undefined;
+/** When the phone's copy was last fetched: fresh unless a test says otherwise, so nothing syncs by itself. */
+let refreshedAt = Date.now();
+let passkeys: { site: string; user: string; created: string }[] = [];
 const calls: [string, unknown][] = [];
 const timers: ReturnType<typeof setInterval>[] = [];
 let intervals: { mockRestore(): void } | undefined;
+const timeouts: ReturnType<typeof setTimeout>[] = [];
+let delayed: { mockRestore(): void } | undefined;
 /** Each test runs the script again on the same document: what the last run listened for is taken off. */
 const listeners: [EventTarget, string, EventListenerOrEventListenerObject, unknown][] = [];
 
@@ -47,18 +52,18 @@ const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   calls.push([cmd, args]);
   const locked = () => { if (!unlocked) throw { code: "locked", message: "VAULT_LOCKED", ids: [] }; };
   switch (cmd) {
-    case "vault_status": return { hasCopy, unlocked, waitS: 0, revision, fingerprint, summary: unlocked ? { entries: ITEMS.length, refreshedMs: 1_700_000_000_000 } : null };
+    case "vault_status": return { hasCopy, unlocked, waitS: 0, revision, fingerprint, summary: unlocked ? { entries: ITEMS.length, refreshedMs: refreshedAt } : null };
     case "vault_unlock": if (args!.password !== "right") throw { code: "wrongPassword", message: "Wrong master password.", ids: [] }; unlocked = true; return {};
     case "vault_lock": unlocked = false; return null;
     case "vault_items": locked(); return ITEMS;
     case "vault_drive": locked(); return driveData;
     case "vault_connect": return { email: ACCOUNT, name: "Demo Person" };
     case "vault_refresh": return {};
-    case "vault_detail": locked(); return DETAIL;
+    case "vault_detail": locked(); return { ...DETAIL, passkeys };
     case "vault_reveal": locked(); return SECRET;
     case "vault_totp": locked(); return { code: "287082", remaining: 12, period: 30 };
     case "vault_copy": case "vault_copy_totp": locked(); return null;
-    case "vault_settings": return { settings: { ...stored }, fingerprintAvailable: available, testBuild };
+    case "vault_settings": return { settings: { ...stored }, fingerprintAvailable: available, testBuild, version: "0.19.0" };
     case "vault_set_settings": locked(); stored = { ...(args!.settings as Record<string, unknown>) }; return null;
     case "vault_fingerprint_enable": locked(); if (args!.password !== "right") throw { code: "wrongPassword", message: "Wrong master password.", ids: [] }; fingerprint = true; return null;
     case "vault_fingerprint_disable": fingerprint = false; return null;
@@ -83,6 +88,7 @@ const outline = (ul: Element = $("items")): unknown[] => [...ul.children].flatMa
 const node = (name: string) => [...$("items").querySelectorAll<HTMLButtonElement>(".node")].find((b) => b.querySelector(".node-name")!.textContent === name)!;
 const login = (id: string, title: string, folder: string, site: string, subtitle = `${id}@example.com`) =>
   ({ id, kind: "login", title, subtitle, folder, site, search: `${title} ${folder} ${site} ${subtitle}`.toLowerCase(), hasTotp: false, starred: false });
+const tab = (name: string) => $("dock").querySelector<HTMLButtonElement>(`[data-tab="${name}"]`)!;
 const row = (title: string) => [...$("items").querySelectorAll<HTMLElement>(".item")].find((r) => r.querySelector(".item-title")!.textContent === title)!;
 /** Mail is in the "Work" folder, which starts closed. */
 const openMail = async () => {
@@ -111,6 +117,9 @@ async function start(state: { unlocked: boolean; hasCopy: boolean }) {
       real(type, fn, options);
     }) as typeof target.addEventListener);
   });
+  // The page's own delayed steps are dropped with it: the next test has another page.
+  const realTimeout = window.setTimeout;
+  delayed = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => { const t = realTimeout(fn, ms); timeouts.push(t); return t; }) as typeof setTimeout);
   new Function(iconSet)();
   // In a page, the file's top-level `var` is a global; inside a Function it has to be handed over.
   new Function(`${siteRule}\n;window.NOTIQ_SITES = NOTIQ_SITES;`)();
@@ -120,16 +129,303 @@ async function start(state: { unlocked: boolean; hasCopy: boolean }) {
   intervals = spy; // kept on: timers made later, such as an open entry's code, must be cleared too
 }
 
-beforeEach(() => { testBuild = true; driveData = DRIVE; history.replaceState(null, ""); fingerprint = false; available = true; stored = { ...DEFAULTS }; });
+beforeEach(() => { localStorage.clear(); refreshedAt = Date.now(); passkeys = []; testBuild = true; driveData = DRIVE; history.replaceState(null, ""); fingerprint = false; available = true; stored = { ...DEFAULTS }; });
 const hide = async (hidden: boolean) => { Object.defineProperty(document, "hidden", { value: hidden, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); await settle(); };
 afterEach(() => {
   intervals?.mockRestore();
   timers.splice(0).forEach(clearInterval);
+  delayed?.mockRestore();
+  timeouts.splice(0).forEach(clearTimeout);
   listeners.splice(0).forEach(([target, type, fn, options]) => target.removeEventListener(type, fn, options as boolean));
   document.body.innerHTML = "";
 });
 
 describe("phone screens", () => {
+  const syncs = () => calls.filter(([c]) => c === "vault_refresh");
+  const WEEK = 7 * 86_400_000;
+
+  it("syncs quietly by itself after unlocking an older copy, and not a fresh one", async () => {
+    await start({ unlocked: false, hasCopy: true });
+    await submit("unlock-form", "unlock-password", "right");
+    expect(syncs()).toHaveLength(0);
+    await click(document.querySelector("#list [data-lock]")!);
+    refreshedAt = Date.now() - 3_600_000;
+    await submit("unlock-form", "unlock-password", "right");
+    expect(syncs()).toEqual([["vault_refresh", { password: null, quiet: true }]]);
+    expect($("toast").textContent).toBe("");
+  });
+
+  it("says nothing alarming when that sync fails, and warns about a copy older than a week", async () => {
+    refreshedAt = Date.now() - WEEK - 2 * 86_400_000;
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") { calls.push([cmd, args]); throw { code: "offline", message: "No network.", ids: [] }; }
+      return plain(cmd, args);
+    });
+    await start({ unlocked: true, hasCopy: true });
+    await new Promise((r) => setTimeout(r, 900)); // the arrows stop
+    invoke.mockImplementation(plain);
+    expect(syncs()).toHaveLength(1);
+    expect(document.querySelector("#list [data-status]")!.textContent).toBe("");
+    expect($("sync-sub").textContent).toContain("Not synced just now");
+    expect($("stale").hidden).toBe(false);
+    expect($("stale").textContent).toContain("9 days ago");
+  });
+
+  it("says what is wrong with the vault in Drive even when it synced by itself", async () => {
+    refreshedAt = Date.now() - 3_600_000;
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") throw { code: "read", message: "The vault in Drive is older than the one read before.", ids: [] };
+      return plain(cmd, args);
+    });
+    await start({ unlocked: true, hasCopy: true });
+    await new Promise((r) => setTimeout(r, 900));
+    invoke.mockImplementation(plain);
+    expect(document.querySelector("#list [data-status]")!.textContent).toContain("older than");
+  });
+
+  it("lets the vault be locked and unlocked again while it syncs by itself", async () => {
+    refreshedAt = Date.now() - 3_600_000;
+    let done: () => void = () => {};
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") { calls.push([cmd, args]); await new Promise<void>((r) => { done = r; }); return {}; }
+      return plain(cmd, args);
+    });
+    await start({ unlocked: true, hasCopy: true });
+    await click($("refresh"));
+    expect(syncs(), "no second refresh beside the first").toHaveLength(1);
+    await click(document.querySelector("#list [data-lock]")!);
+    await submit("unlock-form", "unlock-password", "right");
+    expect(shownScreen()).toEqual(["list"]);
+    done();
+    await new Promise((r) => setTimeout(r, 900));
+    invoke.mockImplementation(plain);
+  });
+
+  it("takes the 2-step codes off when another screen is opened or the app is left", async () => {
+    stored.lockOnBackground = false;
+    await start({ unlocked: true, hasCopy: true });
+    await click(tab("codes"));
+    await hide(true);
+    expect($("codes").textContent).toBe("");
+    await hide(false);
+    expect($("codes").textContent).toContain("287 082");
+    await click($("open-settings"));
+    expect($("codes").textContent).toBe("");
+  });
+
+  it("keeps what was used on the Recent tab with a copy button, only ids, and forgets it on disconnect", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click(tab("recent"));
+    expect($("empty").textContent).toContain("shows up here");
+    await click(tab("home"));
+    window.dispatchEvent(new PopStateEvent("popstate")); // the page's own step back
+    await openMail();
+    $("back").click();
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    await click(tab("recent"));
+    expect($("list-title").textContent).toBe("Recent");
+    expect($("dock").style.getPropertyValue("--at"), "the mark moves under Recent").toBe("1");
+    expect($("recent").classList.contains("slide-from-right")).toBe(true);
+    expect(outline($("recent"))).toEqual(["# Today", "Mail"]);
+    expect([$("items").hidden, $("chips").hidden]).toEqual([true, true]);
+    await click(byLabel("Copy password of Mail"));
+    expect(calls).toContainEqual(["vault_copy", { id: "m", key: "password" }]);
+    expect(calls.some(([c]) => c === "vault_reveal")).toBe(false);
+    expect(JSON.parse(localStorage.getItem("notiq.recent")!).map((u: object) => Object.keys(u).sort())).toEqual([["at", "id"]]);
+    expect(localStorage.getItem("notiq.recent")).not.toContain("Mail");
+    await click(tab("home"));
+    await click($("sync-strip"));
+    await click($("disconnect-open"));
+    await submit("disconnect-form", "disconnect-password", "right");
+    expect(localStorage.getItem("notiq.recent")).toBeNull();
+    expect($("dock").hidden).toBe(true);
+  });
+
+  it("shows every 2-step code on the Codes tab, copies on a tap, and takes them off at lock", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    expect(calls.some(([c]) => c === "vault_totp"), "no code is asked for before the tab").toBe(false);
+    await click(tab("codes"));
+    expect(tab("codes").getAttribute("aria-current")).toBe("page");
+    expect([...$("codes").querySelectorAll(".item-title")].map((e) => e.textContent)).toEqual(["Mail"]);
+    expect($("codes").querySelector(".code-value")!.textContent).toBe("287 082");
+    expect($("items").hidden).toBe(true);
+    await click($("codes").querySelector(".code-row")!);
+    expect(calls).toContainEqual(["vault_copy_totp", { id: "m" }]);
+    await click(document.querySelector("#list [data-lock]")!);
+    expect($("dock").hidden).toBe(true);
+    expect(document.body.textContent).not.toContain("287 082");
+    expect(document.body.textContent).not.toContain("Mail");
+  });
+
+  it("goes with the phone's Back from an entry to its tab, and from a tab to Home", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await openMail();
+    expect($("dock").hidden, "an open entry has the whole height").toBe(true);
+    history.replaceState(null, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    await click(tab("recent"));
+    await click(row("Mail"));
+    history.replaceState({ tab: true }, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    expect([$("list").hidden, $("recent").hidden, $("dock").hidden]).toEqual([false, false, false]);
+    history.replaceState(null, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    expect($("list-title").textContent).toBe("Notiq");
+    expect($("items").hidden).toBe(false);
+  });
+
+  it("keeps no password typed in Settings after another tab or Back", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    for (const leave of [() => click(tab("home")), async () => { history.replaceState(null, ""); window.dispatchEvent(new PopStateEvent("popstate")); await settle(); }]) {
+      await click(tab("settings"));
+      await click($("set-finger"));
+      ($("finger-password") as HTMLInputElement).value = "typed and not sent";
+      await leave();
+      await settle();
+      expect(($("finger-password") as HTMLInputElement).value).toBe("");
+      expect($("finger-form").hidden).toBe(true);
+    }
+  });
+
+  it("reads the list again when a sync finished while Settings was open", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click(tab("settings"));
+    const before = ITEMS.splice(0, ITEMS.length, login("n", "Added on the PC", "", ""));
+    try {
+      revision += 1;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      await click(tab("home"));
+      expect(outline()).toEqual(["Added on the PC"]);
+    } finally { ITEMS.splice(0, ITEMS.length, ...before); }
+  });
+
+  it("keeps an open entry open when its own sync finishes, and ignores one from before a lock", async () => {
+    refreshedAt = Date.now() - 3_600_000;
+    let done: () => void = () => {};
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_refresh") { calls.push([cmd, args]); await new Promise<void>((r) => { done = r; }); revision += 1; return {}; }
+      return plain(cmd, args);
+    });
+    await start({ unlocked: true, hasCopy: true });
+    await openMail();
+    done();
+    await new Promise((r) => setTimeout(r, 900));
+    expect(shownScreen()).toEqual(["detail"]);
+    await click(document.querySelector("#detail [data-lock]")!);
+    await submit("unlock-form", "unlock-password", "right");
+    expect($("sync-sub").textContent, "the new session starts its own").toContain("Syncing");
+    done();
+    await new Promise((r) => setTimeout(r, 900));
+    invoke.mockImplementation(plain);
+    expect(shownScreen()).toEqual(["list"]);
+  });
+
+  // A test browser lays nothing out, so this only guards the rule: without it a phone moved the dock during slides.
+  it("lets no sliding screen widen the page", () => {
+    expect(readFileSync("mobile/app/web/style.css", "utf8")).toContain("html, body { overflow-x: clip; }");
+  });
+
+  it("draws a code's time left as a ring that changes colour as it runs out", async () => {
+    const plain = invoke.getMockImplementation()!;
+    let left = 20;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => (cmd === "vault_totp" ? { code: "287082", remaining: left, period: 30 } : plain(cmd, args)));
+    await start({ unlocked: true, hasCopy: true });
+    for (const [seconds, level] of [[20, "ok"], [9, "soon"], [4, "low"]] as const) {
+      left = seconds;
+      await click(tab("home"));
+      await click(tab("codes"));
+      const ring = $("codes").querySelector<HTMLElement>(".ring")!;
+      expect([ring.querySelector(".ring-number")!.textContent, ring.dataset.level]).toEqual([String(seconds), level]);
+      expect(Number(ring.querySelector<SVGElement>(".ring-arc")!.style.strokeDashoffset)).toBeCloseTo(100 - ((seconds - 1) / 30) * 100, 3);
+    }
+    await click(tab("home"));
+    await openMail();
+    expect($("totp-ring").querySelector(".ring-number")!.textContent).toBe("4");
+    expect($("totp").dataset.level).toBe("low");
+    await click(document.querySelector("#detail [data-lock]")!);
+    expect($("totp-ring").textContent).toBe("");
+    invoke.mockImplementation(plain);
+  });
+
+  const ICON = "data:image/png;base64,iVBORw0KGgo=";
+  const iconCalls = () => calls.filter(([c]) => String(c).startsWith("vault_icons"));
+  const siteList = () => ITEMS.splice(0, ITEMS.length, login("1", "Mail", "", "mail.example.com"), login("2", "Bad", "", "other.example.net"));
+
+  it("asks no website for anything until Site icons is turned on, then shows what comes, letters otherwise", async () => {
+    const before = siteList();
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_icons") { calls.push([cmd, args]); return {}; }
+      if (cmd === "vault_icons_fetch") { calls.push([cmd, args]); return { "mail.example.com": ICON, "other.example.net": "https://tracker.example.com/x.png" }; }
+      return plain(cmd, args);
+    });
+    try {
+      await start({ unlocked: true, hasCopy: true });
+      expect(iconCalls()).toHaveLength(0);
+      expect(row("Mail").querySelector(".badge")!.textContent).toBe("E");
+      await click(tab("settings"));
+      await click($("set-icons"));
+      expect(stored.siteIcons).toBe(true);
+      expect(iconCalls().map(([c, a]) => [c, a]), "the page names no host").toEqual([["vault_icons", undefined], ["vault_icons_fetch", undefined]]);
+      await click(tab("home"));
+      await settle();
+      expect(row("Mail").querySelector("img")!.getAttribute("src")).toBe(ICON);
+      expect(row("Bad").querySelector("img"), "only a picture carried in the answer is shown").toBeNull();
+      await click(document.querySelector("#list [data-lock]")!);
+      expect(document.querySelector("img[src^='data:']")).toBeNull();
+      await submit("unlock-form", "unlock-password", "right");
+      await click(tab("settings"));
+      await click($("set-icons"));
+      await click(tab("home"));
+      await settle();
+      expect(row("Mail").querySelector("img")).toBeNull();
+    } finally { ITEMS.splice(0, ITEMS.length, ...before); invoke.mockImplementation(plain); }
+  });
+
+  it("lets the page show only pictures it was handed", () => {
+    expect(readFileSync("mobile/app/src-tauri/tauri.conf.json", "utf8")).toContain("img-src 'self' data:;");
+  });
+
+  it("puts the dock away while something is being typed", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    $("search").dispatchEvent(new Event("focusin", { bubbles: true }));
+    expect($("dock").classList.contains("away")).toBe(true);
+    $("search").dispatchEvent(new Event("focusout", { bubbles: true }));
+    expect($("dock").classList.contains("away")).toBe(false);
+  });
+
+  it("marks logins with a passkey, filters them, and shows where it signs in", async () => {
+    const before = ITEMS.splice(0, ITEMS.length, { ...login("m", "Mail", "", "mail.example.com"), hasPasskey: true } as (typeof ITEMS)[number], ITEMS[1]);
+    passkeys = [{ site: "mail.example.com", user: "me@example.com", created: "2023-11-14" }];
+    try {
+      await start({ unlocked: true, hasCopy: true });
+      expect(row("Mail").textContent).toContain("Passkey");
+      await click([...$("chips").querySelectorAll("button")].find((b) => b.textContent === "Passkeys")!);
+      expect(outline()).toEqual(["Mail"]);
+      await click(row("Mail"));
+      expect($("passkeys").hidden).toBe(false);
+      expect($("passkeys").textContent).toContain("mail.example.com");
+      expect($("passkeys").textContent).toContain("Passkey made 2023-11-14");
+      await click(document.querySelector("#detail [data-lock]")!);
+      expect(document.body.textContent).not.toContain("mail.example.com");
+    } finally { ITEMS.splice(0, ITEMS.length, ...before); }
+  });
+
+  it("says which version is installed", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click($("open-settings"));
+    expect($("about-version").textContent).toBe("Version 0.19.0");
+  });
+
   it("asks in a modal before disconnecting, with the master password, from the Google Drive screen", async () => {
     // The test browser's Back works differently from a phone's: here the "popstate" is delivered by hand.
     const back = vi.spyOn(history, "back").mockImplementation(() => {});
@@ -488,11 +784,11 @@ describe("phone screens", () => {
     await click(choice("autoLockS", "300"));
     await click(choice("theme", "dark"));
     await click($("set-background"));
-    expect(stored).toEqual({ autoLockS: 300, lockOnBackground: false, clipboardS: 30, theme: "dark" });
+    expect(stored).toEqual({ autoLockS: 300, lockOnBackground: false, clipboardS: 30, theme: "dark", siteIcons: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(calls).toContainEqual(["vault_bars", { light: false }]);
     expect($("set-background").getAttribute("aria-checked")).toBe("false");
-    $("settings-back").click();
+    $("dock").querySelector<HTMLElement>('[data-tab="home"]')!.click();
     window.dispatchEvent(new PopStateEvent("popstate"));
     await settle();
     expect(shownScreen()).toEqual(["list"]);

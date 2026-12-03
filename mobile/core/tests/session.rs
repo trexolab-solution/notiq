@@ -402,7 +402,7 @@ async fn a_touch_after_the_time_is_up_does_not_keep_it_open() {
 async fn settings_change_only_while_unlocked_and_only_to_offered_values() {
     let (_pc, d, mut app) = set_up().await;
     assert_eq!(app.settings(), Settings::default());
-    let loose = Settings { auto_lock_s: 900, lock_on_background: false, clipboard_s: 60, theme: "dark".into() };
+    let loose = Settings { auto_lock_s: 900, lock_on_background: false, clipboard_s: 60, theme: "dark".into() , site_icons: false};
     assert_eq!(app.set_settings(loose.clone()), Ok(()));
     assert_eq!(VaultApp::new(d.clone()).settings(), loose, "kept across restarts");
     assert!(!app.backgrounded(), "chosen off");
@@ -525,4 +525,50 @@ async fn the_drive_details_stay_inside_the_sealed_copy_and_show_only_while_unloc
     // A refresh that brings no answer from Google does not show an older one as current.
     refresh(&mut app, &pc, None).await.unwrap();
     assert_eq!(app.drive().unwrap().cloud, None);
+}
+
+#[tokio::test]
+async fn website_icons_are_off_until_turned_on_sealed_on_the_phone_and_gone_when_turned_off() {
+    let mut pc = Pc::new();
+    pc.generation += 1;
+    let mut db = Db::new();
+    db.device = A.into();
+    for (path, url) in [("a.nqv", "https://icons-marker.example.com/login"), ("b.nqv", "http://192.168.1.1/"), ("c.nqv", "https://nas.local")] {
+        db.put(path, "login", &format!(r#"{{"v":1,"kind":"login","url":"{url}"}}"#)).unwrap();
+    }
+    let snap = seal::new_snapshot(A, "PC", now_ms(), pc.generation, db);
+    pc.store.set(&seal::device_object(A), seal::seal_snapshot(&pc.keys(), &snap).unwrap());
+    let d = dir();
+    let mut app = VaultApp::new(d.clone());
+    refresh(&mut app, &pc, Some(&pc.password)).await.unwrap();
+    let file = d.join("site-icons.nqp");
+
+    assert!(!app.settings().site_icons);
+    assert!(app.icons_wanted(now_ms()).unwrap().0.is_empty(), "nothing is asked for while off");
+    app.set_settings(Settings { site_icons: true, ..app.settings() }).unwrap();
+    let (hosts, since) = app.icons_wanted(now_ms()).unwrap();
+    assert_eq!(hosts, ["icons-marker.example.com"], "no addresses of a home network");
+
+    app.keep_icons(vec![(hosts[0].clone(), Some("data:image/png;base64,AAAA".into()))], since, now_ms()).unwrap();
+    assert!(!String::from_utf8_lossy(&std::fs::read(&file).unwrap()).contains("icons-marker"), "sealed");
+    assert_eq!(app.site_icons().unwrap().len(), 1);
+    assert!(app.icons_wanted(now_ms()).unwrap().0.is_empty(), "not asked again for a week");
+    assert_eq!(app.icons_wanted(now_ms() + 8 * 86_400_000).unwrap().0.len(), 1);
+
+    app.lock();
+    assert!(app.site_icons().is_err() && app.icons_wanted(now_ms()).is_err());
+    app.unlock(&pc.password, now_ms()).unwrap();
+    assert_eq!(app.keep_icons(Vec::new(), since, now_ms()), Err(AppError::Locked), "an answer from before the lock is not kept");
+
+    app.set_settings(Settings { site_icons: false, ..app.settings() }).unwrap();
+    assert!(!file.exists());
+    app.set_settings(Settings { site_icons: true, ..app.settings() }).unwrap();
+    let since = app.icons_wanted(now_ms()).unwrap().1;
+    app.keep_icons(vec![("icons-marker.example.com".into(), None)], since, now_ms()).unwrap();
+    assert!(file.exists());
+    app.keep_icons(vec![("not-in-the-vault.example.com".into(), Some("data:image/png;base64,AAAA".into()))], since, now_ms()).unwrap();
+    assert!(!app.site_icons().unwrap().contains_key("not-in-the-vault.example.com"));
+    app.remove_copy(Some(&pc.password), now_ms()).unwrap();
+    assert!(!file.exists(), "disconnecting removes them");
+    assert!(!app.settings().site_icons, "and the switch is off for the next vault");
 }

@@ -2,7 +2,8 @@
 //!
 //! * The Google access token goes from Android straight into Rust. No command returns it to the web view.
 //! * The list and an entry's detail come without secret values. A secret reaches the web view only when the user asks
-//!   to see that one field. Copying goes from Rust to Android's clipboard and never through the web view.
+//!   to see that one field, or opens the 2-step codes tab (the current codes, never the secrets they come from).
+//!   Copying goes from Rust to Android's clipboard and never through the web view.
 //! * The vault lock is never held while waiting for Google or the network.
 
 mod clipboard;
@@ -117,6 +118,8 @@ impl From<AppError> for Failure {
             AppError::Damaged => "damaged",
             AppError::Read(ReadError::DeviceGone(_)) => "deviceGone",
             AppError::Read(ReadError::Provider(ProviderError::Auth)) => "signIn",
+            // Drive couldn't be reached just now; the rest of `read` is about what is in it, or won't pass by itself.
+            AppError::Read(ReadError::Provider(ProviderError::Offline | ProviderError::RateLimited { .. })) => "offline",
             AppError::Read(_) => "read",
             AppError::Storage(_) => "storage",
         };
@@ -237,13 +240,14 @@ struct SettingsView {
     leave_lock_watched: bool,
     /// A debug build: the page then says to use a test vault only.
     test_build: bool,
+    version: String,
 }
 
 #[tauri::command]
 async fn vault_settings(app: AppHandle, vault: State<'_, Vault>) -> Result<SettingsView, Failure> {
     let settings = vault.app().settings();
     let fingerprint_available = fingerprint::available(&app).await;
-    Ok(SettingsView { settings, fingerprint_available, leave_lock_watched: vault.watching.load(Ordering::SeqCst), test_build: cfg!(debug_assertions) })
+    Ok(SettingsView { settings, fingerprint_available, leave_lock_watched: vault.watching.load(Ordering::SeqCst), test_build: cfg!(debug_assertions), version: app.package_info().version.to_string() })
 }
 
 /// The page's own report that it went off the screen: a second way to the same lock. It can only tighten.
@@ -368,7 +372,7 @@ async fn vault_connect(app: AppHandle, vault: State<'_, Vault>) -> Result<Connec
         let _screen = SystemScreen::up(&vault.system_screen);
         let account = drive_auth::choose_account(&app).await.map_err(sign_in)?
             .ok_or_else(|| Failure { code: "cancelled", message: String::new(), wait_s: None, ids: Vec::new() })?;
-        let token = drive_auth::token(&app, Some(&account)).await;
+        let token = drive_auth::token(&app, Some(&account), false).await;
         (account, token)
     };
     let token = token.map_err(sign_in)?;
@@ -384,9 +388,10 @@ async fn vault_connect(app: AppHandle, vault: State<'_, Vault>) -> Result<Connec
 /// The longest a refresh waits for the account's details.
 const CLOUD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Downloads the vault from Google Drive. The first time it needs the master password.
+/// Downloads the vault from Google Drive. The first time it needs the master password. `quiet`: the app asked by
+/// itself, so Google's screen is never put up; if it would be needed, nothing is downloaded.
 #[tauri::command]
-async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_, Vault>) -> Result<Summary, Failure> {
+async fn vault_refresh(password: Option<String>, quiet: Option<bool>, app: AppHandle, vault: State<'_, Vault>) -> Result<Summary, Failure> {
     let password = password.map(Zeroizing::new);
     let moment = vault.moment();
     let (account, first) = {
@@ -405,9 +410,11 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
     // From here on every path must end in `finish_refresh`.
     let mut sign_in = None;
     vault.left_behind_it.store(false, Ordering::SeqCst);
+    let quiet = quiet.unwrap_or(false) && !first;
     let token = {
-        let _screen = SystemScreen::up(&vault.system_screen);
-        drive_auth::token(&app, account.as_deref()).await
+        // A quiet request never puts Google's screen up, so leaving the app during it locks at once.
+        let _screen = (!quiet).then(|| SystemScreen::up(&vault.system_screen));
+        drive_auth::token(&app, account.as_deref(), quiet).await
     };
     // The app went off the screen meanwhile. Unless Google's screen simply covered it and the user is back with an
     // answer, that was the user leaving: they aren't back, or the request ended without a token (such as when they
@@ -466,6 +473,42 @@ async fn vault_refresh(password: Option<String>, app: AppHandle, vault: State<'_
     })
 }
 
+/// How many sites are asked at the same time.
+const ICONS_AT_ONCE: usize = 4;
+
+fn shown(icons: notiq_core::icons::SiteIcons) -> std::collections::BTreeMap<String, String> {
+    icons.into_iter().filter_map(|(host, icon)| icon.data.map(|d| (host, d))).collect()
+}
+
+/// The website icons already on the phone, by host.
+#[tauri::command(async)]
+fn vault_icons(vault: State<'_, Vault>) -> Result<std::collections::BTreeMap<String, String>, Failure> {
+    Ok(shown(vault.current()?.site_icons()?))
+}
+
+/// Asks the sites of the vault's logins for their icons (only when the setting is on) and returns all there are. The
+/// page names no host: they come from the vault. After a lock no further group is started; what is under way ends
+/// within its few seconds and is thrown away.
+#[tauri::command]
+async fn vault_icons_fetch(vault: State<'_, Vault>) -> Result<std::collections::BTreeMap<String, String>, Failure> {
+    let (hosts, since) = vault.current()?.icons_wanted(now_ms())?;
+    for some in hosts.chunks(ICONS_AT_ONCE) {
+        {
+            let moment = vault.moment();
+            let mut app = vault.app();
+            // The idle time may be up although the timer hasn't looked yet.
+            app.enforce(moment);
+            if !app.still(since) || !app.settings().site_icons {
+                break;
+            }
+        }
+        let asked = some.iter().map(|host| async move { (host.clone(), notiq_core::icons::fetch(host).await) });
+        let found = futures_util::future::join_all(asked).await;
+        vault.app().keep_icons(found, since, now_ms())?;
+    }
+    Ok(shown(vault.current()?.site_icons()?))
+}
+
 #[tauri::command]
 fn vault_accept_removed(ids: Vec<String>, vault: State<'_, Vault>) -> Result<(), Failure> {
     Ok(vault.app().accept_removed_devices(&ids)?)
@@ -519,7 +562,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            vault_connect, vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
+            vault_icons, vault_icons_fetch, vault_connect, vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
             vault_drive, vault_items, vault_detail, vault_reveal, vault_totp, vault_copy, vault_copy_totp,
             vault_settings, vault_set_settings, vault_touch, vault_fingerprint_enable, vault_fingerprint_disable,
             vault_fingerprint_unlock, vault_insets, vault_bars, vault_left

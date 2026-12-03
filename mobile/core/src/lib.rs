@@ -38,6 +38,7 @@ pub mod vault_share {
 }
 
 pub mod drive;
+pub mod icons;
 pub mod session;
 pub mod settings;
 pub mod sync;

@@ -30,7 +30,19 @@ pub struct Item {
     /// What the search looks through, lower case. Never a secret.
     pub search: String,
     pub has_totp: bool,
+    pub has_passkey: bool,
     pub starred: bool,
+}
+
+/// What is said about a login's passkey. Never its private key, nor the ids a site knows it by.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Passkey {
+    /// The website it signs in to.
+    pub site: String,
+    pub user: String,
+    /// `YYYY-MM-DD`, or "" when not known.
+    pub created: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -53,6 +65,7 @@ pub struct Detail {
     pub title: String,
     pub folder: String,
     pub fields: Vec<Field>,
+    pub passkeys: Vec<Passkey>,
     pub has_totp: bool,
     pub updated_ms: u64,
     /// Said instead of, or besides, the fields: what the phone doesn't show.
@@ -70,6 +83,26 @@ struct Raw {
 
 const MAX_CUSTOM: usize = 100;
 const MAX_CODES: usize = 200;
+const MAX_PASSKEYS: usize = 50;
+const MAX_PASSKEY_TEXT: usize = 256;
+
+/// The passkeys of a login that name a website, as the desktop keeps them (`src/lib/passkeyEntry.ts`).
+fn passkeys_of(e: &Entry) -> Vec<Passkey> {
+    if !e.ext.eq_ignore_ascii_case("login") {
+        return Vec::new();
+    }
+    let Some(v) = json_of(e) else { return Vec::new() };
+    let Some(list) = v.get("passkeys").and_then(Value::as_array) else { return Vec::new() };
+    let clean = |p: &Value, key: &str| plain(p, key).chars().filter(|c| !c.is_control()).take(MAX_PASSKEY_TEXT).collect::<String>();
+    list.iter()
+        .filter_map(|p| {
+            let site = clean(p, "rpId");
+            let created = p.get("created").and_then(Value::as_i64).filter(|ms| *ms > 0).and_then(day_of).unwrap_or_default();
+            (!site.is_empty()).then(|| Passkey { site, user: clean(p, "userName"), created })
+        })
+        .take(MAX_PASSKEYS)
+        .collect()
+}
 
 /// (field, label, secret, more than one line) of the structured kinds, in the desktop's order. `notes` is added to all.
 type Schema = &'static [(&'static str, &'static str, bool, bool)];
@@ -261,7 +294,7 @@ fn fields_of(e: &Entry) -> (Vec<Raw>, Option<String>) {
         code_fields(&mut out, v.get("recovery"));
         out.push("notes", "Notes", false, true, text(&v, "notes"));
         if v.get("passkeys").and_then(Value::as_array).is_some_and(|p| !p.is_empty()) {
-            notice = Some("This login also has a passkey. Passkeys work on a PC only.".into());
+            notice = Some("This login has a passkey. Signing in with a passkey works on a PC only.".into());
         }
     } else if kind == "codes" {
         out.push("service", "Service", false, false, text(&v, "service"));
@@ -418,7 +451,7 @@ pub fn items(db: &Db) -> Vec<Item> {
             let (folder, title) = split_path(&e.path);
             let (subtitle, words) = subtitle_of(e);
             let search = format!("{title} {folder} {words} {}", e.tags.join(" ")).to_lowercase();
-            Item { id: e.id.clone(), kind: e.ext.clone(), title, subtitle, folder, site: site_of(e), search, has_totp: has_totp(e), starred: e.starred }
+            Item { id: e.id.clone(), kind: e.ext.clone(), title, subtitle, folder, site: site_of(e), search, has_totp: has_totp(e), has_passkey: !passkeys_of(e).is_empty(), starred: e.starred }
         })
         .collect();
     out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
@@ -433,7 +466,7 @@ pub fn detail(db: &Db, id: &str) -> Option<Detail> {
         .into_iter()
         .map(|r| Field { value: (!r.secret).then(|| r.value.to_string()), key: r.key, label: r.label, secret: r.secret, multiline: r.multiline })
         .collect();
-    Some(Detail { id: e.id.clone(), kind: e.ext.clone(), title, folder, fields, has_totp: has_totp(e), updated_ms: e.updated, notice })
+    Some(Detail { id: e.id.clone(), kind: e.ext.clone(), title, folder, fields, passkeys: passkeys_of(e), has_totp: has_totp(e), updated_ms: e.updated, notice })
 }
 
 /// One field's value.

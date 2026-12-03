@@ -27,6 +27,8 @@ import com.google.android.gms.common.api.Scope
 @InvokeArg
 class AuthorizeArgs {
   var account: String? = null
+  /** The app asks by itself: never put Google's screen up. */
+  var silent: Boolean = false
 }
 
 @TauriPlugin
@@ -47,14 +49,17 @@ class DriveAuthPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun authorize(invoke: Invoke) {
-    val account = invoke.parseArgs(AuthorizeArgs::class.java).account
+    val args = invoke.parseArgs(AuthorizeArgs::class.java)
+    val account = args.account
     val builder = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_APP_DATA)))
     if (!account.isNullOrEmpty()) builder.setAccount(Account(account, GOOGLE))
     val request = builder.build()
     Identity.getAuthorizationClient(activity).authorize(request)
       .addOnSuccessListener { result ->
         val consent = result.pendingIntent
-        if (result.hasResolution() && consent != null) {
+        if (result.hasResolution() && args.silent) {
+          invoke.reject("authorization was not given")
+        } else if (result.hasResolution() && consent != null) {
           startIntentSenderForResult(invoke, IntentSenderRequest.Builder(consent.intentSender).build(), "consented")
         } else {
           answer(invoke, result)

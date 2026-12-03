@@ -61,11 +61,10 @@
   <header class="bar">
     <img class="bar-logo" src="logo.png" alt="">
     <div class="bar-title">
-      <h1>Notiq</h1>
+      <h1 id="list-title">Notiq</h1>
       <p id="summary"></p>
     </div>
     <button id="refresh" class="icon" type="button" aria-label="Refresh from Google Drive" data-icon="refresh"></button>
-    <button id="open-settings" class="icon" type="button" aria-label="Settings" data-icon="settings"></button>
     <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
     <div class="search">
       <span data-icon="search"></span>
@@ -74,12 +73,14 @@
     <div id="chips" class="chips" role="group" aria-label="Show"></div>
   </header>
   <p class="status" data-status role="status"></p>
-  <button id="sync-strip" class="strip" type="button">
+  <button id="sync-strip" class="syncline" type="button" aria-label="Google Drive">
     <span data-icon="cloud"></span>
-    <span class="row-text"><span class="row-title">Google Drive</span><span id="sync-sub" class="row-sub"></span></span>
-    <span class="chevron" data-icon="chevron"></span>
+    <span id="sync-sub"></span>
   </button>
+  <p id="stale" class="notice stale" hidden></p>
   <ul id="items" class="items"></ul>
+  <ul id="recent" class="items" hidden></ul>
+  <ul id="codes" class="items" hidden></ul>
   <p id="empty" class="empty" hidden></p>
 </section>
 
@@ -101,20 +102,19 @@
       <div>
         <span class="field-label">2-step code</span>
         <span id="totp-code" class="totp-code"></span>
-        <span id="totp-left" class="field-label"></span>
       </div>
+      <span id="totp-ring" class="totp-ring"></span>
       <button id="totp-copy" class="icon" type="button" aria-label="Copy the 2-step code" data-icon="copy"></button>
     </div>
-    <div class="countdown" aria-hidden="true"><span id="totp-bar"></span></div>
   </div>
   <div id="fields" class="fields"></div>
+  <div id="passkeys" class="group passkeys" hidden></div>
   <p id="detail-updated" class="updated"></p>
 </section>
 
 <!-- settings -->
 <section id="settings" class="screen" hidden>
   <header class="bar">
-    <button id="settings-back" class="icon" type="button" aria-label="Back to the list" data-icon="back"></button>
     <div class="bar-title"><h1>Settings</h1></div>
     <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
   </header>
@@ -161,6 +161,10 @@
 
   <h2>Appearance</h2>
   <div class="group">
+    <div class="row">
+      <span class="row-text"><span id="label-icons" class="row-title">Site icons</span><span class="row-sub">Gets each login's icon from its own website. Those sites and your network can tell which sites you have logins for.</span></span>
+      <button id="set-icons" type="button" class="switch" role="switch" aria-labelledby="label-icons"></button>
+    </div>
     <div class="row column">
       <span id="label-theme" class="row-title">Theme</span>
       <div class="choices" data-setting="theme" role="radiogroup" aria-labelledby="label-theme">
@@ -176,6 +180,22 @@
     </div>
     <div class="row column">
       <span class="row-sub">View and copy only: this app never changes your vault in Google Drive. To disconnect this phone, open Google Drive above.</span>
+    </div>
+  </div>
+
+  <h2>About</h2>
+  <div class="group">
+    <div class="row column">
+      <span id="about-version" class="row-title"></span>
+      <span class="row-title">What's new</span>
+      <ul class="news">
+        <li>The vault syncs by itself after you unlock it.</li>
+        <li>A warning when the copy on this phone is more than a week old.</li>
+        <li>A dock at the bottom: Home, Recent, Codes and Settings.</li>
+        <li>Recent shows what you used last, with a copy button.</li>
+        <li>All 2-step codes in one place: tap one to copy it.</li><li>A cleaner look in the desktop app's colours, with a ring that counts a code down.</li><li>Website icons, if you turn them on under Appearance.</li>
+        <li>Logins with a passkey are marked, with the website and user name.</li>
+      </ul>
     </div>
   </div>
 </section>
@@ -224,6 +244,15 @@
   <p class="footnote">This phone only reads from Google Drive. It never changes anything there.</p>
   <button id="disconnect-open" class="plain danger-text" type="button">Disconnect Google Drive</button>
 </section>
+
+<nav id="dock" class="dock" aria-label="Main" hidden>
+  <span class="dock-pill" aria-hidden="true"></span>
+  <button type="button" data-tab="home"><span data-icon="home"></span>Home</button>
+  <button type="button" data-tab="recent"><span data-icon="recent"></span>Recent</button>
+  <button type="button" data-tab="codes"><span data-icon="shield"></span>Codes</button>
+  <button type="button" id="open-settings" data-tab="settings"><span data-icon="settings"></span>Settings</button>
+</nav>
+<div class="dock-fade" aria-hidden="true"></div>
 
 <div id="disconnect" class="sheet modal" hidden>
   <form id="disconnect-form" class="card" autocomplete="off" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" aria-describedby="disconnect-text">

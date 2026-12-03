@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page's background colour (web/style.css), so nothing flashes before it is drawn. -->
+    <color name="notiq_bg">#FFF8FAFC</color>
+</resources>

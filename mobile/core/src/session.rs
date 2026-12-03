@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::drive::Cloud;
+use crate::icons::{self, SiteIcon, SiteIcons};
 use crate::settings::Settings;
 use crate::sync::reader::{read_vault_with, DeviceCopy, Opener, ReadError, ReadStore, ReadVault, Seen};
 use crate::sync::seal::META_NAME;
@@ -33,6 +34,9 @@ const SETTINGS_FILE: &str = "settings.json";
 const FINGERPRINT_FILE: &str = "fingerprint.json";
 const MAGIC: &[u8; 5] = b"NQPC1";
 const PAYLOAD_KIND: &str = "nqp";
+/// Website icons, sealed like the copy: their names alone would tell which sites the vault knows.
+const ICONS_FILE: &str = "site-icons.nqp";
+const ICONS_KIND: &str = "nqi";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppError {
@@ -304,7 +308,97 @@ impl VaultApp {
             return Err(AppError::BadSetting);
         }
         let bytes = serde_json::to_vec(&next).map_err(|e| AppError::Storage(e.to_string()))?;
-        crate::vault_fs_write(&self.dir.join(SETTINGS_FILE), &bytes).map_err(AppError::Storage)
+        crate::vault_fs_write(&self.dir.join(SETTINGS_FILE), &bytes).map_err(AppError::Storage)?;
+        if !next.site_icons {
+            self.forget_site_icons()?;
+        }
+        Ok(())
+    }
+
+    // ── website icons (only when turned on, and unlocked) ──
+
+    fn forget_site_icons(&self) -> Result<(), AppError> {
+        match fs::remove_file(self.dir.join(ICONS_FILE)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::Storage(e.to_string())),
+        }
+    }
+
+    /// What has been fetched so far. Empty when icons are off, or the file belongs to another vault.
+    pub fn site_icons(&self) -> Result<SiteIcons, AppError> {
+        let open = self.open.as_ref().ok_or(AppError::Locked)?;
+        if !self.settings().site_icons {
+            return Ok(SiteIcons::new());
+        }
+        let kept = fs::read(self.dir.join(ICONS_FILE)).ok().and_then(|sealed| {
+            let (kind, json) = vc::open(&open.key, &open.vault_id, &sealed).ok()?;
+            (kind == ICONS_KIND).then(|| serde_json::from_slice(&json).ok()).flatten()
+        });
+        Ok(kept.unwrap_or_default())
+    }
+
+    /// The login sites that should be asked now, and the lock "epoch" they were read in.
+    pub fn icons_wanted(&self, now_ms: u64) -> Result<(Vec<String>, u64), AppError> {
+        let kept = self.site_icons()?;
+        if !self.settings().site_icons {
+            return Ok((Vec::new(), self.epoch));
+        }
+        let hosts = self
+            .icon_hosts()?
+            .into_iter()
+            .filter(|h| {
+                kept.get(h).is_none_or(|k| {
+                    let wait = if k.data.is_some() { icons::AGAIN_AFTER_MS } else { icons::RETRY_AFTER_MS };
+                    now_ms.saturating_sub(k.at_ms) >= wait
+                })
+            })
+            .collect();
+        Ok((hosts, self.epoch))
+    }
+
+    /// The sites of the vault's logins that may have an icon, at most as many as are kept.
+    fn icon_hosts(&self) -> Result<Vec<String>, AppError> {
+        let mut hosts: Vec<String> = view::items(self.db()?).into_iter().map(|i| i.site).filter(|h| icons::host_allowed(h)).collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts.truncate(icons::MAX_SITES);
+        Ok(hosts)
+    }
+
+    /// Keeps what was fetched, unless the vault was locked (or icons turned off) since `since`.
+    pub fn keep_icons(&mut self, found: Vec<(String, Option<String>)>, since: u64, now_ms: u64) -> Result<(), AppError> {
+        if since != self.epoch {
+            return Err(AppError::Locked);
+        }
+        let open = self.open.as_ref().ok_or(AppError::Locked)?;
+        if !self.settings().site_icons {
+            return Ok(());
+        }
+        let mut kept = self.site_icons()?;
+        // Sites whose logins are gone are forgotten.
+        let known = self.icon_hosts()?;
+        kept.retain(|host, _| known.binary_search(host).is_ok());
+        let mut total: usize = kept.values().filter_map(|k| k.data.as_ref().map(String::len)).sum();
+        for (host, data) in found {
+            if known.binary_search(&host).is_err() {
+                continue;
+            }
+            // A site that gives nothing now keeps the icon it gave before.
+            let old = kept.get(&host).and_then(|k| k.data.clone());
+            total = total.saturating_sub(old.as_ref().map_or(0, String::len));
+            let data = data.or(old).filter(|d| total + d.len() <= icons::MAX_TOTAL);
+            total += data.as_ref().map_or(0, String::len);
+            kept.insert(host, SiteIcon { at_ms: now_ms, data });
+        }
+        let json = Zeroizing::new(serde_json::to_vec(&kept).map_err(|e| AppError::Storage(e.to_string()))?);
+        let sealed = vc::seal(&open.key, &open.vault_id, ICONS_KIND, &json).map_err(|e| AppError::Storage(e.to_string()))?;
+        crate::vault_fs_write(&self.dir.join(ICONS_FILE), &sealed).map_err(AppError::Storage)
+    }
+
+    /// Whether what was read at `since` is still what is open.
+    pub fn still(&self, since: u64) -> bool {
+        self.open.is_some() && since == self.epoch
     }
 
     // ── auto-lock ──
@@ -694,6 +788,13 @@ impl VaultApp {
         }
         self.lock();
         self.disable_fingerprint()?;
+        self.forget_site_icons()?;
+        // The next vault on this phone asks no site until someone turns it on again.
+        let settings = self.settings();
+        if settings.site_icons {
+            let off = serde_json::to_vec(&Settings { site_icons: false, ..settings }).map_err(|e| AppError::Storage(e.to_string()))?;
+            crate::vault_fs_write(&self.dir.join(SETTINGS_FILE), &off).map_err(AppError::Storage)?;
+        }
         match fs::remove_file(self.copy_path()) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
