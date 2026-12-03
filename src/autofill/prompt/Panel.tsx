@@ -52,7 +52,7 @@ export function Panel({ refs, host, title, sub, icon, kind, tone = "primary", on
   const inner = (
     <>
       <div ref={refs.headRef} className="af-head" onMouseDown={dragWindow}>
-        {icon === "site" ? <Avatar name={site} size={36} badge={kind?.icon} className="af-site-avatar" />
+        {icon === "site" ? <Avatar name={site} site={host} size={36} badge={kind?.icon} className="af-site-avatar" />
           : icon === "shield" ? <DialogIcon kind="shield" /> : <DialogIcon tone={tone}>{icon}</DialogIcon>}
         <div className="af-head-text">
           <h1 className="af-host" id="af-title">

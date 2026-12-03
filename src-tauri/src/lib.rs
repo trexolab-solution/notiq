@@ -29,6 +29,7 @@ mod remote_archive; // 0.14.0 compress / extract on the SFTP server (zip, unzip,
 #[cfg(desktop)]
 mod webdav_share; // 0.13.0 read-only WebDAV server for one folder, on the local network
 mod webdav_zip; // several shared items as one ZIP download
+mod site_icons; // website icons for logins, off unless turned on
 mod default_editor; // "make Notiq the default text editor": registration, status, Windows' settings page
 mod vault_backup;
 mod vault_core;
@@ -836,6 +837,10 @@ pub fn run() {
         webdav_share::webdav_stop,
         webdav_share::webdav_status,
         default_editor::default_editor_status,
+        site_icons::site_icons_enabled,
+        site_icons::site_icons_set,
+        site_icons::site_icons,
+        site_icons::site_icons_fetch,
         default_editor::default_editor_open_settings,
         sftp_client::sftp_close,
         sftp_client::sftp_list,

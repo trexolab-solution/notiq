@@ -418,7 +418,8 @@ pub(crate) fn is_vault_db_file(name: &str) -> bool {
 /// The first thing removed is the key file, so a vault that fails half way never looks usable. Returns how many
 /// items were removed; fails (after trying all of them) when one could not be.
 pub(crate) fn remove_local_vault(root: Option<&Path>, app_data: &Path) -> Result<usize, String> {
-    let mut targets: Vec<PathBuf> = [META_FILE, PREV_META_FILE, ATTEMPTS_FILE, crate::sync::state::STATE_FILE, crate::sync::state::SAFETY_DIR]
+    let mut targets: Vec<PathBuf> = [META_FILE, PREV_META_FILE, ATTEMPTS_FILE, crate::sync::state::STATE_FILE, crate::sync::state::SAFETY_DIR,
+        crate::site_icons::FLAG_FILE, crate::site_icons::CACHE_FILE, "site-icons.nqp.tmp"]
         .iter().map(|n| app_data.join(n)).collect();
     if let Some(root) = root {
         if let Ok(rd) = fs::read_dir(root) {

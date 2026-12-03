@@ -10,6 +10,7 @@ import { resolveVaultDir } from "../lib/vaultDir";
 import { ERR_LOCKED, vaultErrorMessage, vaultReadFile, vaultStatus } from "../lib/vault";
 import { toFull } from "../lib/vaultTree";
 import { EntryIcon } from "../components/vault/sidebar/EntryIcon";
+import { useSiteIcons } from "../lib/siteIcons";
 import { TotpRing } from "../components/ui/TotpRing";
 import {
   copyFields, hasCopyableSecret, moveSelection, searchEntries, toResult, type IndexItem, type QuickResult,
@@ -93,6 +94,7 @@ export default function QuickSearchApp() {
       const idx = await invoke<IndexItem[]>("quick_search_index");
       setItems(idx.map(toResult));
       setPhase("ready");
+      void useSiteIcons.getState().load(false); // only what the main window has fetched
     } catch (e) {
       setItems([]);
       if (e === ERR_LOCKED) { setPhase("locked"); return; }
@@ -108,7 +110,7 @@ export default function QuickSearchApp() {
     void hide(restore);
   }, [dropCodes]);
 
-  const lockedNow = useCallback(() => { dropCodes(); setItems([]); setPhase("locked"); }, [dropCodes]);
+  const lockedNow = useCallback(() => { useSiteIcons.getState().clear(); dropCodes(); setItems([]); setPhase("locked"); }, [dropCodes]);
 
   // Theme (same source as the main window), initial load, and the "shown" event from Rust.
   useEffect(() => {
@@ -391,7 +393,7 @@ export default function QuickSearchApp() {
                 onClick={() => setSel(i)}
                 onDoubleClick={() => (hasCopyableSecret(r.kind) ? void copy(r, "main") : open(r))}
               >
-                <EntryIcon kind={r.kind} size={16} />
+                <EntryIcon kind={r.kind} size={16} host={r.host} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-sm truncate">
                     <span className="truncate">{r.name}</span>

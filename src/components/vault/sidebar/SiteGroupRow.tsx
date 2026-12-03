@@ -3,6 +3,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { Check, ChevronRight, Globe } from "lucide-react";
 import type { SiteGroup } from "../../../lib/vaultSites";
 import { INDENT, rowDomId, type DropData } from "./VaultRow";
+import { useSiteIcons } from "../../../lib/siteIcons";
 
 interface Props {
   rowKey: string;
@@ -29,6 +30,7 @@ interface Props {
  */
 export const SiteGroupRow = memo(function SiteGroupRow({ rowKey, group, depth, expanded, selected, checked, selecting, onCheck, onToggle, onSelect, onMenu, setRef }: Props) {
   const drop = useDroppable({ id: `drop:${rowKey}`, data: { folder: group.folder } satisfies DropData });
+  const picture = useSiteIcons((s) => group.members.map((m) => s.icons[s.hosts[m.rel.toLowerCase()] ?? ""]).find(Boolean));
   const ref = useCallback((el: HTMLDivElement | null) => {
     drop.setNodeRef(el);
     setRef(rowKey, el);
@@ -53,7 +55,8 @@ export const SiteGroupRow = memo(function SiteGroupRow({ rowKey, group, depth, e
         <ChevronRight size={12} strokeWidth={2.2} />
       </span>
       <span className="vt-lead">
-        <Globe size={14} className="vt-row-icon k-login" strokeWidth={1.9} aria-hidden />
+        {picture ? <img src={picture} alt="" aria-hidden width={14} height={14} className="vt-row-icon vt-site-icon" />
+          : <Globe size={14} className="vt-row-icon k-login" strokeWidth={1.9} aria-hidden />}
         {onCheck && (
           <button
             type="button"

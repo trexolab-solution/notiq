@@ -8,6 +8,7 @@ import { PasswordInput } from "../PasswordInput";
 import { PanicShortcutRow, PasswordGeneratorRow, StorageFolderRow } from "./VaultPrefRows";
 import { SessionLockRow } from "./SessionLockRow";
 import { QuickSearchRow } from "./QuickSearchRow";
+import { SiteIconsRow, SITE_ICONS_DESCRIPTION } from "./SiteIconsRow";
 import { CaptureShieldRow } from "./CaptureShieldRow";
 import { BackupSection } from "../../vault/BackupSection";
 import { AutofillSection } from "./AutofillSection";
@@ -158,6 +159,10 @@ export const VaultSection = React.memo(function VaultSection() {
         <QuickSearchRow />
       </SettingsGroup>
 
+      <SettingsGroup title="Site icons" description="Website icons in the vault, quick search and the autofill prompt.">
+        <SiteIconsRow unlocked={state === "unlocked"} />
+      </SettingsGroup>
+
       <SettingsGroup title="Password generator" description="Defaults for the Generate button in Login entries.">
         <PasswordGeneratorRow />
       </SettingsGroup>
@@ -266,6 +271,8 @@ export const SETTINGS_INDEX: SettingMeta[] = [
   { id: "vault.quickunlock.hello", section: "vault", group: "Quick unlock", label: "PC sign-in unlock (experimental)",
     description: "Unlock with your face, fingerprint or Windows PIN instead of typing the master password.",
     keywords: ["windows hello", "fingerprint", "face", "pin", "biometric", "quick unlock", "unlock"] },
+  { id: "vault.icons.site-icons", section: "vault", group: "Site icons", label: "Site icons",
+    description: SITE_ICONS_DESCRIPTION, keywords: ["favicon", "website icon", "logo", "privacy", "network"] },
   { id: "vault.quicksearch.enabled", section: "vault", group: "Quick search", label: "Quick search hotkey",
     description: "Search your vault and copy a password from anywhere on your computer, without opening Notiq. Off by default.",
     keywords: ["quick search", "global shortcut", "popup", "copy password", "system-wide"] },

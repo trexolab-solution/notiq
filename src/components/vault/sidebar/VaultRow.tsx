@@ -127,7 +127,7 @@ export const VaultRow = memo(function VaultRow({
         <span className="vt-row-chevron" aria-hidden />
       )}
       <span className="vt-lead">
-        <EntryIcon kind={node.kind} open={node.dir && expanded} />
+        <EntryIcon kind={node.kind} open={node.dir && expanded} rel={node.dir ? undefined : node.rel} />
         {onCheck && !editor && (
           <button
             type="button"

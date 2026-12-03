@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::drive::Cloud;
-use crate::icons::{self, SiteIcon, SiteIcons};
+use crate::icons::{self, SiteIcons};
 use crate::settings::Settings;
 use crate::sync::reader::{read_vault_with, DeviceCopy, Opener, ReadError, ReadStore, ReadVault, Seen};
 use crate::sync::seal::META_NAME;
@@ -36,7 +36,7 @@ const MAGIC: &[u8; 5] = b"NQPC1";
 const PAYLOAD_KIND: &str = "nqp";
 /// Website icons, sealed like the copy: their names alone would tell which sites the vault knows.
 const ICONS_FILE: &str = "site-icons.nqp";
-const ICONS_KIND: &str = "nqi";
+const ICONS_KIND: &str = "nqj";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppError {
@@ -344,26 +344,16 @@ impl VaultApp {
         if !self.settings().site_icons {
             return Ok((Vec::new(), self.epoch));
         }
-        let hosts = self
-            .icon_hosts()?
-            .into_iter()
-            .filter(|h| {
-                kept.get(h).is_none_or(|k| {
-                    let wait = if k.data.is_some() { icons::AGAIN_AFTER_MS } else { icons::RETRY_AFTER_MS };
-                    now_ms.saturating_sub(k.at_ms) >= wait
-                })
-            })
-            .collect();
+        let hosts = icons::wanted(&kept, self.icon_hosts()?, now_ms);
         Ok((hosts, self.epoch))
     }
 
-    /// The sites of the vault's logins that may have an icon, at most as many as are kept.
+    /// The sites of the vault's logins that may have an icon.
     fn icon_hosts(&self) -> Result<Vec<String>, AppError> {
-        let mut hosts: Vec<String> = view::items(self.db()?).into_iter().map(|i| i.site).filter(|h| icons::host_allowed(h)).collect();
-        hosts.sort();
-        hosts.dedup();
-        hosts.truncate(icons::MAX_SITES);
-        Ok(hosts)
+        let db = self.db()?;
+        // Not for items imported from someone's share: their addresses were chosen by the sender.
+        let own = view::items(db).into_iter().filter(|i| db.entries.get(&i.id).is_some_and(|e| e.expires_at.is_none()));
+        Ok(icons::known_hosts(own.map(|i| i.site)))
     }
 
     /// Keeps what was fetched, unless the vault was locked (or icons turned off) since `since`.
@@ -376,21 +366,7 @@ impl VaultApp {
             return Ok(());
         }
         let mut kept = self.site_icons()?;
-        // Sites whose logins are gone are forgotten.
-        let known = self.icon_hosts()?;
-        kept.retain(|host, _| known.binary_search(host).is_ok());
-        let mut total: usize = kept.values().filter_map(|k| k.data.as_ref().map(String::len)).sum();
-        for (host, data) in found {
-            if known.binary_search(&host).is_err() {
-                continue;
-            }
-            // A site that gives nothing now keeps the icon it gave before.
-            let old = kept.get(&host).and_then(|k| k.data.clone());
-            total = total.saturating_sub(old.as_ref().map_or(0, String::len));
-            let data = data.or(old).filter(|d| total + d.len() <= icons::MAX_TOTAL);
-            total += data.as_ref().map_or(0, String::len);
-            kept.insert(host, SiteIcon { at_ms: now_ms, data });
-        }
+        icons::merge(&mut kept, &self.icon_hosts()?, found, now_ms);
         let json = Zeroizing::new(serde_json::to_vec(&kept).map_err(|e| AppError::Storage(e.to_string()))?);
         let sealed = vc::seal(&open.key, &open.vault_id, ICONS_KIND, &json).map_err(|e| AppError::Storage(e.to_string()))?;
         crate::vault_fs_write(&self.dir.join(ICONS_FILE), &sealed).map_err(AppError::Storage)

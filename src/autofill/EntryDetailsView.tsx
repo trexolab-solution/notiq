@@ -81,7 +81,7 @@ export function EntryDetailsView({ path, title, onBack, onOpen, onFill, fillLabe
             <ArrowLeft size={15} aria-hidden />
           </button>
         </Tooltip>
-        <Avatar name={name} size={34} />
+        <Avatar name={name} site={d?.kind === "login" ? subtitle : undefined} size={34} />
         <div className="af-details-id">
           <h2 className="af-details-title">{name}</h2>
           {subtitle && <p className="af-details-sub">{subtitle}</p>}

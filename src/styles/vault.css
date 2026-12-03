@@ -347,3 +347,6 @@ button.vt-footer-row:focus-visible { outline: 2px solid color-mix(in srgb, var(-
 .vt-key-card textarea[data-masked][readonly] {
   field-sizing: fixed; height: 56px; min-height: 0; overflow: hidden; resize: none;
 }
+
+/* A website's own icon in place of a row's symbol. */
+.vt-site-icon { border-radius: 3px; object-fit: contain; background: #fff; }

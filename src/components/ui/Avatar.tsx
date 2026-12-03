@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { useSiteIcons } from "../../lib/siteIcons";
 
 /**
  * Letter avatar: the first letter (or digit) of a name in a rounded, softly tinted tile. Used for
- * vault entries and sites wherever there is no icon to show (Notiq never fetches favicons, so a site
- * is never contacted just to draw its logo). The tint is picked from the name, so the same entry or
+ * vault entries and sites. With `site` and "Site icons" turned on, a picture the app already holds is shown
+ * instead; drawing an avatar never contacts a site. The tint is picked from the name, so the same entry or
  * site always gets the same colour, and only theme tokens are used, so every theme is covered.
  */
 
@@ -24,18 +25,22 @@ export function avatarTone(name: string): AvatarTone {
   return TONES[h % TONES.length];
 }
 
-export function Avatar({ name, size = 28, badge, className = "" }: {
+export function Avatar({ name, site, size = 28, badge, className = "" }: {
   name: string;
+  /** The website's host, to show its icon when there is one. */
+  site?: string;
   /** Edge length in px. */
   size?: number;
   /** Small icon in the bottom-right corner, e.g. what kind of entry this is. */
   badge?: ReactNode;
   className?: string;
 }) {
+  const picture = useSiteIcons((s) => (site ? s.icons[site] : undefined));
+  useEffect(() => { if (site) void useSiteIcons.getState().load(false); }, [site]);
   return (
     <span aria-hidden className={`nq-avatar nq-avatar--${avatarTone(name)} ${className}`}
           style={{ width: size, height: size, fontSize: Math.round(size * 0.46) }}>
-      {initialOf(name)}
+      {picture ? <img src={picture} alt="" className="nq-avatar-picture" /> : initialOf(name)}
       {badge && <span className="nq-avatar-badge">{badge}</span>}
     </span>
   );

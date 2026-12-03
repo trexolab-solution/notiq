@@ -377,3 +377,4 @@
   to   { transform: translateX(0);    opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .remote-sheet { animation: none; } }
+.nq-avatar-picture { width: 66%; height: 66%; object-fit: contain; border-radius: 3px; background: #fff; }

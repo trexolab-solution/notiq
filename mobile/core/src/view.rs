@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
+use crate::icons::host_of;
 use crate::vault_db::{Db, Entry};
 
 /// A row of the list.
@@ -373,12 +374,6 @@ fn split_path(path: &str) -> (String, String) {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let name = file.strip_suffix(".nqv").unwrap_or(file);
     (folder.to_string(), name.to_string())
-}
-
-fn host_of(url: &str) -> String {
-    let rest = url.trim().split_once("://").map_or(url.trim(), |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    authority.rsplit_once('@').map_or(authority, |(_, h)| h).to_lowercase()
 }
 
 /// The line under a title, and extra words the search should find. Only fields that are not secret.

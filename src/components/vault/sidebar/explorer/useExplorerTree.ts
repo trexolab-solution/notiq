@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useEffect, useCallback, useMemo } from "react";
 import { useAppStore } from "../../../../store";
 import { useVaultStore } from "../../../../store/vaultStore";
 import { isVaultPath, type VaultItem } from "../../../../lib/vault";
@@ -10,6 +10,7 @@ import { flattenGrouped, isGroupRow, searchTextOf, siteMatchReason } from "../..
 import type { useSortMode } from "../prefs";
 import type { useVaultUsage } from "../../../../lib/vaultUsage";
 import { useLoginSites } from "../useLoginSites";
+import { useSiteIcons } from "../../../../lib/siteIcons";
 
 /**
  * What the explorer shows, derived from the vault items: the filtered, sorted tree as rows (grouped by site when
@@ -42,6 +43,13 @@ export function useExplorerTree({ root, items, trash, query, selTags, sort, usag
   // Sites and usernames of logins (read while unlocked; hosts only, never passwords).
   const unlocked = useVaultStore((s) => s.unlocked);
   const sites = useLoginSites(root, items, unlocked);
+  // Website icons (when turned on): which login is which site, then the pictures. Gone at lock.
+  useEffect(() => {
+    const store = useSiteIcons.getState();
+    if (!unlocked) { store.clear(); return; }
+    store.setHosts(Object.fromEntries([...sites].flatMap(([rel, s]) => (s.hosts[0] ? [[rel, s.hosts[0]]] : []))));
+    if (sites.size) void store.load(true);
+  }, [sites, unlocked]);
   const siteExtra = useCallback((i: VaultItem) => searchTextOf(sites.get(normRel(i.rel).toLowerCase())), [sites]);
   const filter = useMemo(() => ({ query, tags: selTags, extra: siteExtra }), [query, selTags, siteExtra]);
   const filtering = isFiltering(filter);
