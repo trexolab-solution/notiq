@@ -13,28 +13,30 @@ import { APP_VERSION } from "./app";
  */
 export const WHATS_NEW = `# What's New in Notiq ${APP_VERSION}
 
-New kinds of vault items, and safer SSH sessions.
+Easier phone sharing, ZIP downloads, and better browser autofill.
 
-## ⚠️ Using Vault Sync? Update every PC first
+## 📱 Phone Share
 
-- Update Notiq on **all your PCs** before you add the new kinds of items. An older Notiq shows them as plain text, **with passwords and recovery phrases visible**.
+- Starting a share now opens one **Start sharing** window: folder, user name, password and HTTP or HTTPS.
+- Pick several files or a folder in the phone's browser and they download as **one ZIP**.
+- The sign-in stays filled in until Notiq closes.
 
-## 🗂️ New vault items
+## ⚠️ Check before you share
 
-- **Certificate / key file:** add a .p12, .jks, .pem or .crt file. Notiq reads the alias, validity, SHA-1 and SHA-256, warns before it expires, and can save the certificate or public key. The private key is never exported this way.
-- **Database**, **Cloud account**, **Software license** and **Crypto wallet**. Quick search never copies a wallet's recovery phrase or private key.
-- A new item you close without filling in is removed. If you filled something in, Notiq asks: **Save** or **Discard**.
+- **The QR code now contains the password by default.** Anyone who sees or photographs it can sign in. You can turn this off in Settings → WebDAV.
+- **HTTP is not encrypted.** On a Wi-Fi you don't trust, choose HTTPS.
 
-## 🔒 SSH and files
+## 🌐 Browser autofill
 
-- When the vault locks, open SSH terminals and file managers are **covered by a lock screen**. Running commands and transfers carry on.
-- The file manager has a button to **open an SSH terminal** on the same server.
+- Card and address fields, and 2-step code fields, are found on more sites.
+- Passkeys: a request can start Notiq when it isn't running, and a request the site cancels closes the prompt.
+- Using the extension from its own folder? **Reload it** after this update.
 
 ## ✨ Also
 
-- A tidier Settings page, and more room at the sides of the terminal and file manager.
-- The "delete from Google Drive?" question is shorter, and a click outside it no longer closes it.
-- A plain file moved into the vault, such as a .license file, always opens as text.
+- Notiq can be your **default text editor**: Settings → General → Files. Windows asks you to make the choice.
+- The vault's password field keeps the focus after a wrong password.
+- A login's passkey can be removed without opening Edit first.
 
 ---
 
