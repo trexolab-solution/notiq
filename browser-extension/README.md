@@ -106,7 +106,8 @@ Updating from 0.1: click the reload button on the extension's card. The browser 
   and Notiq refuses them too while the setting is off.
 - **Split code boxes:** when Notiq returns a one-time code and the page has 4–8 single-character code boxes, the
   code is typed into them digit by digit and the last box is focused.
-- **2FA code on its own page:** when the code is asked on a separate page (a one-time-code field, or split code
+- **2FA code on its own page:** when the code is asked on a separate page (a one-time-code field, a field named or
+  labelled like one such as `twofactor_token` or "Authenticator code" but never a bare "Code", or split code
   boxes, and no password field), that field gets the key icon too (for split boxes it sits just after the last box).
   Clicking it asks Notiq for the matching login's current TOTP code only (`intent:"code"`): the same approval and
   5-minute trust as a fill, only logins with a 2FA secret are offered, and the password is never sent. "No 2FA code
@@ -136,9 +137,11 @@ Updating from 0.1: click the reload button on the extension's card. The browser 
   and save offer too. Iframes from any other site are ignored completely.
 - A login matches when the entry's website equals the page's host or a parent domain of it
   (`login.example.com` ↔ `example.com`).
-- **Payment cards:** on a checkout page the card number field gets the same key icon (fields are found by their
-  `cc-number` / `cc-exp` / `cc-exp-month` / `cc-exp-year` / `cc-name` / `cc-csc` autocomplete tokens or by their
-  names and labels; month / year dropdowns work too). Clicking it sends `{op:"fill_card", host, origin}`; Notiq
+- **Payment cards:** on a checkout page every card box (number, expiry, cardholder name, CVC) gets the same key icon
+  (fields are found by their `cc-number` / `cc-exp` / `cc-exp-month` / `cc-exp-year` / `cc-name` / `cc-csc`
+  autocomplete tokens or by their names, `aria-labelledby` labels and camelCase ids like `cardCvc`; month / year
+  dropdowns work too; a box whose only hint is a "1234 1234 1234 1234" placeholder counts as the number only when its
+  form also has an expiry or CVC box). Right-click > Notiq > Fill card does the same. Clicking it sends `{op:"fill_card", host, origin}`; Notiq
   **always** asks you to pick a card (shown as `•••• 4242`), with no "allow for 5 minutes" shortcut, and only then
   fills number, expiry, cardholder name and the security code if you stored one. Only https pages (or localhost),
   and only the page itself or a same-site iframe: card fields inside another site's iframe (Stripe, Adyen, …) are
@@ -150,7 +153,10 @@ Updating from 0.1: click the reload button on the extension's card. The browser 
   `<select>` lists included), then by their labels, names and placeholders (Indian forms too: "PIN code", "Pincode",
   "Mobile number", "Flat, House no., Building", "Area, Street, Sector, Village", "Town/City"). A form that looks like
   an address or contact form (three kinds of field, one of them an address or phone field; never a form with a
-  password field) gets the Notiq icon in its text fields. Clicking it lists your identity titles when Notiq is
+  password field) gets the Notiq icon in its text fields. Contact details and address split over neighbouring
+  forms count as one form; on a page without forms only the block around a password field is left out; address
+  boxes marked `autocomplete="new-password"` (to switch the browser's own autofill off) and a "Search for your
+  address" box (filled only when there is no line-1 box) count too. Clicking it lists your identity titles when Notiq is
   unlocked (`{op:"identities"}`, titles only), or goes straight to Notiq otherwise; Notiq **always** asks you to pick
   the identity and shows which site gets it (no "allow for 5 minutes"). Then name (split into first / last name where
   the form wants that), email, phone (the last 10 digits for a 10-digit mobile field), both address lines (a single
@@ -158,8 +164,8 @@ Updating from 0.1: click the reload button on the extension's card. The browser 
   against the form's lists, by name or ISO code) and PIN/ZIP are filled into that form only. Landmark, company,
   alternate phone, hidden, invisible, read-only and disabled fields are never touched. Same https / same-site frame
   rules as cards.
-- **Right-click menu** on any editable field: **Notiq ▸ Fill login · Fill 2FA code · Fill identity ▸ (Home / Office …,
-  Choose identity…) · Generate password**. Each item does what the matching icon does, for the field you
+- **Right-click menu** on any editable field: **Notiq ▸ Fill login · Fill 2FA code · Fill card · Fill address / identity ▸
+  (Home / Office …, Choose identity…) · Generate password**. Fill card asks Notiq only when the frame shows card fields. Each item does what the matching icon does, for the field you
   right-clicked, in that frame only (the background re-checks that the frame is on the top page's site; frames from
   other sites have no Notiq script at all), with the usual approval in Notiq. Generate password fills that field
   (and its confirm field on a sign-up form) locally. The identity titles are loaded when the menu opens (Firefox
@@ -325,13 +331,23 @@ default dark or light colours, following your system setting.
     `{ok:true, site:"paypal.com"}` (a login with that password saved for another site; its registrable domain), or
     `{error:"locked"|"stale_salt"|"rate_limited"|"bad_request"|"bad_host"}`. At most 12 checks a minute. The
     extension drops any `site` that isn't a plain host or is on the page's own site.
-- Passkeys (experimental; only while the setting is on; never start Notiq; an older app answers `unknown_op` and the
-  browser handles the request):
-  - `{op:"passkey_create", origin, rpId, rpName, user:{id, name, displayName}, clientDataJSON, algs, exclude}` →
-    `{ok:true, credentialId, attestationObject, authenticatorData, publicKey, alg:-7}` or `{error}` (`excluded`,
-    `denied`, `locked`, `bad_rp_id`, …). Ids and binary values are base64url without padding.
-  - `{op:"passkey_get", origin, rpId, clientDataJSON, allow}` → `{ok:true, credentialId, authenticatorData,
-    signature, userHandle}` or `{error}` (`no_passkey`, `denied`, …).
+- Passkeys (experimental; only while the setting is on; create / get may start Notiq, as they only follow a click
+  or key press in the page; sent over a `connectNative` port so the service worker stays alive while the user
+  reads the prompt; an older app answers `unknown_op` and the browser handles the request):
+  - `{op:"passkey_create", origin, rpId, rpName, user:{id, name, displayName}, clientDataJSON, algs, exclude, cancel}`
+    → `{ok:true, credentialId, attestationObject, authenticatorData, publicKey, alg:-7}` or `{error}` (`excluded`,
+    `denied`, `locked`, `bad_rp_id`, `cancelled`, …). Ids and binary values are base64url without padding.
+  - `{op:"passkey_get", origin, rpId, clientDataJSON, allow, cancel}` → `{ok:true, credentialId, authenticatorData,
+    signature, userHandle}` or `{error}` (`no_passkey`, `denied`, `cancelled`, …).
+  - `{op:"passkey_cancel", cancel}` → `{ok:true}`. `cancel` is the service worker's own random token for that
+    request (the page never sees it). Sent when the page aborts the request (its `AbortSignal`, relayed by the
+    bridge and accepted only from the same tab, frame and document with the page's id for that request), when the
+    tab closes, reloads or loads another site, and when the worker stops waiting. The app answers the open request
+    `cancelled` and closes its prompt. Never starts Notiq.
+  - The page script also answers `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()` (and the
+    `userVerifyingPlatformAuthenticator` / `passkeyPlatformAuthenticator` flags of `getClientCapabilities()`) with
+    yes where the background would take a request from that frame (`passkey_caps`: same checks as a request), so
+    sites show their passkey button on PCs without Windows Hello. Conditional mediation is left to the browser.
 - `{op:"theme"}` → `{ok:true, theme:{id, mode:"dark"|"light", bg, bgSecondary, bgTertiary, text, textMuted, border,
   primary, primaryText, danger, success}}` (colours `#rrggbb`), or `{ok:true, theme:null}` when the app has none.
   Never launches the app. `{error:"unknown_op"}` from an older app is treated as no theme; when the app is

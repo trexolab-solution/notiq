@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Card fields inside a frame (loaded by card.html as a same-site and as a cross-site frame). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notiq test page: card frame</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 12px; font: 15px/1.45 system-ui, sans-serif; }
+  label { display: block; font-size: 13px; margin: 8px 0 4px; }
+  input { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; border: 1px solid #d0d7de; border-radius: 8px; }
+  .row { display: flex; gap: 10px; }
+  .row input { width: 110px; }
+</style>
+</head>
+<body>
+  <form id="f" onsubmit="return false">
+    <label for="f-number">Card number</label>
+    <input id="f-number" autocomplete="cc-number">
+    <div class="row">
+      <input id="f-exp" autocomplete="cc-exp" placeholder="MM / YY">
+      <input id="f-cvc" autocomplete="cc-csc" placeholder="CVC">
+    </div>
+  </form>
+</body>
+</html>

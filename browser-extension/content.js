@@ -92,7 +92,6 @@
   const USER_TTL = 5 * 60 * 1000, BAR_IDLE = 25 * 1000, DEDUPE_MS = 3000;
   const LOGIN_PATH = /login|signin|sign-in|sso|auth/i;
   const USER_HINT = /user|email|login|account/i;
-  const OTP_HINT = /otp|totp|2fa|mfa|verification|security.?code|one.?time/i;
   const SUBMIT_TEXT = /log ?in|sign ?in|sign ?up|continue|next|submit|register|create|save|change|update|enter|weiter|anmelden/i;
   const CURRENT_HINT = /current|old|existing/i;
   const NEW_HINT = /new.?pass|confirm|repeat|retype|re-?enter|verify|pass(word)?.?2/i;
@@ -131,7 +130,12 @@
   const isTextual = (el) => isInput(el) && ["text", "email", "tel"].includes(typeOf(el));
   const hintOf = (el) => `${el.name || ""} ${el.id || ""} ${attr(el, "placeholder")}`;
   const acOf = (el) => attr(el, "autocomplete").toLowerCase().split(/\s+/);
-  const isOtp = (el) => acOf(el).includes("one-time-code") || OTP_HINT.test(hintOf(el));
+  // A one-time (2FA) code field: autocomplete, name / id / placeholder, or its label / aria-label(ledby)
+  // (NotiqShared.otpField: "twofactor_token", "Authenticator code"; never a bare "code" or "passcode").
+  const isOtp = (el) => NS.otpField({
+    autocomplete: attr(el, "autocomplete"), name: el.name, id: el.id, placeholder: attr(el, "placeholder"),
+    labels: FK.describeField(el),
+  });
   function isUserLike(el) {
     if (!isTextual(el) || isOtp(el)) return false;
     const ac = acOf(el);
@@ -683,7 +687,7 @@
       if (!field.isConnected) { removeIcon(field); continue; }
       const boxes = codeFields.get(field);
       const r = boxes ? unionRect(boxes) : field.getBoundingClientRect();
-      const minW = boxes ? 1 : codeFields.has(field) ? CODE_MIN_W : MIN_W;
+      const minW = boxes ? 1 : codeFields.has(field) ? CODE_MIN_W : cardFields.has(field) ? cardMinW(field) : MIN_W;
       const onScreen = r.width >= minW && r.height >= MIN_H && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
       if (!onScreen) { ic.wrap.style.display = "none"; continue; }
       const { size, inset } = iconBox(r.height);
@@ -1354,19 +1358,34 @@
     return 1;
   }
 
-  // ---------- payment cards (only after a trusted click on a card field's icon) ----------
+  // ---------- payment cards (only after a trusted click on a card field's icon, or "Fill card" in the menu) ----------
   // Card fields are found by their autocomplete tokens (cc-number, cc-exp, cc-exp-month, cc-exp-year,
   // cc-name, cc-csc) or by name / id / placeholder / label hints (NotiqShared.cardFieldKind). A field
   // found by hints alone counts only when this frame also shows a card number field. The icon sits in
-  // the card number field (or, in a frame without one, the first tagged card field). Cross-site payment
+  // every visible, editable card input (number, name, expiry, CVC; the short ones from CARD_MIN_W wide).
+  // A number found only by its digit-mask placeholder counts only next to an expiry or CVC field
+  // (NotiqShared.cardFieldsKept). Cross-site payment
   // iframes (Stripe and the like) never get here: the frame check at the top quits first, and the
   // background re-checks the sender. The card is kept in local variables for the fill only.
   let cardFields = new Map(); // field -> kind, refreshed by scan()
+  const CARD_MIN_W = 56, MAX_CARD_ICONS = 8;
+  const cardMinW = (f) => (cardFields.get(f) === "number" ? MIN_W : CARD_MIN_W);
 
+  // The field's <label>s, aria-label and aria-labelledby texts (in the field's own tree).
   function labelOf(f) {
     let t = attr(f, "aria-label");
-    try { for (const l of Array.from(f.labels || [])) t += ` ${l.textContent || ""}`; } catch { /* no labels */ }
-    return t.slice(0, 200);
+    try { for (const l of Array.from(f.labels || []).slice(0, 4)) t += ` ${l.textContent || ""}`; } catch { /* no labels */ }
+    const by = attr(f, "aria-labelledby");
+    if (by) {
+      let root = null;
+      try { root = f.getRootNode ? f.getRootNode() : null; } catch { root = null; }
+      for (const id of by.split(/\s+/).filter(Boolean).slice(0, 4)) {
+        let n = null;
+        try { n = root && root.getElementById ? root.getElementById(id) : null; } catch { n = null; }
+        if (n) t += ` ${String(n.textContent || "").slice(0, 200)}`;
+      }
+    }
+    return t.replace(/\s+/g, " ").trim().slice(0, 200);
   }
   function cardKindOf(f) {
     if (!f || (f.tagName !== "INPUT" && f.tagName !== "SELECT")) return null;
@@ -1382,15 +1401,18 @@
       const r = cardKindOf(f);
       if (r && shown(f)) found.push([f, r]);
     }
-    const hasNumber = found.some(([, r]) => r.kind === "number");
+    const keep = NS.cardFieldsKept(found.map(([, r]) => r), found.map(([f]) => f.form || null));
     const out = new Map();
-    for (const [f, r] of found) if (r.tagged || hasNumber) out.set(f, r.kind);
+    found.forEach(([f, r], k) => { if (keep[k]) out.set(f, r.kind); });
     return out;
   }
   function cardIconFields(cards) {
-    const inputs = Array.from(cards.keys()).filter((f) => f.tagName === "INPUT" && usable(f));
-    const numbers = inputs.filter((f) => cards.get(f) === "number");
-    return numbers.length ? numbers : inputs.slice(0, 1);
+    const out = [];
+    for (const [f, kind] of cards) {
+      if (out.length >= MAX_CARD_ICONS) break;
+      if (f.tagName === "INPUT" && !f.readOnly && shown(f, kind === "number" ? MIN_W : CARD_MIN_W, MIN_H)) out.push(f);
+    }
+    return out;
   }
   // Fills the anchor's form when it holds other card fields, else every card field of this frame
   // (formless checkouts). The first field of each kind wins. Returns how many fields were set.
@@ -1437,6 +1459,8 @@
   // country / country-name), then label / name / id / placeholder hints (incl. "PIN code", "Mobile",
   // "Flat, House no."). A form gets icons only when it looks like an address or contact form
   // (NotiqIdentity.isIdentityForm), has no visible password field, and the field isn't a login or card field.
+  // Without a <form>, only the block around a visible password field is left out; an address split over
+  // neighbouring forms counts as one form (detectIdentities).
   // Clicking the icon lists the identity titles (no values) when Notiq is unlocked, else goes straight to Notiq,
   // which always asks the user to pick an identity and shows the site. Hidden, read-only and disabled fields
   // are never filled; the identity is kept in local variables for the fill only.
@@ -1468,24 +1492,62 @@
     }
     return out;
   }
+  // A visible password field in the form, or (no form) in the part of the page around the field (areaOf: the
+  // closest ancestor with a button). A formless sign-up next to an address block only rules out its own fields.
+  const visiblePasswordIn = (scope) => inputsIn(scope).some((i) => isPassword(i) && shown(i));
+  const passwordNear = (f) => visiblePasswordIn(f.form || areaOf(f));
+  // Address blocks split over several <form>s (or forms plus formless fields): field -> { area, forms, fields },
+  // the fields that belong together, refreshed by scan(). Single forms / formless pages are not listed here.
+  let identitySplit = new Map();
+  const SPLIT_LEVELS = 4;
   // Icon fields of the page's address / contact forms. `loginFields`: the login fields detect() found.
   function detectIdentities(loginFields) {
+    identitySplit = new Map();
     if (!NI) return new Map();
     const groups = new Map();
+    const pwOnPage = anyVisiblePassword();
     for (const [f, r] of identityFieldsIn(document)) {
       if (loginFields.has(f)) continue;
+      if (!f.form && pwOnPage && passwordNear(f)) continue; // a formless sign-up / login block
       const key = f.form || document;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push([f, r]);
     }
     const out = new Map();
-    for (const [key, list] of groups) {
-      if (!NI.isIdentityForm(list.map(([, r]) => r))) continue;
-      if (inputsIn(key).some((i) => isPassword(i) && shown(i))) continue; // a sign-up / login form
+    const addIcons = (list, split) => {
       let n = 0;
       for (const [f, r] of list) {
         if (n >= MAX_IDENTITY_ICONS) break;
-        if (f.tagName !== "SELECT" && usable(f)) { out.set(f, r.kind); n++; }
+        if (f.tagName !== "SELECT" && usable(f)) { out.set(f, r.kind); n++; if (split) identitySplit.set(f, split); }
+      }
+    };
+    // Groups that don't make an address form alone: one unit per form, one per formless field.
+    const units = [];
+    for (const [key, list] of groups) {
+      if (key !== document && visiblePasswordIn(key)) continue; // a sign-up / login form
+      if (NI.isIdentityForm(list.map(([, r]) => r))) { addIcons(list, null); continue; }
+      if (key === document) for (const it of list) units.push({ node: it[0], form: null, list: [it] });
+      else units.push({ node: key, form: key, list });
+    }
+    // Split forms: units under one close common ancestor (at most SPLIT_LEVELS up, never <body>) that together
+    // make an address form get icons, and fill together.
+    const taken = new Set();
+    for (const u of units) {
+      if (taken.has(u) || units.length < 2) continue;
+      let n = FK.parentAcross(u.node);
+      for (let i = 0; n && n.nodeType === 1 && i < SPLIT_LEVELS; i++, n = FK.parentAcross(n)) {
+        if (n === document.body || n === document.documentElement) break;
+        const area = n;
+        const members = units.filter((v) => !taken.has(v) && holds(area, v.node));
+        if (members.length < 2) continue;
+        const list = members.flatMap((v) => v.list);
+        if (!NI.isIdentityForm(list.map(([, r]) => r))) continue;
+        for (const v of members) taken.add(v);
+        addIcons(list, {
+          area, forms: new Set(members.map((v) => v.form).filter(Boolean)),
+          fields: new Set(members.filter((v) => !v.form).map((v) => v.node)),
+        });
+        break;
       }
     }
     return out;
@@ -1494,6 +1556,8 @@
   // Where an identity goes: the anchor's form; for formless pages the closest ancestor with two or more
   // identity fields, else the page.
   function identityScope(anchor) {
+    const split = identitySplit.get(anchor);
+    if (split && split.area.isConnected) return split.area;
     if (anchor.form) return anchor.form;
     let n = FK.parentAcross(anchor);
     for (let i = 0; n && i < 8; i++, n = FK.parentAcross(n)) {
@@ -1509,7 +1573,20 @@
   // Fills one form's identity fields (the first field of each kind; the country first, since forms often reload
   // their state list when it changes). Returns how many fields were set.
   function fillIdentityFields(anchor, id) {
-    let list = identityFieldsIn(identityScope(anchor));
+    const scope = identityScope(anchor);
+    let list = identityFieldsIn(scope);
+    const split = identitySplit.get(anchor);
+    if (split && scope === split.area) {
+      // A split address block: only its own forms and formless fields (never a login form beside it).
+      list = list.filter(([f]) => f === anchor || (f.form ? split.forms.has(f.form) : split.fields.has(f)));
+    } else if (scope !== anchor.form) {
+      // A wider scope than the anchor's form: leave out other forms' and formless blocks' sign-up / login fields.
+      list = list.filter(([f]) => f === anchor || !passwordNear(f));
+    }
+    // An address search box ("Search for your address") only gets line 1 when there is no real line-1 field.
+    if (list.some(([, r]) => !r.lookup && (r.kind === "address1" || r.kind === "street"))) {
+      list = list.filter(([, r]) => !r.lookup);
+    }
     // Shipping and billing addresses in one form: stay in the section the anchor names, if any.
     const section = acOf(anchor).filter((t) => SECTION_TOKEN.test(t));
     if (section.length) {
@@ -1581,7 +1658,7 @@
     });
   }
 
-  // ---------- right-click menu: Notiq > Fill login · Fill 2FA code · Fill identity · Generate password ----------
+  // ---------- right-click menu: Notiq > Fill login · Fill 2FA code · Fill card · Fill address / identity · Generate password ----------
   // The background sends the choice to the frame the menu was opened in (only frames that pass the same-site
   // check run this script). It acts on the editable field the page's context menu was opened on (a trusted
   // event, at most 2 minutes ago), else the focused one, with the same paths as the icons.
@@ -1638,6 +1715,14 @@
         Promise.resolve(doCodeFill(target)).catch(() => {}).finally(() => menuDone(target));
         return;
       }
+      case "card":
+        // Same path as a card icon; Notiq is only asked when this frame shows card fields (detectCards: visible,
+        // editable, never hidden ones), so a stray "Fill card" never opens an approval for nothing.
+        if (!input) return;
+        withIcon(field);
+        if (!detectCards().size) { setState(field, "error", TEXT.no_card_fields); menuDone(field); return; }
+        run(doCardFill(field));
+        return;
       case "identity":
         withIcon(field);
         run(doIdentityFill(field, typeof msg.account === "string" && msg.account ? msg.account : undefined));
@@ -2140,8 +2225,9 @@
   // Scans are coalesced and run when the page is idle (requestIdleCallback, else a
   // timeout), at most one every 250 ms. A page that keeps changing but shows no login,
   // card or code field backs off: after 6 empty scans mutations wait 1.5 s, after 15
-  // they wait 5 s, and after 30 the observer stops scanning until the user focuses an
-  // input or the URL changes (SPA route), which also scans at once. The observer
+  // they wait 5 s, and after 30 they wait 15 s (never stopping: checkout steps and 2FA
+  // fields that a single-page app adds late are still found). Focusing an input or a
+  // URL change (SPA route) scans at once. The observer
   // ignores class / style changes (most of a busy page's churn); a form revealed that
   // way is found on the first focus into it.
   const SCAN_GAP = 250, EMPTY_SLOW = 6, EMPTY_SLOWER = 15, EMPTY_STOP = 30;
@@ -2149,9 +2235,9 @@
     ? (fn) => requestIdleCallback(fn, { timeout: 600 })
     : (fn) => setTimeout(fn, 0);
   let scanTimer = 0, scanDue = 0, emptyScans = 0, lastHref = location.href;
-  const scanDelay = () => (emptyScans >= EMPTY_SLOWER ? 5000 : emptyScans >= EMPTY_SLOW ? 1500 : SCAN_GAP);
+  const scanDelay = () => (emptyScans >= EMPTY_STOP ? 15000 : emptyScans >= EMPTY_SLOWER ? 5000
+    : emptyScans >= EMPTY_SLOW ? 1500 : SCAN_GAP);
   function scheduleScan(delay = scanDelay()) {
-    if (emptyScans >= EMPTY_STOP && delay > SCAN_GAP) return; // dormant until woken
     const due = Date.now() + delay;
     if (scanTimer) {
       if (due >= scanDue) return; // one is already coming soon enough

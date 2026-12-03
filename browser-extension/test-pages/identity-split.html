@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  Address forms that the per-form rule used to miss: contact details and the address in two neighbouring
+  <form>s (a login form beside them stays a login form), and a formless page where a sign-up block with a
+  password sits next to a formless address block ("Search for your address", autocomplete="new-password" on
+  the address boxes, an aria-labelledby city label). Only the address block gets identity icons.
+    cd browser-extension && python -m http.server 8000
+    http://localhost:8000/test-pages/identity-split.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notiq test page: split address forms</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --bg: #f6f7f9; --card: #fff; --line: #d0d7de; --accent: #6366f1; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --card: #161b22; --line: #30363d; } }
+  body { margin: 0; padding: 24px 16px 60px; font: 15px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  form, .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  label, .lbl { display: block; font-size: 13px; margin: 10px 0 4px; }
+  input { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: inherit; }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Delivery</h1>
+  <div class="grid" id="split">
+    <form id="sa" onsubmit="return false">
+      <h2>1a. Contact</h2>
+      <label for="s-name">Full name</label>
+      <input id="s-name" name="fullName">
+      <label for="s-email">Email</label>
+      <input id="s-email" name="contactEmail" type="email">
+    </form>
+    <form id="sb" onsubmit="return false">
+      <h2>1b. Address</h2>
+      <label for="s-street">Street address</label>
+      <input id="s-street" name="street">
+      <label for="s-zip">ZIP code</label>
+      <input id="s-zip" name="zip">
+      <button type="submit">Continue</button>
+    </form>
+    <form id="login" onsubmit="return false">
+      <h2>1c. Have an account?</h2>
+      <label for="l-email">Email</label>
+      <input id="l-email" name="email" type="email" autocomplete="username">
+      <label for="l-pass">Password</label>
+      <input id="l-pass" name="password" type="password" autocomplete="current-password">
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+  <div class="grid" style="margin-top:16px">
+    <div class="box" id="signup">
+      <h2>2a. Create an account (no form)</h2>
+      <label for="u-name">Full name</label>
+      <input id="u-name" name="name">
+      <label for="u-phone">Phone</label>
+      <input id="u-phone" name="phone" type="tel">
+      <label for="u-email">Email</label>
+      <input id="u-email" name="email" type="email">
+      <label for="u-pass">Password</label>
+      <input id="u-pass" name="password" type="password" autocomplete="new-password">
+      <button type="button">Create account</button>
+    </div>
+    <div class="box" id="addr">
+      <h2>2b. Delivery address (no form)</h2>
+      <label for="a-lookup">Search for your address</label>
+      <input id="a-lookup" name="lookup" autocomplete="off">
+      <label for="a-line1">Address line 1</label>
+      <input id="a-line1" name="line1" autocomplete="new-password">
+      <span class="lbl" id="a-city-l">Town / City</span>
+      <input id="a-city" name="f7" autocomplete="new-password" aria-labelledby="a-city-l">
+      <label for="a-post">Postcode</label>
+      <input id="a-post" name="postcode" autocomplete="new-password">
+      <button type="button">Save address</button>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -125,14 +125,19 @@
     ["exp", /expir|exp.?date|\bexp\b|valid.?(thru|through|until)|mm.?\/.?(yy|aa|jj)|ablauf|g[üu]ltig.?bis|caducidad|vencimiento|date.?d.?expiration/i],
     ["name", /card.?holder|holder.?name|name.?on.?(the.?)?card|nameoncard|(card|cc).?name|karteninhaber|titular/i],
     ["number", /(card|cc).?(number|num|no)\b|cardnumber|ccnum|credit.?card|card.?#|kartennummer|n[uú]mero.?de.?(la.?)?tarjeta|num[eé]ro.?de.?carte/i],
-    // Bare "Month" / "Year" selects next to a card number (after the MM/YY rule above).
-    ["month", /\b(month|mm|mon)\b/i],
-    ["year", /\b(year|yy|yyyy|yr)\b/i],
+    // Bare "Month" / "Year" selects next to a card number (after the MM/YY rule above). `weak`: these alone
+    // never vouch for a digit-mask number field (see cardFieldsKept).
+    ["month", /\b(month|mm|mon)\b/i, true],
+    ["year", /\b(year|yy|yyyy|yr)\b/i, true],
   ];
   const CARD_TYPES = new Set(["", "text", "tel", "number", "password", "select"]);
+  // A placeholder that only shows the shape of a card number ("1234 1234 1234 1234", "0000-0000-0000-0000",
+  // "•••• •••• •••• ••••"): a card number only when the same frame also has an expiry or CVC field.
+  const CARD_MASK = /^\s*(?:[0-9x•*·●]{4}[ -]?){3}[0-9x•*·●]{1,7}\s*$/i;
 
   // f: { tag, type, autocomplete, name, id, placeholder, label }. Returns { kind, tagged } or null;
-  // `tagged` is true when an autocomplete token said so (heuristic matches need a card number nearby).
+  // `tagged` is true when an autocomplete token said so (heuristic matches need a card number nearby);
+  // `weak` marks a bare Month / Year match; `mask` a number found only by its digit-mask placeholder.
   function cardFieldKind(f) {
     if (!f || typeof f !== "object") return null;
     const tag = String(f.tag || "").toLowerCase();
@@ -142,11 +147,55 @@
     for (const t of tokens) if (Object.prototype.hasOwnProperty.call(CC_TOKENS, t)) return { kind: CC_TOKENS[t], tagged: true };
     // Fields that say what else they are (a login, an address, a one-time code) are never card fields.
     if (tokens.some((t) => /^(username|email|current-password|new-password|one-time-code|street-address|postal-code|tel)$/.test(t))) return null;
-    const hint = [f.name, f.id, f.placeholder, f.label].map((s) => String(s || "").slice(0, 200)).join(" ").replace(/[_-]+/g, " ");
-    for (const [kind, re] of CC_HINTS) {
-      if (re.test(hint)) return type === "password" && kind !== "csc" ? null : { kind, tagged: false };
+    // camelCase and _ / - split into words: "cardCvc", "txtCVV", "creditCardNumber".
+    const hint = [f.name, f.id, f.placeholder, f.label].map((s) => String(s || "").slice(0, 200)).join(" ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+    // A box whose placeholder is the whole "MM / YY" is one expiry field, even when its label says "Expiry"
+    // (which the month rule would otherwise read as "Expiry MM").
+    if (type !== "password" && type !== "select" && /^\s*mm\s*[/-]\s*(yy|yyyy|aa|aaaa|jj|jjjj)\s*$/i.test(String(f.placeholder || "").slice(0, 40)) &&
+      !/(card|cc).?(number|num|no)\b|cvc|cvv|csc/i.test(hint)) {
+      return { kind: "exp", tagged: false };
+    }
+    for (const [kind, re, weak] of CC_HINTS) {
+      if (!re.test(hint)) continue;
+      if (type === "password" && kind !== "csc") return null;
+      return weak ? { kind, tagged: false, weak: true } : { kind, tagged: false };
+    }
+    if (type !== "password" && type !== "select" && CARD_MASK.test(String(f.placeholder || "").slice(0, 60))) {
+      return { kind: "number", tagged: false, mask: true };
     }
     return null;
+  }
+
+  // Which of one frame's card-field candidates count (rs: [{ kind, tagged, weak?, mask? }] -> [boolean]).
+  // Tagged fields always; heuristic ones only next to a card number. A digit-mask number counts only when
+  // an expiry or CVC field is in the same group too (groups: the field's <form> or any other key, parallel to
+  // rs; all one group when left out). A bare "Month" / "Year" doesn't vouch for it.
+  function cardFieldsKept(rs, groups) {
+    const list = Array.isArray(rs) ? rs : [];
+    const groupOf = (k) => (Array.isArray(groups) ? groups[k] : 0);
+    const vouchers = new Set();
+    list.forEach((r, k) => {
+      if (r && (r.kind === "exp" || r.kind === "csc" || ((r.kind === "month" || r.kind === "year") && !r.weak))) vouchers.add(groupOf(k));
+    });
+    const vouched = (k) => vouchers.has(groupOf(k));
+    const hasNumber = list.some((r, k) => r && r.kind === "number" && (!r.mask || vouched(k)));
+    return list.map((r, k) => !!r && (r.mask ? vouched(k) : r.tagged === true || hasNumber));
+  }
+
+  // ---------- one-time (2FA) code fields ----------
+  // Name / id / placeholder hints, and stricter ones for the field's label / aria-label (a label says more, so
+  // it must name a code: never a bare "code", "passcode", "promo code" or "postcode").
+  const OTP_HINT = /otp|totp|2fa|mfa|verification|security.?code|one.?time|two.?factor|twofactor|authenticator|auth.?code\b/i;
+  const OTP_LABEL = /\b(otp|totp|2fa|mfa)\b|two.?factor|authenticator|authentication.{0,24}code|verification.?code|one.?time.?(pass)?(code|password|pin)|\b2.?step.{0,12}code/i;
+  // f: { autocomplete, name, id, placeholder, labels: [label / aria-label texts] } -> boolean.
+  function otpField(f) {
+    if (!f || typeof f !== "object") return false;
+    if (String(f.autocomplete || "").toLowerCase().split(/\s+/).includes("one-time-code")) return true;
+    const hint = [f.name, f.id, f.placeholder].map((s) => String(s || "").slice(0, 200)).join(" ");
+    if (OTP_HINT.test(hint)) return true;
+    const labels = Array.isArray(f.labels) ? f.labels.slice(0, 8) : [];
+    return labels.some((t) => typeof t === "string" && OTP_LABEL.test(t.slice(0, 200)));
   }
 
   // Checks the app's fill_card reply. Returns a fresh { title, name, number, month, year, csc } or null.
@@ -571,7 +620,7 @@
     saveCheckAction, offerKind,
     COLOR_KEYS, CSS_VARS, DEFAULT_THEMES, validateTheme, resolveTheme, applyTheme, themeReplyAction, sameTheme,
     shouldSuggest, suggestPosition, rectsOverlap,
-    cardFieldKind, validCardReply, cardFieldValue, pickOption,
+    cardFieldKind, cardFieldsKept, validCardReply, cardFieldValue, pickOption, otpField,
     normalizeHost, publicSuffix, registrableDomain, sameSite, secureOrigin, fillTargetOk,
     validCustomFields, hostList, MAX_SITE_LIST,
     PROTOCOL, MIN_APP_PROTOCOL, APP_VERSION_FOR_PROTOCOL, appStatus,

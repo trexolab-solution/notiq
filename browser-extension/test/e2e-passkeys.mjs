@@ -82,6 +82,18 @@ async function mockNative(replies) {
     };
     try { chrome.runtime.sendNativeMessage = fake; } catch {}
     if (chrome.runtime.sendNativeMessage !== fake) Object.defineProperty(chrome.runtime, "sendNativeMessage", { value: fake, configurable: true, writable: true });
+    // Passkey ops use a native port (one message, one reply).
+    const connect = () => {
+      const on = { msg: [], disc: [] };
+      return {
+        onMessage: { addListener: (fn) => on.msg.push(fn) },
+        onDisconnect: { addListener: (fn) => on.disc.push(fn) },
+        postMessage: (msg) => fake("", msg, (r) => on.msg.forEach((fn) => fn(r))),
+        disconnect: () => {},
+      };
+    };
+    try { chrome.runtime.connectNative = connect; } catch {}
+    if (chrome.runtime.connectNative !== connect) Object.defineProperty(chrome.runtime, "connectNative", { value: connect, configurable: true, writable: true });
     return true;
   })()`);
 }

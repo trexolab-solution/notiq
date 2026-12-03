@@ -125,7 +125,12 @@ function fakeWindow({ origin = "https://www.github.com", active = true } = {}) {
   class CredentialsContainer {}
   CredentialsContainer.prototype.create = function create(o) { native.create.push(o); return Promise.resolve("native-create"); };
   CredentialsContainer.prototype.get = function get(o) { native.get.push(o); return Promise.resolve("native-get"); };
-  class PublicKeyCredential {}
+  class PublicKeyCredential {
+    static isUserVerifyingPlatformAuthenticatorAvailable() { return Promise.resolve(win.platformUV === true); }
+    static getClientCapabilities() {
+      return Promise.resolve({ conditionalGet: true, userVerifyingPlatformAuthenticator: win.platformUV === true, passkeyPlatformAuthenticator: win.platformUV === true });
+    }
+  }
   class AuthenticatorAttestationResponse {}
   class AuthenticatorAssertionResponse {}
   const win = {
@@ -143,7 +148,7 @@ function fakeWindow({ origin = "https://www.github.com", active = true } = {}) {
     inject(data, extra) { for (const fn of [...listeners]) fn({ source: {}, origin, data, ...extra }); },
     native,
     ArrayBuffer, Uint8Array, DOMException, TypeError, Error, Promise, Object, Array, String, Number, Math, JSON, Map, Set,
-    btoa, atob, setTimeout,
+    btoa, atob, setTimeout, clearTimeout,
   };
   win.window = win;
   win.globalThis = win;
@@ -158,12 +163,17 @@ function loadPage(win) {
 }
 
 // The bridge side of the channel, answering each request with `answer(request)`.
-function fakeBridge(win, answer) {
+// `seen.aborts` collects the page's abort notices. With `ack`, each request is acked at once (like the real bridge).
+function fakeBridge(win, answer, { ack = true } = {}) {
   const seen = [];
+  seen.aborts = [];
   win.addEventListener("message", (e) => {
     const d = e.data;
-    if (e.source !== win.self || !d || d.tag !== "notiq-passkey" || d.dir !== "req") return;
+    if (e.source !== win.self || !d || d.tag !== "notiq-passkey") return;
+    if (d.dir === "abort") { seen.aborts.push(d.id); return; }
+    if (d.dir !== "req") return;
     seen.push(d);
+    if (ack) win.postMessage({ tag: "notiq-passkey", dir: "ack", id: d.id }, win.location.origin);
     const res = answer(d);
     if (res) win.postMessage({ ...res, tag: "notiq-passkey", dir: "res", id: d.id }, win.location.origin);
   });
@@ -287,7 +297,7 @@ test("bridge: forwards a request made right after a user gesture and returns the
   const got = answers(win);
   win.postMessage(req(), win.location.origin);
   await sleep(60);
-  assert.deepEqual(sent.map(plain), [{ type: "passkey", kind: "get", options: { challenge: "AAAA" }, ancestors: [] }]);
+  assert.deepEqual(sent.map(plain), [{ type: "passkey", kind: "get", id: "get-abc123", options: { challenge: "AAAA" }, ancestors: [] }]);
   assert.deepEqual(got.map(plain), [{ ok: true, credential: { credentialId: "YQ" }, tag: "notiq-passkey", dir: "res", id: "get-abc123" }]);
 });
 
@@ -321,4 +331,308 @@ test("bridge: only `excluded` is passed on as an error; everything else falls ba
   win.postMessage(req({ id: "get-1" }), win.location.origin);
   await sleep(60);
   assert.deepEqual(got.map((d) => [d.id, d.error || (d.fallback && "fallback")]).sort(), [["create-1", "excluded"], ["get-1", "fallback"]]);
+});
+
+// ---------- page script: abort, ack, cross-realm buffers, "is there a platform authenticator?" ----------
+test("page script: an abort is passed on to the bridge with the request's id", async () => {
+  const win = fakeWindow();
+  const creds = loadPage(win);
+  const seen = fakeBridge(win, () => null); // acks, never answers
+  const ac = new AbortController();
+  const p = creds.create({ ...createArgs(), signal: ac.signal });
+  await sleep(5);
+  ac.abort();
+  await assert.rejects(p, (e) => e.name === "AbortError");
+  await sleep(5);
+  assert.deepEqual(seen.aborts, [seen[0].id]);
+  assert.equal(win.native.create.length, 0);
+});
+
+test("page script: without an ack from the bridge the browser's own create runs", async () => {
+  const win = fakeWindow();
+  const creds = loadPage(win);
+  const seen = fakeBridge(win, () => null, { ack: false }); // the bridge isn't there
+  const args = createArgs();
+  const t0 = Date.now();
+  assert.equal(await creds.create(args), "native-create");
+  assert.ok(Date.now() - t0 >= 900, "waited for the ack");
+  assert.equal(win.native.create[0], args);
+  assert.equal(seen.length, 1);
+});
+
+test("page script: an acked request waits past the ack timeout for its answer", async () => {
+  const win = fakeWindow();
+  const creds = loadPage(win);
+  fakeBridge(win, () => null);
+  const p = creds.get({ publicKey: { challenge: bytes("abc") } });
+  const r = await Promise.race([p, sleep(1200).then(() => "pending")]);
+  assert.equal(r, "pending");
+  assert.equal(win.native.get.length, 0);
+});
+
+test("page script: buffers from another realm (an iframe's ArrayBuffer) are accepted", async () => {
+  const win = fakeWindow();
+  const creds = loadPage(win);
+  const seen = fakeBridge(win, () => ({ fallback: true }));
+  const foreign = vm.runInNewContext("new Uint8Array([99, 104, 97, 108]).buffer"); // "chal"
+  assert.equal(foreign instanceof ArrayBuffer, false, "really from another realm");
+  await creds.get({ publicKey: { challenge: foreign, rpId: "github.com" } });
+  assert.equal(seen.length, 1, "went to Notiq, not straight to the browser");
+  assert.equal(seen[0].options.challenge, b64u("chal"));
+  // Not a buffer at all: the browser handles it (and rejects it).
+  const before = win.native.get.length;
+  await creds.get({ publicKey: { challenge: { byteLength: 4 } } });
+  assert.equal(win.native.get.length, before + 1);
+  assert.equal(seen.length, 1);
+});
+
+test("isUVPAA: true when the browser has one, else Notiq's answer for this frame", async () => {
+  const setup = (answer, platformUV = false) => {
+    const win = fakeWindow();
+    win.platformUV = platformUV;
+    loadPage(win);
+    const seen = fakeBridge(win, (d) => (d.kind === "caps" ? answer : null));
+    return { win, seen };
+  };
+  let { win, seen } = setup({ ok: true, available: true });
+  assert.equal(await win.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].kind, "caps");
+  assert.ok(seen[0].id.startsWith("caps-"));
+  // A yes is kept for the page.
+  assert.equal(await win.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), true);
+  assert.equal(seen.length, 1);
+
+  ({ win, seen } = setup({ ok: true, available: false }));
+  assert.equal(await win.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), false);
+  ({ win, seen } = setup({ fallback: true }));
+  assert.equal(await win.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), false);
+
+  ({ win, seen } = setup({ ok: true, available: false }, true));
+  assert.equal(await win.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), true);
+  assert.equal(seen.length, 0, "the browser's own yes needs no question");
+});
+
+test("getClientCapabilities: the platform-authenticator flags only; conditional mediation untouched", async () => {
+  const win = fakeWindow();
+  loadPage(win);
+  fakeBridge(win, (d) => (d.kind === "caps" ? { ok: true, available: true } : null));
+  assert.deepEqual(plain(await win.PublicKeyCredential.getClientCapabilities()),
+    { conditionalGet: true, userVerifyingPlatformAuthenticator: true, passkeyPlatformAuthenticator: true });
+  const no = fakeWindow();
+  loadPage(no);
+  fakeBridge(no, (d) => (d.kind === "caps" ? { ok: true, available: false } : null));
+  assert.deepEqual(plain(await no.PublicKeyCredential.getClientCapabilities()),
+    { conditionalGet: true, userVerifyingPlatformAuthenticator: false, passkeyPlatformAuthenticator: false });
+});
+
+// ---------- bridge: ack, caps, abort ----------
+test("bridge: acks every request at once; caps needs no gesture and passes only a yes/no", async () => {
+  const win = fakeWindow({ active: false });
+  const sent = loadBridge(win, (m) => (m.type === "passkey_caps" ? { available: true, extra: "x" } : { ok: true }));
+  const all = [];
+  win.addEventListener("message", (e) => { if (e.data && e.data.dir !== "req") all.push(plain(e.data)); });
+  win.postMessage({ tag: "notiq-passkey", dir: "req", id: "caps-1", kind: "caps", options: {} }, win.location.origin);
+  await sleep(60);
+  assert.deepEqual(sent.map(plain), [{ type: "passkey_caps", ancestors: [] }]);
+  assert.deepEqual(all, [{ tag: "notiq-passkey", dir: "ack", id: "caps-1" },
+    { ok: true, available: true, tag: "notiq-passkey", dir: "res", id: "caps-1" }]);
+});
+
+test("bridge: an abort is forwarded only for a request it forwarded, once", async () => {
+  const win = fakeWindow();
+  const sent = loadBridge(win, () => null);
+  win.chrome.runtime.sendMessage = (msg) => { sent.push(msg); }; // the background never answers here
+  win.postMessage({ tag: "notiq-passkey", dir: "abort", id: "get-never" }, win.location.origin);
+  win.postMessage(req(), win.location.origin);
+  await sleep(20);
+  win.inject({ tag: "notiq-passkey", dir: "abort", id: "get-abc123" }); // another frame: ignored
+  win.postMessage({ tag: "notiq-passkey", dir: "abort", id: "get-abc123" }, win.location.origin);
+  win.postMessage({ tag: "notiq-passkey", dir: "abort", id: "get-abc123" }, win.location.origin);
+  await sleep(20);
+  assert.deepEqual(sent.map((m) => [m.type, m.id]), [["passkey", "get-abc123"], ["passkey_abort", "get-abc123"]]);
+});
+
+// ---------- background.js: the passkey part, in a fake service worker ----------
+function event() {
+  const fns = [];
+  return { addListener: (fn) => fns.push(fn), fire: (...a) => fns.map((fn) => fn(...a)) };
+}
+function storageArea(init = {}) {
+  const data = { ...init };
+  return {
+    data,
+    async get(keys) {
+      if (keys === null || keys === undefined) return { ...data };
+      if (typeof keys === "string") return keys in data ? { [keys]: data[keys] } : {};
+      if (Array.isArray(keys)) return Object.fromEntries(keys.filter((k) => k in data).map((k) => [k, data[k]]));
+      return Object.fromEntries(Object.entries(keys).map(([k, d]) => [k, k in data ? data[k] : d]));
+    },
+    async set(o) { Object.assign(data, JSON.parse(JSON.stringify(o))); },
+    async remove(keys) { for (const k of [].concat(keys)) delete data[k]; },
+  };
+}
+const EXT_ID = "notiq-test-id";
+function bootWorker({ local = {} } = {}) {
+  const ports = [];
+  const oneShot = [];
+  const onMessage = event(), onRemoved = event(), onUpdated = event();
+  const chrome = {
+    runtime: {
+      id: EXT_ID, lastError: undefined, onMessage, getManifest: () => ({ version: "0.0.0-test" }),
+      getURL: (p) => `chrome-extension://${EXT_ID}/${p}`,
+      sendNativeMessage: (_h, msg, cb) => { oneShot.push(plain(msg)); queueMicrotask(() => cb({ ok: true })); },
+      connectNative: (host) => {
+        const p = { host, sent: [], disconnected: false, onMessage: event(), onDisconnect: event(),
+          postMessage(m) { p.sent.push(plain(m)); }, disconnect() { p.disconnected = true; } };
+        ports.push(p);
+        return p;
+      },
+    },
+    storage: { session: storageArea(), local: storageArea(local), onChanged: event() },
+    tabs: { onRemoved, onUpdated, query: async () => [], sendMessage: () => {} },
+    commands: { onCommand: event() },
+    action: { openPopup: async () => {} },
+  };
+  // Timers never fire here (the 150 s wait is not under test).
+  const ctx = vm.createContext({ chrome, crypto: globalThis.crypto, URL, TextEncoder, btoa, queueMicrotask, console,
+    setTimeout: () => 0, clearTimeout: () => {} });
+  vm.runInContext(read("shared.js"), ctx);
+  vm.runInContext(read("passkeys.js"), ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const sender = ({ tabId = 7, url = "https://www.github.com/login", frameId = 0, incognito = false, documentId } = {}) =>
+    ({ id: EXT_ID, url, frameId, documentId, tab: { id: tabId, url, active: true, incognito } });
+  // A content-script message; resolves with the answer, or "none" when nobody answers.
+  const send = (msg, from = {}) => new Promise((resolve) => {
+    let async = false;
+    for (const r of onMessage.fire(msg, sender(from), (x) => resolve(plain(x)))) if (r === true) async = true;
+    if (!async) setTimeout(() => resolve("none"), 20);
+  });
+  return { ports, oneShot, send, onRemoved, onUpdated };
+}
+const getMsg = (id = "get-abc123") => ({ type: "passkey", kind: "get", id, options: { challenge: "AAAA", rpId: "github.com", allow: [] }, ancestors: null });
+const GOOD_GET = { ok: true, credentialId: "YQ", authenticatorData: "AAAA", signature: "MEUC", userHandle: "" };
+const settle = () => sleep(10);
+const cancelsOf = (sw) => sw.oneShot.filter((m) => m.op === "passkey_cancel");
+
+test("worker: a request goes over a native port with a fresh cancel token, one per tab", async () => {
+  const sw = bootWorker();
+  const first = sw.send(getMsg());
+  await settle();
+  assert.equal(sw.ports.length, 1);
+  const req1 = sw.ports[0].sent[0];
+  assert.equal(req1.op, "passkey_get");
+  assert.equal(req1.origin, "https://www.github.com");
+  assert.match(req1.cancel, /^[0-9a-f]{32}$/);
+  assert.equal(JSON.stringify(req1).includes("get-abc123"), false, "the page's id never reaches the app");
+  // The tab's slot is taken: a second request falls back at once.
+  assert.deepEqual(await sw.send(getMsg("get-second")), { fallback: true });
+  sw.ports[0].onMessage.fire(GOOD_GET);
+  const r = await first;
+  assert.equal(r.ok, true);
+  assert.equal(sw.ports[0].disconnected, true, "one reply, then the port is closed");
+  // Free again, with a new token.
+  const again = sw.send(getMsg("get-third"));
+  await settle();
+  assert.notEqual(sw.ports[1].sent[0].cancel, req1.cancel);
+  sw.ports[1].onMessage.fire(GOOD_GET);
+  assert.equal((await again).ok, true);
+});
+
+test("worker: a host that goes away answers fallback and frees the slot", async () => {
+  const sw = bootWorker();
+  const p = sw.send(getMsg());
+  await settle();
+  sw.ports[0].onDisconnect.fire();
+  assert.deepEqual(await p, { fallback: true });
+  const next = sw.send(getMsg("get-next"));
+  await settle();
+  assert.equal(sw.ports.length, 2);
+  sw.ports[1].onMessage.fire(GOOD_GET);
+  await next;
+});
+
+test("worker: an abort frees the slot at once and cancels the app request with the worker's token", async () => {
+  const sw = bootWorker();
+  const pending = sw.send(getMsg());
+  await settle();
+  const token = sw.ports[0].sent[0].cancel;
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-abc123" }), { ok: true });
+  assert.deepEqual(await pending, { fallback: true });
+  assert.equal(sw.ports[0].disconnected, true);
+  await settle();
+  assert.deepEqual(cancelsOf(sw).map((m) => m.cancel), [token]);
+  // The slot is free: the next click goes to Notiq again.
+  const next = sw.send(getMsg("get-next"));
+  await settle();
+  assert.equal(sw.ports.length, 2);
+  sw.ports[1].onMessage.fire(GOOD_GET);
+  assert.equal((await next).ok, true);
+});
+
+test("worker: another tab, another frame or a wrong id cannot cancel a request", async () => {
+  const sw = bootWorker();
+  const pending = sw.send(getMsg(), { documentId: "doc-1" });
+  await settle();
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-abc123" }, { tabId: 8, documentId: "doc-1" }), { ok: false });
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-abc123" }, { frameId: 3, documentId: "doc-1" }), { ok: false });
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-other" }, { documentId: "doc-1" }), { ok: false });
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-abc123" }, { documentId: "doc-2" }), { ok: false }, "a later document");
+  // A token never comes from the page.
+  assert.deepEqual(await sw.send({ type: "passkey_abort", id: "get-abc123", cancel: "f".repeat(32) }, { tabId: 8 }), { ok: false });
+  await settle();
+  assert.equal(cancelsOf(sw).length, 0);
+  assert.equal(sw.ports[0].disconnected, false);
+  sw.ports[0].onMessage.fire(GOOD_GET);
+  assert.equal((await pending).ok, true);
+});
+
+test("worker: closing the tab, reloading it or leaving the site cancels; a same-origin URL change does not", async () => {
+  let sw = bootWorker();
+  let p = sw.send(getMsg());
+  await settle();
+  sw.onRemoved.fire(7, {});
+  assert.deepEqual(await p, { fallback: true });
+  await settle();
+  assert.equal(cancelsOf(sw).length, 1);
+
+  sw = bootWorker();
+  p = sw.send(getMsg());
+  await settle();
+  sw.onUpdated.fire(9, { status: "loading" }); // another tab
+  sw.onUpdated.fire(7, { title: "x" });
+  sw.onUpdated.fire(7, { status: "loading", url: "https://www.github.com/settings/security" }); // same site (pushState)
+  await settle();
+  assert.equal(cancelsOf(sw).length, 0);
+  sw.onUpdated.fire(7, { status: "loading" }); // reload
+  assert.deepEqual(await p, { fallback: true });
+  await settle();
+  assert.equal(cancelsOf(sw).length, 1);
+
+  sw = bootWorker();
+  p = sw.send(getMsg());
+  await settle();
+  sw.onUpdated.fire(7, { status: "loading", url: "https://evil.example/" });
+  assert.deepEqual(await p, { fallback: true });
+});
+
+test("worker: caps says yes only where a request would be taken", async () => {
+  const caps = { type: "passkey_caps", ancestors: null };
+  assert.deepEqual(await bootWorker().send(caps), { available: true });
+  assert.deepEqual(await bootWorker({ local: { passkeys: false } }).send(caps), { available: false }, "setting off");
+  assert.deepEqual(await bootWorker().send(caps, { incognito: true }), { available: false }, "private window, not allowed");
+  assert.deepEqual(await bootWorker({ local: { incognitoAllowed: true } }).send(caps, { incognito: true }), { available: true });
+  assert.deepEqual(await bootWorker().send(caps, { url: "http://github.com/" }), { available: false }, "not https");
+  assert.deepEqual(await bootWorker().send(caps, { frameId: 2 }), { available: false }, "subframe with unknown ancestors");
+});
+
+test("worker: an abort or a closed tab right after the request, before its checks finish, still cancels it", async () => {
+  for (const giveUp of [(sw) => sw.send({ type: "passkey_abort", id: "get-abc123" }), (sw) => sw.onRemoved.fire(7, {})]) {
+    const sw = bootWorker();
+    const pending = sw.send(getMsg());
+    await giveUp(sw); // no settle: the worker is still checking the frame
+    assert.deepEqual(await pending, { fallback: true });
+    await settle();
+    assert.equal(sw.ports.length, 0, "the app is never asked");
+  }
 });

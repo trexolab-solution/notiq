@@ -307,3 +307,23 @@ test("toolbar fill: with fillkit.js in the frame, its deepQuery is used (the in-
   assert.equal(probe.password, true);
   assert.ok(used > 0);
 });
+
+test("toolbar fill: a 2FA page's code goes into twofactor_token-style fields, never into a promo / post code box", () => {
+  const sw = boot();
+  const run = (attrs, withShared) => {
+    const field = new FakeInput(attrs);
+    const ctx = frameCtx(box("DOC", [field]));
+    if (withShared) vm.runInContext(SHARED, ctx); // the content script's NotiqShared, as in a real frame
+    const n = vm.runInContext(`(${sw.ctx.fillPage.toString()})`, ctx)("accounts.example.com",
+      { username: "", password: "", code: "123456" }, { top: "https://accounts.example.com", allowed: ["https://accounts.example.com"] });
+    return { n, value: field.value };
+  };
+  for (const withShared of [true, false]) {
+    for (const attrs of [{ name: "twofactor_token" }, { name: "two_factor_token" }, { id: "twoFactorCode" }, { placeholder: "Authenticator code" }]) {
+      assert.deepEqual(run(attrs, withShared), { n: 1, value: "123456" }, `${JSON.stringify(attrs)} shared=${withShared}`);
+    }
+    for (const attrs of [{ name: "code" }, { name: "promo_code" }, { name: "postcode" }, { name: "passcode" }]) {
+      assert.deepEqual(run(attrs, withShared), { n: 0, value: "" }, `${JSON.stringify(attrs)} shared=${withShared}`);
+    }
+  }
+});

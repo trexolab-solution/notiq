@@ -1,23 +1,34 @@
 import { useState } from "react";
-import { FingerprintPattern, X } from "lucide-react";
+import { FingerprintPattern, Trash2 } from "lucide-react";
+import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { RowIconButton, useAnnouncer, useListFocus } from "./ListEditor";
-import { useEntryReadOnly } from "./entryContext";
+import { useAnnouncer, useListFocus } from "./ListEditor";
+import { useEntryContext } from "./entryContext";
+import { setEntryEditing } from "../../lib/entryUi";
+import { useAppStore } from "../../store";
 import { passkeyLabel, withoutPasskey, type StoredPasskey } from "../../lib/passkeyEntry";
 
 const fmtDate = (ms: number) => (ms > 0 ? new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 
 /**
  * Passkeys saved on this login through the browser extension (experimental). Read-only: site, user and date;
- * a passkey can only be deleted here (its private key is never shown). Deleting it does not remove it from the
- * site's account settings.
+ * a passkey can only be removed here (its private key is never shown). Remove is offered while viewing too: it
+ * switches the entry to Edit mode, and saving makes it final. It does not remove the passkey from the site's
+ * account settings.
  */
 export function PasskeysList({ value, onChange }: { value: StoredPasskey[]; onChange: (next: StoredPasskey[]) => void }) {
-  const readOnly = useEntryReadOnly();
+  const entry = useEntryContext();
   const [doomed, setDoomed] = useState<StoredPasskey | null>(null);
   const { rootRef, focusAfter } = useListFocus();
   const { announce, region } = useAnnouncer();
-  // The live region stays mounted so "Passkey deleted" is still read when the last one goes.
+  const askToRemove = (p: StoredPasskey) => {
+    if (entry?.readOnly) {
+      useAppStore.getState().makeTabPermanent(entry.tabId);
+      setEntryEditing(entry.tabId, true);
+    }
+    setDoomed(p);
+  };
+  // The live region stays mounted so "Passkey removed" is still read when the last one goes.
   if (!value.length) return region;
   return (
     <div ref={rootRef}>
@@ -34,25 +45,25 @@ export function PasskeysList({ value, onChange }: { value: StoredPasskey[]; onCh
                 {[passkeyLabel(p), fmtDate(p.created) && `added ${fmtDate(p.created)}`].filter(Boolean).join(" · ")}
               </span>
             </span>
-            {!readOnly && (
-              <RowIconButton danger label={`Delete the passkey for ${passkeyLabel(p)} on ${p.rpId}`} tooltip="Delete this passkey"
-                             icon={<X size={13} />} onClick={() => setDoomed(p)} />
-            )}
+            <Button size="sm" variant="danger" icon={<Trash2 size={13} />} className="shrink-0"
+                    aria-label={`Remove the passkey for ${passkeyLabel(p)} on ${p.rpId}`} onClick={() => askToRemove(p)}>
+              Remove
+            </Button>
           </li>
         ))}
       </ul>
       {doomed && (
         <ConfirmDialog
-          title="Delete passkey?"
-          message={`You won't be able to sign in to ${doomed.rpId} as ${passkeyLabel(doomed)} with this passkey any more. Remove it from the site's security settings too.`}
-          confirmLabel="Delete"
+          title="Remove passkey?"
+          message={`The passkey for ${passkeyLabel(doomed)} on ${doomed.rpId} is removed when this item is saved. Until then, Cancel keeps it. The site still lists it, so remove it in the site's security settings too.`}
+          confirmLabel="Remove"
           danger
           onConfirm={() => {
             const i = value.indexOf(doomed);
             onChange(withoutPasskey(value, doomed.rpId, doomed.credentialId));
             setDoomed(null);
             focusAfter({ index: Math.max(0, i), selector: "button" });
-            announce(`Passkey for ${doomed.rpId} deleted`);
+            announce(`Passkey for ${doomed.rpId} removed. Save to keep the change`);
           }}
           onCancel={() => setDoomed(null)}
         />

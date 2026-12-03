@@ -158,4 +158,17 @@ describe("prompt state machine: passkeys", () => {
     const create = run(IDLE, start(createJob()), { type: "passkeyTargetsScanned", logins: [], excluded: false }).state;
     expect(replies(run(create, { type: "deny" }).effects)).toEqual([{ error: "denied" }]);
   });
+
+  it("a cancel from the extension (the page aborted) closes any passkey stage without an answer", () => {
+    const get = run(IDLE, start(getJob("g9")), { type: "passkeysScanned", passkeys: [{ path: "/a", rel: "a", title: "A", passkey: pk() }] }).state;
+    const create = run(IDLE, start(createJob("c9")), { type: "passkeyTargetsScanned", logins: [], excluded: false }).state;
+    const locked = run(IDLE, start(createJob("c8"), false)).state;
+    for (const [state, id] of [[get, "g9"], [create, "c9"], [locked, "c8"]] as const) {
+      expect(run(state, { type: "cancel", id: "other" }).state).toBe(state);
+      const r = run(state, { type: "cancel", id });
+      expect(r.state).toEqual(IDLE);
+      expect(replies(r.effects)).toEqual([]);
+      expect(r.effects.some((e) => e.kind === "finish")).toBe(true);
+    }
+  });
 });

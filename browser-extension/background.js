@@ -152,8 +152,13 @@ function fillPage(host, cred, scope) {
   const pw = all.find((i) => i.type === "password");
   const textual = (i) => ["text", "email", "tel", ""].includes(i.type) || !i.type;
   let n = 0;
-  const otpLike = (i) => i.autocomplete === "one-time-code" ||
-    /otp|totp|2fa|mfa|verification|security.?code|one.?time/i.test(`${i.name} ${i.id} ${i.placeholder}`);
+  // Same rule as the in-page icon (NotiqShared.otpField: name / id / placeholder and the field's labels).
+  const NSq = globalThis.NotiqShared;
+  const otpLike = (i) => (NSq && typeof NSq.otpField === "function"
+    ? NSq.otpField({ autocomplete: i.getAttribute("autocomplete") || "", name: i.name, id: i.id, placeholder: i.placeholder,
+      labels: FKq && typeof FKq.describeField === "function" ? FKq.describeField(i) : [] })
+    : i.autocomplete === "one-time-code" ||
+      /otp|totp|2fa|mfa|verification|security.?code|one.?time|two.?factor|twofactor|authenticator|auth.?code\b/i.test(`${i.name} ${i.id} ${i.placeholder}`));
   // Split code boxes: 4–8 consecutive single-character inputs.
   let boxes = null;
   {
@@ -356,7 +361,8 @@ async function fillActiveTab(account) {
 
 // ---------- requests from the in-page content script ----------
 // Top frame: everything. Same-site subframes (checked against the tab's real
-// URL): only "fill", "capture" and "fillCard".
+// URL): only "fill", "capture" and "fillCard". (fillIdentity / identities and the reuse / hide-site messages
+// have listeners of their own further down, with the same frameAllowed check.)
 const fillsInFlight = new Set();
 const savesInFlight = new Set();
 const pendingKey = (tabId) => `pending:${tabId}`;
@@ -930,11 +936,12 @@ async function fillIdentityForSender(sender, msg) {
   }
 }
 
-// The menu: Notiq > Fill login · Fill 2FA code · Fill identity > (titles…, Choose identity…) · Generate password.
+// The menu: Notiq > Fill login · Fill 2FA code · Fill card · Fill address / identity > (titles…, Choose identity…) ·
+// Generate password.
 // Chromium's contextMenus and Firefox's menus share this API.
 const MENUS = (globalThis.chrome && (chrome.menus || chrome.contextMenus)) || null;
 const MENU = Object.freeze({
-  root: "nq-root", login: "nq-login", code: "nq-code", identity: "nq-identity", choose: "nq-identity-choose",
+  root: "nq-root", login: "nq-login", code: "nq-code", card: "nq-card", identity: "nq-identity", choose: "nq-identity-choose",
   sep: "nq-identity-sep", generate: "nq-generate",
 });
 const MENU_IDENTITY = "nq-identity:"; // + index into the stored list
@@ -986,7 +993,8 @@ async function buildMenus() {
   await menuAdd({ id: MENU.root, title: "Notiq" });
   await menuAdd({ id: MENU.login, parentId: MENU.root, title: "Fill login" });
   await menuAdd({ id: MENU.code, parentId: MENU.root, title: "Fill 2FA code" });
-  await menuAdd({ id: MENU.identity, parentId: MENU.root, title: "Fill identity" });
+  await menuAdd({ id: MENU.card, parentId: MENU.root, title: "Fill card" });
+  await menuAdd({ id: MENU.identity, parentId: MENU.root, title: "Fill address / identity" });
   await menuAdd({ id: MENU.generate, parentId: MENU.root, title: "Generate password" });
   await chrome.storage.session.remove(IDENTITY_MENU_KEY); // removeAll dropped the old title items too
   await setIdentityMenu([]);
@@ -1039,6 +1047,7 @@ async function onMenuClick(info, tab) {
   let msg = null;
   if (id === MENU.login) msg = { action: "login" };
   else if (id === MENU.code) msg = { action: "code" };
+  else if (id === MENU.card) msg = { action: "card" };
   else if (id === MENU.generate) msg = { action: "generate" };
   else if (id === MENU.choose || id === MENU.identity) msg = { action: "chooseIdentity" };
   else if (id.startsWith(MENU_IDENTITY)) {
@@ -1210,7 +1219,66 @@ const PASSKEY_SETTING = "passkeys";
 const PASSKEY_SCRIPT_IDS = ["notiq-passkey-page", "notiq-passkey-bridge"];
 const PASSKEY_MATCHES = ["https://*/*", "http://localhost/*"];
 const PASSKEY_MAX_MESSAGE = 40 * 1024;
-const passkeysInFlight = new Set();
+const PASSKEY_PAGE_ID = /^(create|get)-[A-Za-z0-9-]{1,64}$/;
+// Longest wait for the app: a launch (12 s) plus the prompt's 90 s, with room to spare.
+const PASSKEY_WAIT_MS = 150 * 1000;
+// One passkey request per tab: tabId → { token, frameId, documentId, pageId, origin, cancelled, stop }.
+// `token` is this worker's own random cancel token for the app; the page never sees it.
+const passkeysInFlight = new Map();
+
+function passkeyToken() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+// Asks the app over a native port: an open port keeps this service worker alive while the user reads the
+// prompt (a one-shot sendNativeMessage may not). One message, one reply, then the port is closed.
+function askPasskey(msg, rec) {
+  const rt = chrome.runtime;
+  if (typeof rt.connectNative !== "function") return ask(msg);
+  return new Promise((resolve) => {
+    let port = null;
+    let done = false;
+    let timer = null;
+    const finish = (res) => {
+      if (done) return;
+      done = true;
+      rec.stop = null;
+      if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+      try { if (port) port.disconnect(); } catch { /* already closed */ }
+      if (res && res.error === "incognito_off") noteIncognito(false).catch(() => {});
+      if (res && (res.error === "locked" || res.locked === true)) dropAllSteps().catch(() => {});
+      resolve(res || { error: "no_reply" });
+    };
+    rec.stop = () => finish({ error: "cancelled" });
+    timer = setTimeout(() => {
+      finish({ error: "timeout" });
+      ask({ op: "passkey_cancel", cancel: rec.token }).catch(() => {}); // the prompt must not outlive the wait
+    }, PASSKEY_WAIT_MS);
+    try {
+      port = rt.connectNative(HOST);
+      port.onMessage.addListener((res) => finish(res));
+      port.onDisconnect.addListener(() => {
+        const err = chrome.runtime.lastError; // read, so it isn't reported as unchecked
+        finish({ error: "no_host", detail: err && err.message });
+      });
+      port.postMessage({ ...msg, ext: EXT_VERSION, protocol: NotiqShared.PROTOCOL });
+    } catch {
+      finish({ error: "no_host" });
+    }
+  });
+}
+
+// The page gave up (AbortSignal), navigated away or closed the tab: free the tab's slot at once and have the app
+// drop the request, so its prompt closes and a stale approval can't store anything.
+function cancelPasskey(tabId, rec) {
+  if (!rec || rec.cancelled) return;
+  rec.cancelled = true;
+  if (passkeysInFlight.get(tabId) === rec) passkeysInFlight.delete(tabId);
+  if (rec.stop) rec.stop();
+  ask({ op: "passkey_cancel", cancel: rec.token }).catch(() => {});
+}
 
 async function passkeysOn() {
   try { return (await chrome.storage.local.get({ [PASSKEY_SETTING]: true }))[PASSKEY_SETTING] === true; } catch { return false; }
@@ -1240,36 +1308,80 @@ function syncPasskeyScripts() {
   return passkeySync;
 }
 
-async function passkeyForSender(sender, msg) {
-  const fallback = { fallback: true };
-  if (!NPK || !(await passkeysOn())) return fallback;
-  if (sender.tab.active === false || (await blockedTab(sender.tab))) return fallback;
+// Would a passkey request from this frame be taken by Notiq? The same checks as a request (setting, active tab,
+// private windows, origins, frame), without the request itself. Returns { top, frame } or null.
+async function passkeyFrame(sender, ancestors) {
+  if (!NPK || !(await passkeysOn())) return null;
+  if (sender.tab.active === false || (await blockedTab(sender.tab))) return null;
   const top = NPK.passkeyOrigin(sender.tab.url);
   const frame = NPK.passkeyOrigin(sender.url);
-  if (!top || !frame) return fallback;
-  if (typeof sender.origin === "string" && sender.origin !== frame.origin) return fallback;
-  if (!NPK.frameOk(sender.frameId, frame.origin, top.origin, msg.ancestors)) return fallback;
+  if (!top || !frame) return null;
+  if (typeof sender.origin === "string" && sender.origin !== frame.origin) return null;
+  if (!NPK.frameOk(sender.frameId, frame.origin, top.origin, ancestors)) return null;
+  return { top, frame };
+}
+
+async function passkeyForSender(sender, msg) {
+  const fallback = { fallback: true };
   const tabId = sender.tab.id;
-  if (passkeysInFlight.has(tabId)) return fallback;
-  const sent = NPK.appRequest(msg.kind, msg.options, frame);
-  if (sent.error) return fallback;
-  passkeysInFlight.add(tabId);
+  if (!NPK || passkeysInFlight.has(tabId)) return fallback;
+  // Recorded before anything is awaited, so an abort, a closed tab or a navigation always finds the request.
+  const top = NPK.passkeyOrigin(sender.tab.url);
+  const rec = {
+    token: passkeyToken(), frameId: sender.frameId, documentId: sender.documentId,
+    pageId: typeof msg.id === "string" && PASSKEY_PAGE_ID.test(msg.id) ? msg.id : "",
+    origin: top ? top.origin : "", cancelled: false, stop: null,
+  };
+  passkeysInFlight.set(tabId, rec);
   try {
-    return NPK.pageResult(msg.kind, await ask({ ...sent.req, ...inc(sender.tab) }), sent);
+    const where = await passkeyFrame(sender, msg.ancestors);
+    if (!where || rec.cancelled) return fallback;
+    const sent = NPK.appRequest(msg.kind, msg.options, where.frame);
+    if (sent.error) return fallback;
+    const res = await askPasskey({ ...sent.req, cancel: rec.token, ...inc(sender.tab) }, rec);
+    return rec.cancelled ? fallback : NPK.pageResult(msg.kind, res, sent);
   } finally {
-    passkeysInFlight.delete(tabId);
+    if (passkeysInFlight.get(tabId) === rec) passkeysInFlight.delete(tabId);
   }
+}
+
+// An abort from the bridge cancels only this tab's own request, from the same frame (and document), with the id
+// the page gave that request. Nothing the page sends can name another tab's request or the app's token.
+function passkeyAbort(sender, msg) {
+  const tabId = sender.tab.id;
+  const rec = passkeysInFlight.get(tabId);
+  if (!rec || !rec.pageId || typeof msg.id !== "string" || msg.id !== rec.pageId || rec.frameId !== sender.frameId) return false;
+  if (rec.documentId !== undefined && sender.documentId !== undefined && rec.documentId !== sender.documentId) return false;
+  cancelPasskey(tabId, rec);
+  return true;
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (!sender || sender.id !== chrome.runtime.id || !sender.tab) return false;
-  if (!msg || typeof msg !== "object" || msg.type !== "passkey") return false;
+  if (!msg || typeof msg !== "object" || (msg.type !== "passkey" && msg.type !== "passkey_abort" && msg.type !== "passkey_caps")) return false;
   if (typeof sender.tab.id !== "number" || sender.tab.id < 0 || typeof sender.url !== "string" || typeof sender.frameId !== "number") return false;
+  if (msg.type === "passkey_abort") { send({ ok: passkeyAbort(sender, msg) }); return false; }
+  if (msg.type === "passkey_caps") {
+    passkeyFrame(sender, msg.ancestors).then((w) => send({ available: !!w }), () => send({ available: false }));
+    return true;
+  }
   let len;
   try { len = JSON.stringify(msg).length; } catch { len = Infinity; }
   if ((msg.kind !== "create" && msg.kind !== "get") || len > PASSKEY_MAX_MESSAGE) { send({ fallback: true }); return false; }
   passkeyForSender(sender, msg).then(send, () => send({ fallback: true }));
   return true;
+});
+// The page is gone: a closed tab, a reload, or a load of another site. (A same-origin URL change, such as a
+// single-page app's pushState, keeps the request.)
+if (chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((tabId) => cancelPasskey(tabId, passkeysInFlight.get(tabId)));
+if (chrome.tabs && chrome.tabs.onUpdated) chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const rec = passkeysInFlight.get(tabId);
+  if (!rec || !info || info.status !== "loading") return;
+  if (typeof info.url === "string" && NPK) {
+    const o = NPK.passkeyOrigin(info.url);
+    if (o && o.origin === rec.origin) return;
+  }
+  cancelPasskey(tabId, rec);
 });
 if (chrome.storage && chrome.storage.onChanged) chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && Object.prototype.hasOwnProperty.call(changes, PASSKEY_SETTING)) syncPasskeyScripts();

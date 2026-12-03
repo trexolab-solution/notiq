@@ -1770,6 +1770,109 @@ try {
     check("toolbar fill: the closed root stays closed", await P(`document.getElementById("c4").shadowRoot === null`));
   }
 
+  // 32. Field recognition: 2FA labels, card fields (icons on every card box, mask numbers, frames), split /
+  //     formless address forms (own block scope)
+  {
+    const vals = (ids) => P(`(${JSON.stringify(ids)}).reduce((o, id) => (o[id] = document.getElementById(id).value, o), {})`);
+    const menuClickOn = async (pageName, menuItemId) => SW(`chrome.tabs.query({}).then((tabs) => {
+      const tab = tabs.find((t) => (t.url || "").includes(${JSON.stringify(pageName)})) || tabs.find((t) => t.active);
+      return onMenuClick({ menuItemId: ${JSON.stringify(menuItemId)}, frameId: 0, editable: true, pageUrl: ${JSON.stringify(await P("location.href"))} }, tab).then(() => true);
+    })`);
+    async function rightClick(id) {
+      const r = await P(`(() => { const e = document.getElementById(${JSON.stringify(id)}); e.scrollIntoView({block:"center"}); const r = e.getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y }, page);
+      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "right", clickCount: 1 }, page);
+      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "right", clickCount: 1 }, page);
+      await key("Escape", "Escape", 27);
+      await sleep(200);
+    }
+
+    // 2FA: Cloudflare-style twofactor_token and an aria-labelledby "Authenticator code" box; no promo / postcode / "Code".
+    await resetState();
+    await mockNative({ ...NATIVE, fill: { ...NATIVE.fill, code: "482916" } });
+    await load(`http://localhost:${PORT}/test-pages/otp-labels.html`);
+    check("2FA labels: icons on twofactor_token and the 'Authenticator code' box only",
+      !!(await iconFor("cf-token")) && !!(await iconFor("lab-code")) && !(await iconFor("promo")) && !(await iconFor("postcode")) &&
+      !(await iconFor("plain-code")) && ((await icons()) || []).length === 2, String(((await icons()) || []).length));
+    const oi = await iconFor("cf-token");
+    await mouseClick(oi.x, oi.y);
+    await waitFor(async () => (await P(`document.getElementById("cf-token").value`)) !== "", 3000);
+    const oc = (await calls()).map(bare);
+    check("2FA labels: one code-only fill, the code goes into twofactor_token",
+      oc.length === 1 && oc[0].intent === "code" && (await P(`document.getElementById("cf-token").value`)) === "482916", JSON.stringify(oc));
+
+    // Cards.
+    const CARDR = { ok: true, title: "Visa", name: "Ann Lee", number: "4242424242424242", exp_month: "08", exp_year: "2027", csc: "123" };
+    await resetState();
+    await mockNative({ ...NATIVE, fill_card: CARDR });
+    await load(`http://localhost:${PORT}/test-pages/card.html`);
+    await sleep(800); // the frames
+    const ci = { number: await iconFor("co-number"), exp: await iconFor("co-exp"), cvc: await iconFor("co-cvc"), name: await iconFor("co-name") };
+    check("cards: an icon on every card box of the checkout (number by digit mask, short expiry / CVC, aria-labelledby name)",
+      ci.number && ci.exp && ci.cvc && ci.name, JSON.stringify(Object.fromEntries(Object.entries(ci).map(([k, v]) => [k, !!v]))));
+    check("cards: no icon on a lone 16-digit box, a promo code or a postcode",
+      !(await iconFor("lone-mask")) && !(await iconFor("promo")) && !(await iconFor("postcode")));
+    check("cards: 4 icons in the top page, nothing sent on load", ((await icons()) || []).length === 4 && (await calls()).length === 0,
+      String(((await icons()) || []).length));
+    const sameF = await inFrameShadow("same", `function () { return this.querySelectorAll(".nq-wrap").length; }`);
+    const crossF = await inFrameShadow("cross", `function () { return this.querySelectorAll(".nq-wrap").length; }`);
+    check("cards: the same-site frame gets its card icons; the cross-site (payment-provider) frame gets no Notiq UI at all",
+      sameF && sameF.value === 3 && crossF === null, JSON.stringify({ sameF, crossF }));
+    await mouseClick(ci.cvc.x, ci.cvc.y);
+    await waitFor(async () => (await P(`document.getElementById("co-number").value`)) !== "", 3000);
+    const cv = await vals(["co-number", "co-exp", "co-cvc", "co-name", "co-hidden", "co-type-hidden", "lone-mask", "promo"]);
+    const cc = (await calls()).map(bare);
+    check("cards: the CVC icon asks fill_card once and fills the whole card; hidden and other boxes untouched",
+      cc.length === 1 && cc[0].op === "fill_card" && cc[0].host === "localhost" && cv["co-number"] === "4242424242424242" &&
+      cv["co-exp"] === "08 / 27" && cv["co-cvc"] === "123" && cv["co-name"] === "Ann Lee" && cv["co-hidden"] === "" &&
+      cv["co-type-hidden"] === "" && cv["lone-mask"] === "" && cv.promo === "", JSON.stringify({ cc, cv }));
+    // Right-click > Fill card.
+    await load(`http://localhost:${PORT}/test-pages/card.html`);
+    await resetCalls();
+    await rightClick("co-name");
+    await menuClickOn("/test-pages/card.html", "nq-card");
+    await waitFor(async () => (await P(`document.getElementById("co-number").value`)) !== "", 3000);
+    const mc = (await calls()).map(bare);
+    check("cards: right-click 'Fill card' fills the card with one approval request",
+      mc.filter((c) => c.op === "fill_card").length === 1 && (await P(`document.getElementById("co-cvc").value`)) === "123", JSON.stringify(mc));
+    // ...on a page with no card fields it never asks Notiq.
+    await load(`http://localhost:${PORT}/test-pages/otp-labels.html`);
+    await resetCalls();
+    await rightClick("promo");
+    await menuClickOn("/test-pages/otp-labels.html", "nq-card");
+    await sleep(800);
+    check("cards: right-click 'Fill card' without card fields asks Notiq nothing", (await calls()).length === 0);
+
+    // Addresses: split forms and a formless page with a sign-up block.
+    const IDENT = { ok: true, title: "Home", name: "Asha K Rao", email: "asha@example.com", phone: "+91 98765 43210",
+      address1: "Flat 4B, Lake View Apts", address2: "", city: "Bengaluru", state: "Karnataka", postal: "560038", country: "India" };
+    await resetState();
+    await mockNative({ ...NATIVE, fill_identity: IDENT, identities: { error: "locked" } });
+    await load(`http://localhost:${PORT}/test-pages/identity-split.html`);
+    const has = async (ids) => { const o = {}; for (const id of ids) o[id] = !!(await iconFor(id)); return o; };
+    const yes = await has(["s-name", "s-email", "s-street", "s-zip", "a-lookup", "a-line1", "a-city", "a-post"]);
+    check("addresses: icons on a split contact + address form and on the formless address block (new-password, search box, aria-labelledby)",
+      Object.values(yes).every(Boolean), JSON.stringify(yes));
+    const no = await has(["u-name", "u-phone"]);
+    check("addresses: the formless sign-up block next to it gets no identity icons", !no["u-name"] && !no["u-phone"], JSON.stringify(no));
+    let ai = await iconFor("s-zip");
+    await mouseClick(ai.x, ai.y);
+    await waitFor(async () => (await P(`document.getElementById("s-name").value`)) !== "", 3000);
+    const sv = await vals(["s-name", "s-email", "s-street", "s-zip", "l-email", "l-pass", "a-line1"]);
+    check("addresses: the split form fills both halves, never the login form beside it or the other block",
+      sv["s-name"] === "Asha K Rao" && sv["s-email"] === "asha@example.com" && sv["s-street"] === "Flat 4B, Lake View Apts" &&
+      sv["s-zip"] === "560038" && sv["l-email"] === "" && sv["l-pass"] === "" && sv["a-line1"] === "", JSON.stringify(sv));
+    await resetCalls();
+    ai = await iconFor("a-city");
+    await mouseClick(ai.x, ai.y);
+    await waitFor(async () => (await P(`document.getElementById("a-city").value`)) !== "", 3000);
+    const av = await vals(["a-lookup", "a-line1", "a-city", "a-post", "u-name", "u-phone", "u-email", "u-pass"]);
+    check("addresses: the formless block fills line 1 / city / postcode, the search box stays empty, the sign-up block untouched",
+      av["a-line1"] === "Flat 4B, Lake View Apts" && av["a-city"] === "Bengaluru" && av["a-post"] === "560038" && av["a-lookup"] === "" &&
+      av["u-name"] === "" && av["u-phone"] === "" && av["u-email"] === "" && av["u-pass"] === "", JSON.stringify(av));
+    check("addresses: each fill was one fill_identity for the page host", (await calls()).map(bare).filter((c) => c.op === "fill_identity").length === 1);
+  }
+
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {
   console.error("ERROR", e && e.stack || e);

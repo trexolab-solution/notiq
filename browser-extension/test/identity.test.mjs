@@ -272,3 +272,38 @@ test("every fixture field maps to a value or is left alone", () => {
     assert.ok(value === null || typeof value === "string", JSON.stringify(f));
   }
 });
+
+test("autocomplete=new-password on a plain address box still counts (only address kinds)", () => {
+  const np = (o) => kind(input({ autocomplete: "new-password", ...o }));
+  assert.equal(np({ name: "address1", label: "Street address" }), "address1?");
+  assert.equal(np({ name: "city" }), "city?");
+  assert.equal(np({ name: "postcode", label: "Postcode" }), "postal?");
+  assert.equal(np({ name: "country", label: "Country" }), "country?");
+  // Never a name / email / phone, a password box, or anything that isn't an address.
+  for (const o of [{ name: "fullname", label: "Full name" }, { type: "email", name: "email" }, { type: "tel", name: "phone" },
+    { type: "password", name: "address" }, { name: "pw", label: "New password" }, { name: "q", label: "Search" }]) {
+    assert.equal(np(o), null, JSON.stringify(o));
+  }
+  assert.equal(kind({ tag: "TEXTAREA", autocomplete: "new-password", name: "address" }), null);
+  // Other tokens that name a different field stay out.
+  assert.equal(kind(input({ autocomplete: "current-password", name: "city" })), null);
+  assert.equal(kind(input({ autocomplete: "one-time-code", name: "postcode" })), null);
+});
+
+test("an address search box is a (lookup) line-1 field; other search boxes stay out", () => {
+  const look = (o) => plain(NI.identityFieldKind(input(o)));
+  assert.deepEqual(look({ label: "Search for your address" }), { kind: "address1", tagged: false, lookup: true });
+  assert.deepEqual(look({ type: "search", placeholder: "Start typing your postcode" }), { kind: "address1", tagged: false, lookup: true });
+  assert.deepEqual(look({ id: "addressLookup" }), { kind: "address1", tagged: false, lookup: true });
+  assert.deepEqual(look({ placeholder: "Find address", autocomplete: "new-password" }), { kind: "address1", tagged: false, lookup: true });
+  for (const o of [{ label: "Search products" }, { type: "search", name: "q" }, { label: "Search by email address" },
+    { type: "search", label: "Find a store near your address" }, { type: "search", label: "Track order by postcode" }, { label: "Enter promo code" }]) {
+    assert.equal(NI.identityFieldKind(input(o)), null, JSON.stringify(o));
+  }
+  assert.equal(NI.isIdentityForm([look({ label: "Search for your address" }), { kind: "name", tagged: false }, { kind: "tel", tagged: false }]), true);
+});
+
+test("labels from aria-labelledby feed the same rules (content.js passes them in `label`)", () => {
+  assert.equal(kind(input({ name: "f1", id: "f1", label: "Town / City" })), "city?");
+  assert.equal(kind(input({ name: "f2", id: "f2", label: "Postal code" })), "postal?");
+});

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Fingerprint } from "lucide-react";
 import { DialogButton } from "../../ui/DialogParts";
 import { PasswordInput } from "../../ui/PasswordInput";
@@ -19,8 +20,21 @@ interface BodyProps {
 export function VaultUnlockBody({ u, purpose, idPrefix }: BodyProps) {
   const errId = `${idPrefix}-error`;
   const pwId = `${idPrefix}-password`;
+
+  // After a failed attempt, or a switch of method, the focus goes back to the field (or the PC sign-in button).
+  // Only then: tabbing to Cancel or elsewhere is left alone. A wrong password is selected, so typing replaces it.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const seen = useRef({ failures: u.failures, showHello: u.showHello });
+  useEffect(() => {
+    if (seen.current.failures === u.failures && seen.current.showHello === u.showHello) return;
+    seen.current = { failures: u.failures, showHello: u.showHello };
+    const el = rootRef.current?.querySelector<HTMLElement>("[data-autofocus]");
+    el?.focus({ preventScroll: true });
+    if (el instanceof HTMLInputElement) el.select();
+  }, [u.failures, u.showHello]);
+
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3">
       <p className="dlg-detail dlg-detail--block">
         {u.showHello ? `Confirm your identity to ${purpose}.` : `Enter your master password to ${purpose}.`}
       </p>
@@ -39,7 +53,8 @@ export function VaultUnlockBody({ u, purpose, idPrefix }: BodyProps) {
       ) : (
         <div>
           <label className="block text-xs mb-1 text-[var(--color-text-muted)]" htmlFor={pwId}>Master password</label>
-          <PasswordInput id={pwId} autoFocus data-autofocus="" autoComplete="current-password" disabled={u.busy}
+          <PasswordInput id={pwId} autoFocus data-autofocus="" autoComplete="current-password" readOnly={u.busy}
+                         aria-busy={u.busy || undefined} className={u.busy ? "opacity-60" : ""}
                          value={u.password} onChange={(e) => u.setPassword(e.target.value)}
                          aria-invalid={!!u.error} aria-describedby={u.error ? errId : undefined} />
         </div>

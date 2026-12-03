@@ -282,3 +282,26 @@ test("protocol constants agree with the app's autofill.rs", () => {
   assert.equal(NS.PROTOCOL, appProtocol, "bump both sides together");
   assert.ok(NS.APP_VERSION_FOR_PROTOCOL[NS.PROTOCOL], "the first app version for the current protocol is known");
 });
+
+test("otpField: 2FA code fields by autocomplete, name / id / placeholder and label (Cloudflare-style names too)", () => {
+  const yes = [
+    { autocomplete: "one-time-code" }, { name: "twofactor_token" }, { name: "two_factor_token" }, { id: "twoFactorCode" },
+    { name: "totp" }, { name: "otp_code" }, { id: "mfaCode" }, { placeholder: "Authenticator code" }, { name: "authCode" },
+    { name: "x", labels: ["Authenticator code"] }, { name: "x", labels: ["Enter the code from your authenticator app"] },
+    { name: "x", labels: ["Two-factor authentication code"] }, { name: "x", labels: ["Verification code"] },
+    { name: "x", labels: ["2FA code"] }, { name: "x", labels: ["One-time passcode"] }, { name: "x", labels: ["Authentication code"] },
+  ];
+  for (const f of yes) assert.equal(NS.otpField(f), true, JSON.stringify(f));
+});
+
+test("otpField: never a bare code, passcode, promo code, postcode or a plain email field", () => {
+  const no = [
+    { name: "code" }, { name: "passcode" }, { name: "promo_code" }, { name: "postcode" }, { id: "zipCode" },
+    { name: "x", labels: ["Code"] }, { name: "x", labels: ["Passcode"] }, { name: "x", labels: ["Promo code"] },
+    { name: "x", labels: ["Discount code"] }, { name: "x", labels: ["Postcode"] }, { name: "x", labels: ["ZIP / Postal code"] },
+    { name: "x", labels: ["Security code"] }, // a card's CVC label: the label alone does not make a 2FA field
+    { name: "x", labels: ["Email verification"] }, { name: "email", labels: ["Email"] }, { autocomplete: "username" },
+    null, "x", {},
+  ];
+  for (const f of no) assert.equal(NS.otpField(f), false, JSON.stringify(f));
+});

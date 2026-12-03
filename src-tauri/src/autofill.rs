@@ -51,12 +51,16 @@
 //!   `{ok:true, site:null|"paypal.com"}` | `{error}` (no window, never starts the app, rate-limited; the password
 //!   never leaves the extension, only a salted truncated HMAC of it). See `autofill_reuse.rs`.
 //!
-//! * Passkeys (experimental; see the "Passkeys" block below and `passkey.rs`). Never start the app, never use
-//!   the main-window fallback, always need the prompt's approval (no trust window):
-//!   * `{op:"passkey_create", origin, rpId, rpName, user:{id,name,displayName}, clientDataJSON, algs, exclude}` →
-//!     `{ok:true, credentialId, attestationObject, authenticatorData, publicKey, alg}` | `{error}`.
-//!   * `{op:"passkey_get", origin, rpId, clientDataJSON, allow}` →
+//! * Passkeys (experimental; see the "Passkeys" block below and `passkey.rs`). May start the app (a user action
+//!   in the page, with the usual launch backoff), never use the main-window fallback, always need the prompt's
+//!   approval (no trust window):
+//!   * `{op:"passkey_create", origin, rpId, rpName, user:{id,name,displayName}, clientDataJSON, algs, exclude, cancel?}`
+//!     → `{ok:true, credentialId, attestationObject, authenticatorData, publicKey, alg}` | `{error}`.
+//!   * `{op:"passkey_get", origin, rpId, clientDataJSON, allow, cancel?}` →
 //!     `{ok:true, credentialId, authenticatorData, signature, userHandle}` | `{error}`.
+//!   * `{op:"passkey_cancel", cancel}` → `{ok:true}`: the page gave up (AbortSignal, navigation, tab closed). `cancel`
+//!     is the extension's own random token sent with that request (never anything from the page); the open
+//!     request is answered `{error:"cancelled"}` and its prompt closes. Never starts the app.
 //!
 //! Every request from protocol-2 extensions also carries `ext` (the extension's version) and `protocol`
 //! (its [`PROTOCOL`] number; missing = 1). Compatibility: the app serves extensions with
@@ -1188,7 +1192,12 @@ fn discard_prompt(app: &AppHandle) {
 /// Registers a pending id, routes `event` to the prompt window (or, failing that, the main window)
 /// and waits for the reply. Nothing is shown or focused here: the prompt window shows itself only
 /// when it needs the user. Without `allow_fallback` an unavailable prompt window answers `failed` at once.
-fn await_ui(app: &AppHandle, event: &str, mut payload: Value, allow_fallback: bool) -> Value {
+fn await_ui(app: &AppHandle, event: &str, payload: Value, allow_fallback: bool) -> Value {
+    await_ui_with(app, event, payload, allow_fallback, None)
+}
+
+/// [`await_ui`] for a request the extension may cancel with `passkey_cancel` and this `cancel` token.
+fn await_ui_with(app: &AppHandle, event: &str, mut payload: Value, allow_fallback: bool, cancel: Option<&str>) -> Value {
     let id = random_token();
     payload["id"] = json!(id);
     let (tx, rx) = channel();
@@ -1199,10 +1208,28 @@ fn await_ui(app: &AppHandle, event: &str, mut payload: Value, allow_fallback: bo
         }
         p.insert(id.clone(), tx);
     }
+    // Registered after `pending` (a cancel looks the id up there), released on every way out.
+    let _cancel_guard = match cancel {
+        Some(token) => {
+            if !cancel_book().lock().unwrap_or_else(|e| e.into_inner()).register(token, &id, now_ms()) {
+                // Cancelled before it got here (the cancel overtook it): it never reaches the prompt.
+                pending().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                return json!({ "error": "cancelled" });
+            }
+            Some(CancelGuard(token.to_string()))
+        }
+        None => None,
+    };
 
     // The kind of request only: never the site or anything from it.
     crate::window_log::log(&format!("autofill request {event}"));
-    let routed = ensure_prompt(app).and_then(|()| app.emit_to(PROMPT_LABEL, event, payload.clone()).map_err(|e| e.to_string()));
+    let routed = ensure_prompt(app).and_then(|()| {
+        // Cancelled while the window was being made: the answer is already waiting, so don't ask the user.
+        if !pending().lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
+            return Ok(());
+        }
+        app.emit_to(PROMPT_LABEL, event, payload.clone()).map_err(|e| e.to_string())
+    });
     if routed.is_err() {
         discard_prompt(app);
     }
@@ -1600,8 +1627,10 @@ fn is_timeout(e: &std::io::Error) -> bool {
 }
 
 /// Ops that may start Notiq when it isn't running (a user action in the browser). `ping` and `theme` never do.
+/// Passkey create / get only come after a click or key press in the page (the bridge checks the user gesture);
+/// `passkey_cancel` never starts it.
 fn may_launch(op: &str) -> bool {
-    matches!(op, "fill" | "fill_card" | "fill_identity" | "save" | "launch")
+    matches!(op, "fill" | "fill_card" | "fill_identity" | "save" | "launch" | "passkey_create" | "passkey_get")
 }
 
 // ─── Theme shared with the extension ─────────────────────────────────────────
@@ -2495,10 +2524,117 @@ const PASSKEY_CREATE_EVENT: &str = "autofill:passkey-create";
 /// Emitted to the prompt window: `{id, host, rpId, allow}` → `{ok, account, credentialId}`.
 const PASSKEY_GET_EVENT: &str = "autofill:passkey-get";
 
+// * cancel: each create / get may carry `cancel`, a random token the extension's background made for that request
+//   (the page never sees it). `passkey_cancel` with that token answers the open request `{error:"cancelled"}`
+//   and tells the prompt window to drop it (the `autofill:cancel` event). A cancel can overtake its request (two
+//   host processes), so an unknown token is remembered for a short while and the request is then refused at once.
+
+/// How long a cancel whose request has not arrived yet is remembered.
+const EARLY_CANCEL_MS: u64 = 120_000;
+/// Most such early cancels remembered at once (the oldest is forgotten first).
+const MAX_EARLY_CANCELS: usize = 32;
+
+/// The extension's cancel tokens of the passkey requests waiting for the prompt (pure bookkeeping, tested).
+#[derive(Default)]
+pub struct CancelBook {
+    /// token → pending request id
+    live: HashMap<String, String>,
+    /// tokens cancelled before their request arrived, with the time of the cancel
+    early: Vec<(String, u64)>,
+}
+
+impl CancelBook {
+    fn prune(&mut self, now: u64) {
+        self.early.retain(|(_, t)| now.saturating_sub(*t) < EARLY_CANCEL_MS);
+    }
+
+    /// A request with `token` starts waiting as `id`. `false`: it was already cancelled (or the token is in use by
+    /// another open request), so it must not be shown.
+    pub fn register(&mut self, token: &str, id: &str, now: u64) -> bool {
+        self.prune(now);
+        if let Some(i) = self.early.iter().position(|(t, _)| t == token) {
+            self.early.remove(i);
+            return false;
+        }
+        if self.live.contains_key(token) {
+            return false;
+        }
+        self.live.insert(token.to_string(), id.to_string());
+        true
+    }
+
+    /// The request with `token` ended (answered, timed out or cancelled).
+    pub fn finish(&mut self, token: &str) {
+        self.live.remove(token);
+    }
+
+    /// The extension cancels `token`: the pending id to drop, or `None` (then remembered for a while, in case its
+    /// request is still on the way).
+    pub fn cancel(&mut self, token: &str, now: u64) -> Option<String> {
+        self.prune(now);
+        if let Some(id) = self.live.remove(token) {
+            return Some(id);
+        }
+        if !self.early.iter().any(|(t, _)| t == token) {
+            if self.early.len() >= MAX_EARLY_CANCELS {
+                self.early.remove(0);
+            }
+            self.early.push((token.to_string(), now));
+        }
+        None
+    }
+}
+
+fn cancel_book() -> &'static Mutex<CancelBook> {
+    static B: OnceLock<Mutex<CancelBook>> = OnceLock::new();
+    B.get_or_init(Default::default)
+}
+
+/// Releases a request's cancel token however `await_ui_with` returns.
+struct CancelGuard(String);
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        cancel_book().lock().unwrap_or_else(|e| e.into_inner()).finish(&self.0);
+    }
+}
+
+/// A cancel token as the extension makes it: 16..=64 characters of `[A-Za-z0-9_-]`. Anything else: no token.
+pub fn valid_cancel_token(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    let ok = (16..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    ok.then(|| s.to_string())
+}
+
+/// `passkey_cancel`: drops the open request with this token (if any) and closes its prompt.
+fn passkey_cancel(app: &AppHandle, req: &Value) -> Value {
+    let Some(token) = valid_cancel_token(req.get("cancel")) else {
+        return json!({ "error": "bad_request" });
+    };
+    let id = cancel_book().lock().unwrap_or_else(|e| e.into_inner()).cancel(&token, now_ms());
+    let Some(id) = id else { return json!({ "ok": true }) };
+    let (tx, left) = {
+        let mut p = pending().lock().unwrap_or_else(|e| e.into_inner());
+        let tx = p.remove(&id);
+        (tx, p.len())
+    };
+    if let Some(tx) = tx {
+        // Same as a timeout: the prompt drops the request (whatever stage it is in), and hides when nothing else waits.
+        let _ = app.emit_to(PROMPT_LABEL, CANCEL_EVENT, json!({ "id": id }));
+        if left == 0 {
+            hide_prompt(app, true);
+        }
+        let _ = tx.send(json!({ "error": "cancelled" }));
+    }
+    json!({ "ok": true })
+}
+
 /// The passkey ops; `None` for every other op.
 fn handle_passkey(app: &AppHandle, op: &str, req: &Value) -> Option<Value> {
-    if !matches!(op, "passkey_create" | "passkey_get") {
+    if !matches!(op, "passkey_create" | "passkey_get" | "passkey_cancel") {
         return None;
+    }
+    if op == "passkey_cancel" {
+        return Some(passkey_cancel(app, req));
     }
     touch_extension();
     let (host, reply) = if op == "passkey_create" { passkey_create(app, req) } else { passkey_get(app, req) };
@@ -2532,7 +2668,8 @@ fn passkey_create(app: &AppHandle, req: &Value) -> (String, Value) {
         "host": r.host, "rpId": r.rp_id, "rpName": r.rp_name, "userName": r.user_name,
         "displayName": r.display_name, "exclude": r.exclude, "passkey": cred.record(&r, now_ms()),
     });
-    if let Err(e) = passkey_ui_ok(await_ui(app, PASSKEY_CREATE_EVENT, payload, false)) {
+    let cancel = valid_cancel_token(req.get("cancel"));
+    if let Err(e) = passkey_ui_ok(await_ui_with(app, PASSKEY_CREATE_EVENT, payload, false, cancel.as_deref())) {
         return (r.host, e);
     }
     // Only tell the site about a passkey that really is in the vault.
@@ -2558,7 +2695,8 @@ fn passkey_get(app: &AppHandle, req: &Value) -> (String, Value) {
         Err(e) => return (String::new(), json!({ "error": e })),
     };
     let payload = json!({ "host": r.host, "rpId": r.rp_id, "allow": r.allow });
-    let ui = match passkey_ui_ok(await_ui(app, PASSKEY_GET_EVENT, payload, false)) {
+    let cancel = valid_cancel_token(req.get("cancel"));
+    let ui = match passkey_ui_ok(await_ui_with(app, PASSKEY_GET_EVENT, payload, false, cancel.as_deref())) {
         Ok(ui) => ui,
         Err(e) => return (r.host, e),
     };
@@ -2597,8 +2735,74 @@ mod passkey_tests {
     use super::*;
 
     #[test]
-    fn passkey_ops_never_start_the_app() {
-        assert!(!may_launch("passkey_create") && !may_launch("passkey_get"));
+    fn passkey_ceremonies_may_start_the_app_but_a_cancel_never_does() {
+        // A create / get only comes after a user gesture in the page; the launch backoff still applies.
+        assert!(may_launch("passkey_create") && may_launch("passkey_get"));
+        assert!(!may_launch("passkey_cancel"));
+    }
+
+    const T1: &str = "0123456789abcdef0123456789abcdef";
+    const T2: &str = "fedcba9876543210fedcba9876543210";
+
+    #[test]
+    fn cancel_tokens_are_the_extensions_random_format_only() {
+        assert_eq!(valid_cancel_token(Some(&json!(T1))), Some(T1.to_string()));
+        assert_eq!(valid_cancel_token(Some(&json!("aB-_".repeat(4)))), Some("aB-_".repeat(4)));
+        for bad in [json!(""), json!("short"), json!("x".repeat(65)), json!("0123456789abcdef!"), json!("0123456789 abcdef"), json!(5), Value::Null] {
+            assert_eq!(valid_cancel_token(Some(&bad)), None, "{bad}");
+        }
+        assert_eq!(valid_cancel_token(None), None);
+    }
+
+    #[test]
+    fn a_cancel_drops_only_the_request_with_that_token() {
+        let mut b = CancelBook::default();
+        assert!(b.register(T1, "id-1", 1_000));
+        assert!(b.register(T2, "id-2", 1_000));
+        assert_eq!(b.cancel(T1, 2_000), Some("id-1".to_string()));
+        // Once only; the other request stays.
+        assert_eq!(b.cancel(T1, 2_001), None);
+        assert_eq!(b.cancel(T2, 2_002), Some("id-2".to_string()));
+    }
+
+    #[test]
+    fn a_token_already_in_use_is_refused() {
+        let mut b = CancelBook::default();
+        assert!(b.register(T1, "id-1", 0));
+        assert!(!b.register(T1, "id-2", 0));
+        assert_eq!(b.cancel(T1, 1), Some("id-1".to_string()));
+    }
+
+    #[test]
+    fn a_finished_request_can_no_longer_be_cancelled() {
+        let mut b = CancelBook::default();
+        assert!(b.register(T1, "id-1", 0));
+        b.finish(T1);
+        assert_eq!(b.cancel(T1, 1), None);
+    }
+
+    #[test]
+    fn a_cancel_that_overtakes_its_request_refuses_it_once() {
+        let mut b = CancelBook::default();
+        assert_eq!(b.cancel(T1, 1_000), None);
+        assert!(!b.register(T1, "id-1", 1_500), "cancelled before it arrived");
+        assert!(b.register(T1, "id-2", 1_600), "remembered once only");
+    }
+
+    #[test]
+    fn early_cancels_expire_and_are_capped() {
+        let mut b = CancelBook::default();
+        assert_eq!(b.cancel(T1, 0), None);
+        assert!(b.register(T1, "id-1", EARLY_CANCEL_MS), "forgotten after the window");
+        let mut b = CancelBook::default();
+        for i in 0..(MAX_EARLY_CANCELS + 5) {
+            let t = format!("{i:032}");
+            assert_eq!(b.cancel(&t, 10), None);
+        }
+        assert!(b.early.len() <= MAX_EARLY_CANCELS);
+        // The oldest were dropped first, the newest are still refused.
+        assert!(b.register(&format!("{:032}", 0), "a", 11));
+        assert!(!b.register(&format!("{:032}", MAX_EARLY_CANCELS + 4), "b", 11));
     }
 
     #[test]

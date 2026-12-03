@@ -1,0 +1,76 @@
+<!doctype html>
+<!--
+  Payment card fields. Every card input of the checkout form gets the Notiq card icon (the short expiry / CVC
+  boxes too); a lone "0000 0000 0000 0000" box, promo code and postcode boxes get none. Right-click any field
+  for Notiq > Fill card. The same-site frame gets icons; the cross-site frame (127.0.0.1, standing in for a
+  Stripe / Adyen / Braintree payment frame) never does.
+    cd browser-extension && python -m http.server 8000
+    http://localhost:8000/test-pages/card.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notiq test page: payment card</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --bg: #f6f7f9; --card: #fff; --line: #d0d7de; --accent: #6366f1; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --card: #161b22; --line: #30363d; } }
+  body { margin: 0; padding: 24px 16px 60px; font: 15px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  form { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  .hint { font-size: 13px; opacity: .7; margin: 0 0 14px; }
+  label, .lbl { display: block; font-size: 13px; margin: 10px 0 4px; }
+  input { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: inherit; }
+  .row { display: flex; gap: 10px; }
+  .row input { width: 90px; }
+  iframe { width: 100%; height: 260px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Checkout</h1>
+  <div class="grid">
+    <!-- No autocomplete tokens: camelCase names, a digit-mask number, aria-labelledby for the name. -->
+    <form id="co" onsubmit="return false">
+      <h2>1. Pay by card</h2>
+      <p class="hint">camelCase names, a digit-mask placeholder, short expiry / CVC boxes.</p>
+      <label for="co-number">Card</label>
+      <input id="co-number" inputmode="numeric" placeholder="1234 1234 1234 1234">
+      <div class="row">
+        <input id="co-exp" name="cardExpiry" placeholder="MM / YY" aria-label="Expiry">
+        <input id="co-cvc" name="cardCvc" maxlength="4" aria-label="CVC">
+      </div>
+      <span class="lbl" id="co-name-l">Name on card</span>
+      <input id="co-name" name="holder" aria-labelledby="co-name-l">
+      <input id="co-hidden" autocomplete="cc-number" style="display:none">
+      <input id="co-type-hidden" type="hidden" name="ccnum">
+      <button type="submit">Pay</button>
+    </form>
+    <form id="lone" onsubmit="return false">
+      <h2>2. Not a card form</h2>
+      <p class="hint">A gift-card style 16-digit box alone, a promo code and a postcode.</p>
+      <label for="lone-mask">Gift card</label>
+      <input id="lone-mask" placeholder="0000 0000 0000 0000">
+      <label for="promo">Promo code</label>
+      <input id="promo" name="promoCode">
+      <label for="postcode">Postcode</label>
+      <input id="postcode" name="postCode">
+      <button type="submit">Apply</button>
+    </form>
+  </div>
+  <h2 style="margin-top:20px">3. Same-site frame</h2>
+  <iframe id="same" title="same-site card frame"></iframe>
+  <h2 style="margin-top:20px">4. Cross-site frame (stands in for a payment provider)</h2>
+  <iframe id="cross" title="cross-site card frame"></iframe>
+</main>
+<script>
+  document.getElementById("same").src = `http://localhost:${location.port}/test-pages/card-frame.html`;
+  document.getElementById("cross").src = `http://127.0.0.1:${location.port}/test-pages/card-frame.html`;
+</script>
+</body>
+</html>

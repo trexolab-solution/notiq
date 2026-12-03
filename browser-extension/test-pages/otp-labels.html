@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  2FA code fields that only their name or label gives away: a Cloudflare-style `twofactor_token` box and a box
+  labelled "Authenticator code" through aria-labelledby. Promo code, postcode and a bare "Code" box get no icon.
+    cd browser-extension && python -m http.server 8000
+    http://localhost:8000/test-pages/otp-labels.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notiq test page: 2FA labels</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --bg: #f6f7f9; --card: #fff; --line: #d0d7de; --accent: #6366f1; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --card: #161b22; --line: #30363d; } }
+  body { margin: 0; padding: 24px 16px 60px; font: 15px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 980px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  form { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  label, .lbl { display: block; font-size: 13px; margin: 10px 0 4px; }
+  input { box-sizing: border-box; width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: inherit; }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Two-factor authentication</h1>
+  <div class="grid">
+    <form id="cf" onsubmit="return false">
+      <h2>1. Cloudflare-style</h2>
+      <label for="cf-token">Authentication code</label>
+      <input id="cf-token" name="twofactor_token" type="text" inputmode="numeric">
+      <button type="submit">Log in</button>
+    </form>
+    <form id="lab" onsubmit="return false">
+      <h2>2. Label only</h2>
+      <span class="lbl" id="lab-l">Authenticator code</span>
+      <input id="lab-code" name="f1" aria-labelledby="lab-l">
+      <button type="submit">Verify</button>
+    </form>
+    <form id="neg" onsubmit="return false">
+      <h2>3. Not 2FA codes</h2>
+      <label for="promo">Promo code</label>
+      <input id="promo" name="promo_code">
+      <label for="postcode">Postcode</label>
+      <input id="postcode" name="postcode">
+      <label for="plain-code">Code</label>
+      <input id="plain-code" name="code">
+      <button type="submit">Apply</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

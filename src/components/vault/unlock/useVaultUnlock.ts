@@ -27,6 +27,10 @@ export function useVaultUnlock(opts: VaultUnlockOptions) {
   const [password, setPasswordRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Counts attempts that didn't unlock, so the form can take the focus back even when the message repeats.
+  const [failures, setFailures] = useState(0);
+  // `busy` as of right now: a second Enter can arrive before the re-render.
+  const inFlight = useRef(false);
   const [helloOn, setHelloOn] = useState(false);
   const [method, setMethodRaw] = useState<UnlockMethod>(getUnlockMethod);
   const showHello = helloOn && method === "hello";
@@ -37,15 +41,21 @@ export function useVaultUnlock(opts: VaultUnlockOptions) {
     return () => { live = false; };
   }, []);
 
-  const start = () => { setBusy(true); setError(null); optsRef.current.onStart?.(); };
-  const fail = (msg: string | null) => { setError(msg); setBusy(false); optsRef.current.onFail?.(msg); };
+  const start = () => { inFlight.current = true; setBusy(true); setError(null); optsRef.current.onStart?.(); };
+  const fail = (msg: string | null) => {
+    inFlight.current = false;
+    setError(msg);
+    setBusy(false);
+    setFailures((n) => n + 1);
+    optsRef.current.onFail?.(msg);
+  };
 
   const setPassword = (value: string) => { setPasswordRaw(value); setError(null); };
   const setMethod = (m: UnlockMethod) => { setError(null); setMethodRaw(m); };
 
   const unlockWithPassword = async () => {
-    if (busy) return;
-    if (!password) { setError("Enter your master password"); return; }
+    if (inFlight.current) return;
+    if (!password) { setError("Enter your master password"); setFailures((n) => n + 1); return; }
     start();
     try {
       // The same throttled command everywhere: wrong passwords count towards the lockout.
@@ -59,7 +69,7 @@ export function useVaultUnlock(opts: VaultUnlockOptions) {
   };
 
   const unlockWithHello = async () => {
-    if (busy) return;
+    if (inFlight.current) return;
     start();
     const o = optsRef.current;
     let ok = false;
@@ -86,7 +96,7 @@ export function useVaultUnlock(opts: VaultUnlockOptions) {
     void (showHello ? unlockWithHello() : unlockWithPassword());
   };
 
-  return { password, setPassword, busy, error, helloOn, method, setMethod, showHello, unlockWithHello, submit };
+  return { password, setPassword, busy, error, failures, helloOn, method, setMethod, showHello, unlockWithHello, submit };
 }
 
 export type VaultUnlock = ReturnType<typeof useVaultUnlock>;

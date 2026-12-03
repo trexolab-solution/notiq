@@ -46,6 +46,13 @@
   ];
   const INPUT_TYPES = new Set(["", "text", "email", "tel", "number"]);
   const SELECT_KINDS = new Set(["country", "state", "city"]);
+  // An address search box ("Search for your address", "Find address", "Start typing your postcode"). Filled
+  // with line 1 only when the form has no real line-1 field (`lookup: true`).
+  const LOOKUP = /(search|find|look ?up|start typing).{0,24}(address|post ?code|zip)|address.{0,12}(search|look ?up|finder)/;
+  const LOOKUP_NO = /coupon|promo|voucher|gift|captcha|e.?mail|product|store|shop\b|order|track/;
+  // The kinds a field still counts as under autocomplete="new-password" (sites use it to switch the browser's
+  // own autofill off): only clearly-address ones, never a name / email / phone.
+  const ADDRESS_KINDS = new Set(["address1", "address2", "street", "city", "state", "postal", "country"]);
 
   // The words a field shows about itself: name, id, placeholder and label, lower-case, camelCase and
   // _ / - split into words ("addressLine1" -> "address line1").
@@ -62,6 +69,12 @@
     if (!f || typeof f !== "object") return null;
     const tag = String(f.tag || "").toLowerCase();
     const type = tag === "select" ? "select" : tag === "textarea" ? "textarea" : String(f.type || "").toLowerCase();
+    const lookup = () => {
+      const h = hintOf(f);
+      return tag === "input" && LOOKUP.test(h) && !LOOKUP_NO.test(h) ? { kind: "address1", tagged: false, lookup: true } : null;
+    };
+    // type="search" only for an address search box.
+    if (tag === "input" && type === "search") return lookup();
     if (tag === "input" ? !INPUT_TYPES.has(type) : tag !== "select" && tag !== "textarea") return null;
     const ok = (kind, tagged) => {
       if (type === "select" && !SELECT_KINDS.has(kind)) return null;
@@ -71,8 +84,16 @@
     const tokens = String(f.autocomplete || "").toLowerCase().trim().split(/\s+/).filter((t) => t && !AC_MODIFIER.test(t));
     const last = tokens[tokens.length - 1];
     if (last && Object.prototype.hasOwnProperty.call(AC_KIND, last)) return ok(AC_KIND[last], true);
-    if (last && AC_OTHER.test(last)) return null;
+    if (last && AC_OTHER.test(last)) {
+      // autocomplete="new-password" on a plain text box that is plainly an address field: the site only wants
+      // the browser's own autofill off. Anything else that names another field stays out.
+      if (last !== "new-password" || tag !== "input") return null;
+      const r = identityFieldKind({ ...f, autocomplete: "" });
+      return r && ADDRESS_KINDS.has(r.kind) ? r : null;
+    }
     const hint = hintOf(f);
+    const found = lookup();
+    if (found) return found;
     if (HARD_NO.test(hint)) return null;
     if (LINE3.test(hint)) return null;
     if (LINE1.test(hint)) return ok("address1", false);
