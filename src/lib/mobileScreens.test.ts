@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const html = readFileSync("mobile/app/web/index.html", "utf8");
 const script = readFileSync("mobile/app/web/main.js", "utf8");
 const iconSet = readFileSync("mobile/app/web/icons.js", "utf8");
+const siteRule = readFileSync("mobile/app/web/sites.js", "utf8");
 const SECRET = "PW-only-after-Show-42";
 
 const ITEMS = [
@@ -71,8 +72,23 @@ const $ = (id: string) => document.getElementById(id)!;
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
 const shownScreen = () => ["setup", "locked", "list", "detail"].filter((id) => !$(id).hidden);
 const click = async (el: Element) => { (el as HTMLElement).click(); await settle(); };
+/** The list as it reads: "# heading", "name/" for a folder or site (with what is under it, when open), else a title. */
+const outline = (ul: Element = $("items")): unknown[] => [...ul.children].flatMap((li) => {
+  if (li.classList.contains("section-title")) return [`# ${li.textContent}`];
+  if (!li.classList.contains("branch")) return [li.querySelector(".item-title")!.textContent];
+  const name = `${li.querySelector(":scope > .node .node-name")!.textContent}/`;
+  const under = li.querySelector(":scope > .children");
+  return under ? [name, outline(under)] : [name];
+});
+const node = (name: string) => [...$("items").querySelectorAll<HTMLButtonElement>(".node")].find((b) => b.querySelector(".node-name")!.textContent === name)!;
+const login = (id: string, title: string, folder: string, site: string, subtitle = `${id}@example.com`) =>
+  ({ id, kind: "login", title, subtitle, folder, site, search: `${title} ${folder} ${site} ${subtitle}`.toLowerCase(), hasTotp: false, starred: false });
 const row = (title: string) => [...$("items").querySelectorAll<HTMLElement>(".item")].find((r) => r.querySelector(".item-title")!.textContent === title)!;
-const openMail = () => click(row("Mail"));
+/** Mail is in the "Work" folder, which starts closed. */
+const openMail = async () => {
+  if (!row("Mail")) await click(node("Work"));
+  await click(row("Mail"));
+};
 const byLabel = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const submit = async (form: string, input: string, value: string) => {
   ($(input) as HTMLInputElement).value = value;
@@ -96,6 +112,8 @@ async function start(state: { unlocked: boolean; hasCopy: boolean }) {
     }) as typeof target.addEventListener);
   });
   new Function(iconSet)();
+  // In a page, the file's top-level `var` is a global; inside a Function it has to be handed over.
+  new Function(`${siteRule}\n;window.NOTIQ_SITES = NOTIQ_SITES;`)();
   new Function(script)();
   await settle();
   heard.forEach((s) => s.mockRestore());
@@ -112,17 +130,27 @@ afterEach(() => {
 });
 
 describe("phone screens", () => {
-  it("disconnects from the Google Drive screen only after asking, with the master password", async () => {
+  it("asks in a modal before disconnecting, with the master password, from the Google Drive screen", async () => {
+    // The test browser's Back works differently from a phone's: here the "popstate" is delivered by hand.
+    const back = vi.spyOn(history, "back").mockImplementation(() => {});
     await start({ unlocked: true, hasCopy: true });
     await click($("sync-strip"));
-    expect($("disconnect-form").hidden).toBe(true);
+    expect($("disconnect").hidden).toBe(true);
     await click($("disconnect-open"));
-    expect($("disconnect-form").hidden).toBe(false);
-    expect(calls.some(([c]) => c === "vault_remove_copy")).toBe(false);
+    expect($("disconnect").hidden).toBe(false);
+    expect($("disconnect-form").getAttribute("role")).toBe("alertdialog");
+    expect($("disconnect-hint").hidden, "the damaged-copy line is for the lock screen").toBe(true);
+    ($("disconnect").dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect($("disconnect").hidden, "a tap beside it doesn't close it").toBe(false);
     ($("disconnect-password") as HTMLInputElement).value = "half typed";
     await click($("disconnect-cancel"));
-    expect($("disconnect-form").hidden).toBe(true);
+    expect($("disconnect").hidden).toBe(true);
     expect(($("disconnect-password") as HTMLInputElement).value).toBe("");
+    // The page's own step back: it must go nowhere else, however late the phone reports it.
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    expect($("drive").hidden, "and that step goes nowhere else").toBe(false);
+    expect(calls.some(([c]) => c === "vault_remove_copy")).toBe(false);
     await click($("disconnect-open"));
     const plain = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
@@ -132,9 +160,44 @@ describe("phone screens", () => {
     await submit("disconnect-form", "disconnect-password", "right");
     invoke.mockImplementation(plain);
     expect(calls).toContainEqual(["vault_remove_copy", { password: "right" }]);
+    expect($("disconnect").hidden).toBe(true);
     expect(shownScreen()).toEqual(["setup"]);
     expect($("setup-connect").hidden).toBe(false);
     for (const left of [ACCOUNT, "Work PC", "Mail"]) expect(document.body.textContent).not.toContain(left);
+    expect(back, "once for Cancel, once when done: the modal's own history steps").toHaveBeenCalledTimes(2);
+    back.mockRestore();
+  });
+
+  it("closes the modal with the phone's Back or Escape, and stays on the screen under it", async () => {
+    await start({ unlocked: true, hasCopy: true });
+    await click($("sync-strip"));
+    await click($("disconnect-open"));
+    ($("disconnect-password") as HTMLInputElement).value = "half typed";
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    expect([$("disconnect").hidden, $("drive").hidden]).toEqual([true, false]);
+    expect(($("disconnect-password") as HTMLInputElement).value).toBe("");
+    await click($("disconnect-open"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await settle();
+    expect($("disconnect").hidden).toBe(true);
+  });
+
+  it("keeps the modal open with the reason after a wrong password, from the lock screen too", async () => {
+    await start({ unlocked: false, hasCopy: true });
+    await click($("remove-open"));
+    expect($("disconnect-hint").hidden).toBe(false);
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "vault_remove_copy") throw { code: "wrongPassword", message: "Wrong master password.", ids: [] };
+      return plain(cmd, args);
+    });
+    await submit("disconnect-form", "disconnect-password", "nope");
+    invoke.mockImplementation(plain);
+    expect($("disconnect").hidden).toBe(false);
+    expect(document.querySelector("#disconnect [data-status]")!.textContent).toBe("Wrong master password.");
+    await click($("disconnect-cancel"));
+    expect(document.querySelector("#locked [data-status]")!.textContent).toBe("");
   });
 
   it("keeps no typed password after leaving the app, on any screen", async () => {
@@ -146,20 +209,6 @@ describe("phone screens", () => {
     await hide(true);
     expect(fields.filter((f) => f.value !== "")).toEqual([]);
     await hide(false);
-  });
-
-  it("forgets a half-typed disconnect password when the screen changes", async () => {
-    await start({ unlocked: true, hasCopy: true });
-    await click($("open-settings"));
-    await click($("settings-drive"));
-    await click($("disconnect-open"));
-    ($("disconnect-password") as HTMLInputElement).value = "half typed";
-    history.replaceState({ entry: true }, "");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    await settle();
-    expect(($("disconnect-password") as HTMLInputElement).value).toBe("");
-    await click($("settings-drive"));
-    expect($("disconnect-form").hidden).toBe(true);
   });
 
   it("doesn't let the account be changed while the first download runs", async () => {
@@ -246,7 +295,7 @@ describe("phone screens", () => {
     expect(($("unlock-password") as HTMLInputElement).value).toBe("");
     await submit("unlock-form", "unlock-password", "right");
     expect(shownScreen()).toEqual(["list"]);
-    expect($("items").querySelectorAll(".item")).toHaveLength(2);
+    expect(outline()).toEqual(["Work/", "<img src=x>"]);
     expect($("summary").textContent).toContain("2 items");
   });
 
@@ -358,32 +407,65 @@ describe("phone screens", () => {
     }
   });
 
-  it("puts favourites first and groups the rest by folder, with the bars' room taken from Android", async () => {
+  it("shows folders as a tree with favourites as a shortcut above, with the bars' room taken from Android", async () => {
     ITEMS[1].starred = true;
     try {
       await start({ unlocked: true, hasCopy: true });
-      const shown = [...$("items").children].map((li) => li.classList.contains("section-title") ? `# ${li.textContent}` : li.querySelector(".item-title")!.textContent);
-      expect(shown).toEqual(["# Favourites", "<img src=x>", "# Work", "Mail"]);
+      expect(outline()).toEqual(["# Favourites", "<img src=x>", "# All items", "Work/", "<img src=x>"]);
       expect(document.documentElement.style.getPropertyValue("--top")).toBe("31px");
       expect(document.documentElement.style.getPropertyValue("--bottom")).toBe("17px");
     } finally { ITEMS[1].starred = false; }
   });
 
-  it.each([[true, false], [undefined, false], [false, true]] as const)("says to use a test vault unless this is a release build (testBuild %s)", async (value, hidden) => {
-    testBuild = value;
-    await start({ unlocked: false, hasCopy: true });
-    expect($("test-build").hidden).toBe(hidden);
-    document.documentElement.classList.remove("release");
-  });
-
-  it("keeps entries without a folder together when none is a favourite", async () => {
-    const loose = { ...ITEMS[1], id: "n", title: "Second loose" };
-    ITEMS.push(loose);
+  it("starts with every folder closed, counts what is in them, and opens and closes them", async () => {
+    const before = ITEMS.splice(0, ITEMS.length, login("1", "Top", "", ""), login("2", "Deep", "Work/Servers/Old", ""), login("3", "Near", "Work", ""));
     try {
       await start({ unlocked: true, hasCopy: true });
-      const shown = [...$("items").children].map((li) => li.classList.contains("section-title") ? `# ${li.textContent}` : li.querySelector(".item-title")!.textContent);
-      expect(shown).toEqual(["<img src=x>", "Second loose", "# Work", "Mail"]);
-    } finally { ITEMS.pop(); }
+      expect(outline()).toEqual(["Work/", "Top"]);
+      expect(node("Work").getAttribute("aria-expanded")).toBe("false");
+      expect(node("Work").querySelector(".count")!.textContent).toBe("2");
+      await click(node("Work"));
+      expect(outline(), "the folders inside are closed too").toEqual(["Work/", ["Servers/", "Near"], "Top"]);
+      await click(node("Servers"));
+      await click(node("Old"));
+      expect(outline()).toEqual(["Work/", ["Servers/", ["Old/", ["Deep"]], "Near"], "Top"]);
+      await click(node("Servers"));
+      expect(outline()).toEqual(["Work/", ["Servers/", "Near"], "Top"]);
+      await click(node("Work"));
+      const search = $("search") as HTMLInputElement;
+      search.value = "deep";
+      search.dispatchEvent(new Event("input"));
+      expect(outline(), "a search opens what it finds").toEqual(["Work/", ["Servers/", ["Old/", ["Deep"]]]]);
+      search.value = "";
+      search.dispatchEvent(new Event("input"));
+      expect(outline()).toEqual(["Work/", "Top"]);
+      await click(node("Work"));
+      await click(document.querySelector("#list [data-lock]")!);
+      expect(document.body.textContent).not.toContain("Servers");
+      await submit("unlock-form", "unlock-password", "right");
+      expect(outline(), "what was opened is forgotten at lock").toEqual(["Work/", "Top"]);
+    } finally { ITEMS.splice(0, ITEMS.length, ...before); }
+  });
+
+  it("puts two or more logins of one website together inside their folder, closed until tapped", async () => {
+    const before = ITEMS.splice(0, ITEMS.length,
+      login("1", "Work mail", "", "mail.google.com", "work@example.com"),
+      login("2", "Home mail", "", "accounts.google.com", "home@example.com"),
+      login("3", "Only one", "", "github.com"),
+      login("4", "BBC", "", "www.bbc.co.uk"),
+      login("5", "Other co.uk", "", "shop.other.co.uk"),
+      login("6", "Folder mail", "Work", "google.com"),
+      { ...login("7", "Not a login", "", "google.com"), kind: "note" });
+    try {
+      await start({ unlocked: true, hasCopy: true });
+      expect(outline()).toEqual(["Work/", "google.com/", "Only one", "BBC", "Other co.uk", "Not a login"]);
+      expect(node("google.com").textContent).toContain("2 logins");
+      await click(node("Work"));
+      await click(node("google.com"));
+      expect(outline()).toEqual(["Work/", ["Folder mail"], "google.com/", ["Work mail", "Home mail"], "Only one", "BBC", "Other co.uk", "Not a login"]);
+      await click(row("Home mail"));
+      expect(calls).toContainEqual(["vault_detail", { id: "2" }]);
+    } finally { ITEMS.splice(0, ITEMS.length, ...before); }
   });
 
   it("offers one-tap copy of a login's user name and password", async () => {
@@ -436,6 +518,82 @@ describe("phone screens", () => {
     await click($("set-finger"));
     expect(calls.some(([c]) => c === "vault_fingerprint_disable")).toBe(true);
     expect($("set-finger").getAttribute("aria-checked")).toBe("false");
+  });
+
+  const prompts = () => calls.filter(([c]) => c === "vault_fingerprint_unlock").length;
+
+  it("brings up the fingerprint prompt by itself when the app starts locked", async () => {
+    fingerprint = true;
+    await start({ unlocked: false, hasCopy: true });
+    expect(prompts()).toBe(1);
+    expect(shownScreen()).toEqual(["list"]);
+  });
+
+  it("brings up no prompt while fingerprint unlock is off", async () => {
+    await start({ unlocked: false, hasCopy: true });
+    await hide(true);
+    await hide(false);
+    expect(prompts()).toBe(0);
+  });
+
+  it("brings up no prompt while the vault is open", async () => {
+    fingerprint = true;
+    stored.lockOnBackground = false;
+    await start({ unlocked: true, hasCopy: true });
+    await hide(true);
+    await hide(false);
+    expect(prompts()).toBe(0);
+  });
+
+  it("asks once per arrival: not after Cancel or Lock, again after the app was left", async () => {
+    fingerprint = true;
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      const answer = plain(cmd, args);
+      if (cmd === "vault_fingerprint_unlock") { unlocked = false; await answer; throw { code: "cancelled", message: "Fingerprint cancelled.", ids: [] }; }
+      return answer;
+    });
+    await start({ unlocked: false, hasCopy: true });
+    expect(prompts()).toBe(1);
+    expect(shownScreen()).toEqual(["locked"]);
+    expect(document.querySelector("#locked [data-status]")!.textContent).toBe("");
+    document.dispatchEvent(new Event("visibilitychange")); // still in front: nothing new
+    await settle();
+    expect(prompts()).toBe(1);
+    await hide(true);
+    expect(prompts()).toBe(1);
+    await hide(false);
+    expect(prompts()).toBe(2);
+    invoke.mockImplementation(plain);
+    await click($("finger-unlock"));
+    expect(shownScreen()).toEqual(["list"]);
+    await click(document.querySelector("#list [data-lock]")!);
+    expect(shownScreen()).toEqual(["locked"]);
+    expect(prompts(), "Lock stays locked").toBe(3);
+    await hide(true);
+    await hide(false);
+    expect(prompts()).toBe(4);
+    expect(shownScreen()).toEqual(["list"]);
+  });
+
+  it("doesn't count the page being covered by the fingerprint prompt itself as leaving", async () => {
+    fingerprint = true;
+    let cancel: () => void = () => {};
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd !== "vault_fingerprint_unlock") return plain(cmd, args);
+      calls.push([cmd, args]);
+      await new Promise<void>((r) => { cancel = r; });
+      throw { code: "cancelled", message: "Fingerprint cancelled.", ids: [] };
+    });
+    await start({ unlocked: false, hasCopy: true });
+    await hide(true); // the prompt covers the page
+    cancel(); // and is answered before the page is back
+    await settle();
+    await hide(false);
+    invoke.mockImplementation(plain);
+    expect(prompts(), "a cancelled prompt doesn't come straight back").toBe(1);
+    expect(shownScreen()).toEqual(["locked"]);
   });
 
   it("can't turn fingerprint unlock on when the phone has none enrolled", async () => {
@@ -521,11 +679,12 @@ describe("phone screens", () => {
     expect([...document.querySelectorAll(".spinning")].map((e) => e.id), "nothing else turns, the Drive cloud included").toEqual(["refresh"]);
     done();
     await settle();
+    // Read at once: all tests share one page, and an earlier test's toast timer may still be due.
+    expect($("toast").textContent).toBe("Up to date.");
     await new Promise((r) => setTimeout(r, 900));
     invoke.mockImplementation(plain);
     expect($("refresh").classList.contains("spinning")).toBe(false);
     expect($("sync-sub").textContent).toContain(ACCOUNT);
-    expect($("toast").textContent).toBe("Up to date.");
   });
 
   it("has a drawing for every icon the page and the script ask for", async () => {
@@ -578,7 +737,7 @@ describe("phone screens", () => {
     expect(shownScreen()).toEqual(["list"]);
     await release();
     expect(shownScreen()).toEqual(["list"]);
-    expect($("items").querySelectorAll(".item")).toHaveLength(2);
+    expect(outline()).toEqual(["Work/", "<img src=x>"]);
   });
 
   it("does not put Settings over the lock screen when its answer arrives late", async () => {

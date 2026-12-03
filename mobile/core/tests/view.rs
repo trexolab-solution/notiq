@@ -106,6 +106,8 @@ fn the_list_names_things_without_a_single_secret_or_note_text() {
     for found in ["mail.example.com", "accounts.example.org", "work", "me@"] {
         assert!(mail.search.contains(found), "{found}");
     }
+    assert_eq!(mail.site, "mail.example.com", "the main website's host, without the path");
+    assert!(list.iter().filter(|i| i.kind != "login").all(|i| i.site.is_empty()), "only logins belong to a website");
     assert_eq!(list.iter().find(|i| i.title == "Card").unwrap().subtitle, "ending 9876");
     assert_eq!(list.iter().find(|i| i.title == "Server").unwrap().subtitle, "root@box.example.net");
 }

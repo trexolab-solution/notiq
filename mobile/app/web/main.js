@@ -43,6 +43,9 @@ let drive = null; // what the Google Drive screen shows, as of the last refresh
 let connected = null; // first start: the Google account just connected, until the vault is on the phone
 let syncing = false;
 let listScroll = 0;
+// Folders and website groups opened by hand; all start closed. In memory only (their names come from the vault).
+const opened = new Set();
+let justOpened = null;
 let filter = "all";
 let current = null; // the id of the entry on screen
 let busy = false;
@@ -129,6 +132,7 @@ function forget() {
   clearInterval(totpTimer);
   drive = null;
   listScroll = 0;
+  opened.clear();
   clearDrive();
   closeDisconnect();
   for (const id of ["items", "chips", "fields", "quick"]) $(id).replaceChildren();
@@ -213,28 +217,108 @@ function drawChips() {
   $("chips").replaceChildren(...(order.length > 1 ? chips : []));
 }
 
+/** The website a login belongs to, by the desktop's own rule; null for anything else. */
+function websiteOf(i) {
+  if (i.kind !== "login" || !i.site) return null;
+  return window.NOTIQ_SITES.registrableDomain(i.site) || i.site;
+}
+
+/** The entries as the folders they are in. */
+function treeOf(list) {
+  const root = { folders: new Map(), items: [] };
+  for (const i of list) {
+    let at = root;
+    for (const name of i.folder.split("/").filter(Boolean)) {
+      if (!at.folders.has(name)) at.folders.set(name, { folders: new Map(), items: [] });
+      at = at.folders.get(name);
+    }
+    at.items.push(i);
+  }
+  return root;
+}
+const countOf = (node) => node.items.length + [...node.folders.values()].reduce((n, child) => n + countOf(child), 0);
+
+/** A row that opens and closes what is under it: a folder or a website group. */
+function drawBranch({ id, mark, name, note, forced, children }) {
+  const open = forced || opened.has(id);
+  const li = make("li", "branch");
+  const head = make("button", "node");
+  head.type = "button";
+  head.dataset.node = id;
+  head.setAttribute("aria-expanded", String(open));
+  const text = make("span", "item-text");
+  text.appendChild(make("span", "item-title node-name", name));
+  if (note) text.appendChild(make("span", "item-sub", note.text));
+  head.append(mark, text);
+  if (note === null) head.appendChild(make("span", "count", String(countOf(children.node))));
+  const twist = make("span", "chevron");
+  twist.appendChild(icon("chevron"));
+  head.appendChild(twist);
+  // While searching or filtering everything is open, so there is nothing to close.
+  head.addEventListener("click", (ev) => {
+    if (forced) return;
+    if (!opened.delete(id)) opened.add(id);
+    justOpened = id;
+    drawItems();
+    justOpened = null;
+    // Pressed from a keyboard (no taps counted): the focus stays on the row. A finger needs no ring around it.
+    const again = ev.detail === 0 ? [...$("items").querySelectorAll("[data-node]")].find((b) => b.dataset.node === id) : null;
+    if (again) again.focus({ preventScroll: true });
+  });
+  li.appendChild(head);
+  if (open) {
+    const under = make("ul", justOpened === id ? "children opened" : "children");
+    under.append(...children.rows());
+    li.appendChild(under);
+  }
+  return li;
+}
+
+/** One folder level: its folders first, then its entries, the logins of one website (two or more) together. */
+function drawLevel(node, path, forced) {
+  const folders = [...node.folders].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
+    const where = path ? `${path}/${name}` : name;
+    const mark = make("span", "badge folder");
+    mark.appendChild(icon("folder"));
+    return drawBranch({ id: `f:${where}`, mark, name, note: null, forced, children: { node: child, rows: () => drawLevel(child, where, forced) } });
+  });
+  const sites = new Map();
+  for (const i of node.items) {
+    const site = websiteOf(i);
+    if (site) sites.set(site, [...(sites.get(site) || []), i]);
+  }
+  const placed = new Set();
+  const entries = [];
+  for (const i of node.items) {
+    const site = websiteOf(i);
+    const members = site ? sites.get(site) : null;
+    if (!members || members.length < 2) { entries.push(drawRow(i)); continue; }
+    if (placed.has(site)) continue;
+    placed.add(site);
+    const mark = make("span", "badge site", [...site][0].toUpperCase());
+    entries.push(drawBranch({ id: `s:${path}/${site}`, mark, name: site, note: { text: `${members.length} logins` }, forced, children: { rows: () => members.map((m) => drawRow(m)) } }));
+  }
+  return [...folders, ...entries];
+}
+
 function drawItems() {
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((i) => (filter === "all" || kindOf(i.kind) === filter) && words.every((w) => i.search.includes(w)));
-  // Favourites first, then by folder; headings only when there is more than one group.
-  const groups = new Map();
-  const put = (name, i) => { if (!groups.has(name)) groups.set(name, []); groups.get(name).push(i); };
-  shown.filter((i) => i.starred).forEach((i) => put("Favourites", i));
-  const loose = groups.size ? "Other items" : ""; // one name for all of them: they are one group
-  shown.filter((i) => !i.starred && !i.folder).forEach((i) => put(loose, i));
-  shown.filter((i) => !i.starred && i.folder).sort((a, b) => a.folder.localeCompare(b.folder)).forEach((i) => put(i.folder, i));
+  const narrowed = words.length > 0 || filter !== "all";
   const rows = [];
-  for (const [name, members] of groups) {
-    if (groups.size > 1 && name) rows.push(make("li", "section-title", name));
-    rows.push(...members.map(drawRow));
+  // Favourites are a shortcut: they also stay where they are in the folders. (Not while searching: no doubles.)
+  const starred = narrowed ? [] : shown.filter((i) => i.starred);
+  if (starred.length) {
+    rows.push(make("li", "section-title", "Favourites"), ...starred.map((i) => drawRow(i, true)), make("li", "section-title", "All items"));
   }
+  rows.push(...drawLevel(treeOf(shown), "", narrowed));
   rows.forEach((li, n) => li.style.setProperty("--i", String(Math.min(n, 10))));
   $("items").replaceChildren(...rows);
   $("empty").hidden = shown.length > 0;
   $("empty").textContent = items.length === 0 ? "This vault has nothing in it yet." : "Nothing matches.";
 }
 
-function drawRow(i) {
+function drawRow(i, withFolder) {
     const li = make("li");
     const row = make("button", "item");
     row.type = "button";
@@ -243,7 +327,8 @@ function drawRow(i) {
     badge.appendChild(icon(kindOf(i.kind)));
     const text = make("span", "item-text");
     text.appendChild(make("span", "item-title", i.title));
-    const sub = [i.subtitle, i.folder].filter(Boolean).join(" · ") || KINDS[kindOf(i.kind)][0];
+    // Inside the folders the folder's name is already above the row.
+    const sub = [i.subtitle, withFolder ? i.folder : ""].filter(Boolean).join(" · ") || KINDS[kindOf(i.kind)][0];
     text.appendChild(make("span", "item-sub", sub));
     row.append(badge, text);
     if (i.hasTotp) row.appendChild(make("span", "tag", "2-step"));
@@ -471,15 +556,27 @@ async function openDrive() {
 
 // ── disconnecting ──
 
-/** [the button that opens it, the form, its cancel button, its password field] */
-const DISCONNECT = [["remove-open", "remove-form", "remove-cancel", "remove-password"], ["disconnect-open", "disconnect-form", "disconnect-cancel", "disconnect-password"]];
-function disconnectForm(open, form, field, shown) {
-  $(form).hidden = !shown;
-  $(open).hidden = shown;
-  $(field).value = "";
+// The modal is a step of its own in the phone's history, so Back closes it. This is set while that step is taken
+// back by the page itself, whose "back" must then do nothing else.
+let swallowPop = false;
+
+function openDisconnect() {
+  say("");
+  $("disconnect-password").value = "";
+  // A damaged copy can't be unlocked, so only the lock screen needs to say what to do then.
+  $("disconnect-hint").hidden = $("locked").hidden;
+  $("disconnect").hidden = false;
+  history.pushState({ ...(history.state || {}), modal: true }, "");
 }
 function closeDisconnect() {
-  for (const [open, form, , field] of DISCONNECT) disconnectForm(open, form, field, false);
+  $("disconnect").hidden = true;
+  $("disconnect-password").value = "";
+}
+/** Closed by the page (Cancel, Escape, done): its history step goes too. */
+function dismissDisconnect() {
+  closeDisconnect();
+  say("");
+  if (history.state && history.state.modal) { swallowPop = true; history.back(); }
 }
 
 // ── first start ──
@@ -619,6 +716,28 @@ async function run(working, action, done, button) {
   }
 }
 
+// ── fingerprint ──
+
+/** Set while one of Android's fingerprint prompts may be up. */
+let fingering = false;
+async function withFinger(command, args) {
+  fingering = true;
+  try { await invoke(command, args); } finally { fingering = false; }
+}
+const unlockByFinger = () => run("", () => withFinger("vault_fingerprint_unlock"), "", $("finger-unlock"));
+
+/**
+ * The app has come to the front: at its start, or on coming back to it. If it is locked and fingerprint unlock is on,
+ * the prompt comes up by itself, once. After "Lock", or after it was cancelled, it waits for the button.
+ */
+async function arrive() {
+  await sync();
+  if (busy || document.hidden || $("locked").hidden || $("finger-unlock").hidden || !$("disconnect").hidden) return;
+  await unlockByFinger();
+}
+/** Set when the app was really left, not just covered by its own fingerprint prompt. */
+let away = false;
+
 // `sync`, which runs after every action, sees the new revision and draws the new data.
 async function refreshed() { await invoke("vault_refresh", { password: null }); }
 
@@ -659,17 +778,15 @@ $("unlock-form").addEventListener("submit", (ev) => {
   const password = take("unlock-password");
   run("", () => invoke("vault_unlock", { password }), "", ev.target.querySelector('[type="submit"]'));
 });
-// "Disconnect Google Drive" sits on the lock screen and on the Google Drive screen; both ask the same way.
-for (const [open, form, cancel, field] of DISCONNECT) {
-  $(open).addEventListener("click", () => { disconnectForm(open, form, field, true); $(form).scrollIntoView?.({ block: "nearest" }); });
-  $(cancel).addEventListener("click", () => disconnectForm(open, form, field, false));
-  $(form).addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const password = take(field) || null;
-    run("", async () => { await invoke("vault_remove_copy", { password }); closeDisconnect(); }, "Google Drive is disconnected.", ev.target.querySelector('[type="submit"]'));
-  });
-}
-
+// "Disconnect Google Drive" sits on the lock screen and on the Google Drive screen; both open the same modal.
+for (const id of ["remove-open", "disconnect-open"]) $(id).addEventListener("click", openDisconnect);
+$("disconnect-cancel").addEventListener("click", dismissDisconnect);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("disconnect").hidden) dismissDisconnect(); });
+$("disconnect-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const password = take("disconnect-password") || null;
+  run("", async () => { await invoke("vault_remove_copy", { password }); dismissDisconnect(); }, "Google Drive is disconnected.", ev.target.querySelector('[type="submit"]'));
+});
 $("refresh").addEventListener("click", () => refresh());
 $("drive-refresh").addEventListener("click", () => refresh(null, $("drive-refresh")));
 $("sync-strip").addEventListener("click", openDrive);
@@ -690,6 +807,8 @@ $("back").addEventListener("click", goBack);
 $("settings-back").addEventListener("click", goBack);
 $("drive-back").addEventListener("click", goBack);
 window.addEventListener("popstate", () => {
+  if (swallowPop) { swallowPop = false; return; }
+  if (!$("disconnect").hidden) { closeDisconnect(); say(""); return; }
   // From the Drive screen, one step back may still be inside: that was Settings.
   if (!$("drive").hidden && history.state && history.state.entry && !history.state.drive) openSettings();
   else if (!$("detail").hidden || !$("settings").hidden || !$("drive").hidden) backToList();
@@ -710,9 +829,9 @@ $("finger-cancel").addEventListener("click", () => fingerForm(false));
 $("finger-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const password = take("finger-password");
-  run("Waiting for your fingerprint…", async () => { await invoke("vault_fingerprint_enable", { password }); fingerForm(false); }, "Fingerprint unlock is on.", ev.target.querySelector('[type="submit"]'));
+  run("Waiting for your fingerprint…", async () => { await withFinger("vault_fingerprint_enable", { password }); fingerForm(false); }, "Fingerprint unlock is on.", ev.target.querySelector('[type="submit"]'));
 });
-$("finger-unlock").addEventListener("click", () => run("", () => invoke("vault_fingerprint_unlock"), "", $("finger-unlock")));
+$("finger-unlock").addEventListener("click", unlockByFinger);
 
 // A touch keeps the vault open. The Rust side keeps the time; this only says that someone is here.
 let lastTouch = 0;
@@ -734,6 +853,7 @@ $("confirm-yes").addEventListener("click", () => { const a = confirmAction; clos
 $("confirm-no").addEventListener("click", closeConfirm);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    if (!fingering) away = true;
     hideSecrets();
     // A password typed and not sent doesn't wait for whoever picks the phone up next.
     document.querySelectorAll('input[type="password"]').forEach((field) => { field.value = ""; });
@@ -748,7 +868,7 @@ document.addEventListener("visibilitychange", () => {
     }
   } else {
     applyInsets();
-    sync();
+    if (away) { away = false; arrive(); } else sync();
   }
 });
 
@@ -756,4 +876,4 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => { sync(); }, 5000);
 applyInsets();
 setTimeout(applyInsets, 800);
-loadSettings().catch(() => {}).then(sync);
+loadSettings().catch(() => {}).then(arrive);

@@ -25,6 +25,8 @@ pub struct Item {
     /// The line under the title: user name, host, … Never a secret.
     pub subtitle: String,
     pub folder: String,
+    /// The host of a login's main website ("" without one), to group the logins of one site.
+    pub site: String,
     /// What the search looks through, lower case. Never a secret.
     pub search: String,
     pub has_totp: bool,
@@ -394,6 +396,13 @@ fn subtitle_of(e: &Entry) -> (String, String) {
     }
 }
 
+fn site_of(e: &Entry) -> String {
+    if e.ext != "login" {
+        return String::new();
+    }
+    json_of(e).map(|v| host_of(&plain(&v, "url"))).unwrap_or_default()
+}
+
 /// A live entry that is a file, by id.
 pub(crate) fn entry<'a>(db: &'a Db, id: &str) -> Option<&'a Entry> {
     db.entries.get(id).filter(|e| e.is_live() && !e.dir)
@@ -409,7 +418,7 @@ pub fn items(db: &Db) -> Vec<Item> {
             let (folder, title) = split_path(&e.path);
             let (subtitle, words) = subtitle_of(e);
             let search = format!("{title} {folder} {words} {}", e.tags.join(" ")).to_lowercase();
-            Item { id: e.id.clone(), kind: e.ext.clone(), title, subtitle, folder, search, has_totp: has_totp(e), starred: e.starred }
+            Item { id: e.id.clone(), kind: e.ext.clone(), title, subtitle, folder, site: site_of(e), search, has_totp: has_totp(e), starred: e.starred }
         })
         .collect();
     out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.id.cmp(&b.id)));

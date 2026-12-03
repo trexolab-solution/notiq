@@ -54,13 +54,6 @@
   <button id="finger-unlock" type="button" class="plain finger" hidden><span data-icon="finger"></span>Unlock with fingerprint</button>
   <p class="status" data-status role="status"></p>
   <button id="remove-open" class="link" type="button">Disconnect Google Drive</button>
-  <form id="remove-form" class="card danger-card" autocomplete="off" hidden>
-    <p>Removes the vault and fingerprint unlock from this phone. Google Drive and your PCs stay as they are. If the copy is damaged, leave the password empty.</p>
-    <label for="remove-password">Master password</label>
-    <input id="remove-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button type="submit" class="danger">Disconnect</button>
-    <button id="remove-cancel" type="button" class="plain">Cancel</button>
-  </form>
 </section>
 
 <!-- the list -->
@@ -230,14 +223,23 @@
   <p id="drive-checked" class="footnote"></p>
   <p class="footnote">This phone only reads from Google Drive. It never changes anything there.</p>
   <button id="disconnect-open" class="plain danger-text" type="button">Disconnect Google Drive</button>
-  <form id="disconnect-form" class="card danger-card" autocomplete="off" hidden>
-    <p>Removes the vault and fingerprint unlock from this phone. Google Drive and your PCs stay as they are.</p>
+</section>
+
+<div id="disconnect" class="sheet modal" hidden>
+  <form id="disconnect-form" class="card" autocomplete="off" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" aria-describedby="disconnect-text">
+    <span class="modal-icon" data-icon="unplug"></span>
+    <h2 id="disconnect-title">Disconnect Google Drive?</h2>
+    <p id="disconnect-text" class="modal-text">Removes the vault and fingerprint unlock from this phone. Google Drive and your PCs stay as they are.</p>
     <label for="disconnect-password">Master password</label>
     <input id="disconnect-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button type="submit" class="danger">Disconnect</button>
-    <button id="disconnect-cancel" type="button" class="plain">Cancel</button>
+    <p id="disconnect-hint" class="modal-hint" hidden>If the copy on this phone is damaged, leave it empty.</p>
+    <p class="status" data-status role="status"></p>
+    <div class="modal-actions">
+      <button id="disconnect-cancel" type="button" class="plain">Cancel</button>
+      <button type="submit" class="danger">Disconnect</button>
+    </div>
   </form>
-</section>
+</div>
 
 <div id="confirm" class="sheet" hidden>
   <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
@@ -251,6 +253,7 @@
 <p id="test-build" class="test-build">Test build: use a test vault only</p>
 
 <script src="icons.js"></script>
+<script src="sites.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
