@@ -856,6 +856,7 @@ pub fn run() {
         ssh_terminal::tunnel::ssh_tunnel_status,
         ssh_terminal::tunnel::ssh_tunnel_start,
         ssh_terminal::tunnel::ssh_tunnel_stop,
+        ssh_terminal::tunnel::ssh_tunnel_close_one,
         ssh_terminal::tunnel::ssh_tunnel_remove,
         default_editor::default_editor_open_settings,
         sftp_client::sftp_close,

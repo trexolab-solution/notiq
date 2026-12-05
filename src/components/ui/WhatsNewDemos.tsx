@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeftRight, Check, Cloud, Download, File, FileText, Folder, Globe, ImagePlus, Loader2, Lock, Play, Puzzle, RotateCw, ShieldCheck,
-  Smartphone, Sparkles, Square, Trash2, Wifi,
+  Smartphone, Sparkles, Square, Trash2, Wifi, X,
 } from "lucide-react";
 import type { DemoId } from "../../config/whatsNew";
 
@@ -252,10 +252,31 @@ function ShareDemo() {
   );
 }
 
+/** Several tunnels opening together on one connection, then one of them closed from its row. */
+function TunnelsDemo() {
+  const s = useLoop(6, 1100);
+  const rows = [["4630", "4630"], ["4631", "4631"], ["8080", "3000"]];
+  return (
+    <Window title="Demo server · Tunnels">
+      <p className="wn-multi-head"><span className="wn-dot-on" data-on={on(s >= 1)} aria-hidden />{s >= 1 ? (s >= 5 ? "2 tunnels open" : "3 tunnels open") : "Not connected"}</p>
+      <ul className="wn-multi">
+        {rows.map(([local, remote], i) => (
+          <li key={local} data-on={on(s >= 1 + (i === 0 ? 0 : i === 1 ? 1 : 2) && !(i === 1 && s >= 5))} data-closed={on(i === 1 && s >= 5)}>
+            <code>127.0.0.1:{local}</code>
+            <ArrowLeftRight size={11} aria-hidden />
+            <code>localhost:{remote}</code>
+            <span className="wn-multi-x" data-hot={on(i === 1 && s === 4)} aria-hidden><X size={11} /></span>
+          </li>
+        ))}
+      </ul>
+    </Window>
+  );
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
+      {id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}
     </div>

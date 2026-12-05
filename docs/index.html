@@ -46,7 +46,7 @@
       "applicationCategory": "ProductivityApplication",
       "applicationSubCategory": "Markdown editor and password manager",
       "operatingSystem": "Windows, Linux, Android (view and copy companion)",
-      "softwareVersion": "0.22.0",
+      "softwareVersion": "0.23.0",
       "dateModified": "2026-12-05",
       "keywords": "markdown editor, encrypted vault, password manager, SSH keys, TOTP, offline, open source",
       "installUrl": "https://github.com/trexolab-solution/notiq/releases/latest",
@@ -70,7 +70,7 @@
         "Browser autofill extension, with experimental passkey support",
         "Server monitor for Linux servers on saved SSH entries: CPU, memory, swap and disks",
         "Use saved SSH servers from PowerShell, Command Prompt and VS Code Remote-SSH without the key leaving the vault (Windows)",
-        "SSH tunnel: open a local port that leads to a port on a saved server",
+        "SSH tunnels: open up to 32 local ports at once that lead to ports on a saved server",
         "Android app to view and copy vault logins and two-step codes",
         "Updates download in the background; restart to finish",
         "Vault items open read-only until you press Edit",
@@ -180,7 +180,7 @@
                 "name": "What is the SSH tunnel?",
                 "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. Set it up from the SSH entry; the ports are saved for next time and the tunnel closes when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login."
+                    "text": "A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. One server can have several tunnels (up to 32), opened together or closed one by one. Set them up from the SSH entry; they are saved for next time and close when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login."
                 }
             },
             {
@@ -653,7 +653,7 @@ Build a **reading tracker** that works offline.
         <li>Replace or keep both when a name is taken; it reconnects by itself if the link drops</li>
         <li>Host keys are confirmed once and remembered, and a changed key is refused</li>
         <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on</li>
-        <li><b>SSH tunnel:</b> open a port on this PC that leads to a port on the server, saved for next time and closed when you lock the vault. Anything on this PC can use that port, so forward only services that ask for a login</li>
+        <li><b>SSH tunnels:</b> open ports on this PC that lead to ports on the server, several at once, saved for next time and closed when you lock the vault. Anything on this PC can use that port, so forward only services that ask for a login</li>
         <li><b>Server monitor for Linux servers:</b> a saved SSH entry shows CPU and load, memory, swap and disks with live graphs, plus host name, system, kernel, uptime and processor. While in view it signs in by itself and runs one fixed read-only command; after a failed sign-in or <b>Disconnect</b> it waits for you</li>
       </ul>
     </div>
@@ -994,7 +994,7 @@ nothing to commit, working tree clean
     <details class="faq-item"><summary>Can I import passwords from another password manager?</summary><p>Yes. You can import logins from Chrome, Edge, Brave, Bitwarden or KeePass CSV files, or any CSV with a column mapping, with a preview and duplicate handling.</p></details>
     <details class="faq-item"><summary>What if I forget my master password?</summary><p>When you create the vault you get a recovery key, shown once, that unlocks the same vault. If you lose both the master password and the recovery key, the vault cannot be recovered.</p></details>
     <details class="faq-item"><summary>Can I use my saved SSH servers from PowerShell, Command Prompt or VS Code?</summary><p>Yes, on Windows. Turn on Use from your own terminal on an SSH entry, then run ssh with the entry's name or pick it in VS Code Remote-SSH. Notiq asks you to allow each new connection, shows which program started it, and signs in itself, so your key and password stay in the vault. Notiq has to be running.</p></details>
-    <details class="faq-item"><summary>What is the SSH tunnel?</summary><p>A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. Set it up from the SSH entry; the ports are saved for next time and the tunnel closes when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login.</p></details>
+    <details class="faq-item"><summary>What is the SSH tunnel?</summary><p>A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. One server can have several tunnels (up to 32), opened together or closed one by one. Set them up from the SSH entry; they are saved for next time and close when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login.</p></details>
     <details class="faq-item"><summary>Is there a phone app?</summary><p>Yes, an Android app (64-bit) that opens your synced vault with your master password and lets you view and copy logins and two-step codes. It needs Vault Sync, and it is view and copy only for now. The APK is on the GitHub releases page.</p></details>
     <details class="faq-item"><summary>Where is the step-by-step guide?</summary><p>On the website at guide.html, and inside the app: Settings, General, Guide, or Ctrl+Shift+P and Open the Guide.</p></details>
   </div>

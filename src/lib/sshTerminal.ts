@@ -58,17 +58,20 @@ export interface SshTunnelConfig {
 }
 
 export interface SshTunnelStatus {
-  /** Kept for next time; null until it has worked once. */
-  saved: SshTunnelConfig | null;
+  /** Kept for next time; empty until it has worked once. */
+  saved: SshTunnelConfig[];
   lastConnected: number | null;
   /** null: not running. */
   phase: "connecting" | "on" | "error" | null;
   /** What runs (or was tried) now. */
-  running: SshTunnelConfig | null;
+  running: SshTunnelConfig[];
   error: string | null;
-  /** Something worth knowing about a connection through it (the server refused one). */
-  note: string | null;
+  /** For each of `running`: something worth knowing about a connection through it (the server refused one). */
+  notes: (string | null)[];
 }
+
+/** Tunnels one entry can have at once (the backend holds the same limit). */
+export const MAX_TUNNELS_PER_ENTRY = 32;
 
 export const SSH_TUNNEL_EVENT = "ssh-tunnel:changed";
 
@@ -83,6 +86,23 @@ export function tunnelProblem(c: { localPort: string; host: string; port: string
   if (!host) return "Enter the host the server should connect to, for example localhost.";
   if (host.length > 255 || !/^[A-Za-z0-9._:-]+$/.test(host)) return "The host can only have letters, digits, dots, dashes and colons.";
   if (!validPort(remote)) return "Enter the server's port, from 1 to 65535.";
+  return null;
+}
+
+/** What is wrong with a set of tunnels as a whole, in words, or null: none, too many, a port on this PC used twice, or a bad one. */
+export function tunnelsProblem(rows: { localPort: string; host: string; port: string }[]): string | null {
+  if (rows.length === 0) return "Add at least one tunnel.";
+  if (rows.length > MAX_TUNNELS_PER_ENTRY) return `A server can have up to ${MAX_TUNNELS_PER_ENTRY} tunnels.`;
+  for (const [i, r] of rows.entries()) {
+    const p = tunnelProblem(r);
+    if (p) return rows.length > 1 ? `Tunnel ${i + 1}: ${p}` : p;
+  }
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const k = String(Number(r.localPort));
+    if (seen.has(k)) return `Port ${k} on this PC is used by two tunnels. Give each its own.`;
+    seen.add(k);
+  }
   return null;
 }
 
@@ -105,7 +125,9 @@ export const sshTerminalAnswer = (id: number, allow: boolean, remember: boolean)
 
 export const sshTunnelStatus = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_status", { path });
 /** With no `config`, the saved settings. They are kept only once the tunnel works. */
-export const sshTunnelStart = (path: string, config?: SshTunnelConfig) => invoke<SshTunnelStatus>("ssh_tunnel_start", { path, config: config ?? null });
+export const sshTunnelStart = (path: string, config?: SshTunnelConfig[]) => invoke<SshTunnelStatus>("ssh_tunnel_start", { path, config: config ?? null });
+/** Closes one running tunnel (by its port on this PC); the others go on. */
+export const sshTunnelCloseOne = (path: string, localPort: number) => invoke<SshTunnelStatus>("ssh_tunnel_close_one", { path, localPort });
 export const sshTunnelStop = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_stop", { path });
 /** Stops it and forgets its settings. */
 export const sshTunnelRemove = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_remove", { path });

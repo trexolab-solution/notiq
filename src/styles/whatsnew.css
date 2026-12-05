@@ -162,3 +162,16 @@
 .wn-input { display: block; height: 22px; padding: 3px 8px; border: 1px solid var(--color-border); border-radius: 5px; font-size: 11px; transition: background-color 300ms ease; }
 .wn-input[data-filled] { background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
 @media (prefers-reduced-motion: reduce) { .wn-spin { animation: none; } }
+
+/* Several tunnels at once */
+.wn-multi-head { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px 4px; font-size: 11px; font-weight: 600; }
+.wn-dot-on { width: 7px; height: 7px; border-radius: 999px; background: var(--color-border); transition: background-color 300ms ease; }
+.wn-dot-on[data-on] { background: var(--color-success); }
+.wn-multi { list-style: none; margin: 0; padding: 4px 8px 10px; display: grid; gap: 4px; }
+.wn-multi li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--color-border); opacity: 0.4; transform: translateX(-4px); transition: opacity 300ms ease, transform 300ms ease, border-color 300ms ease, background-color 300ms ease; }
+.wn-multi li[data-on] { opacity: 1; transform: none; border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border)); background: color-mix(in srgb, var(--color-success) 8%, transparent); }
+.wn-multi li[data-closed] { opacity: 0.35; transform: none; border-color: var(--color-border); background: none; text-decoration: line-through; }
+.wn-multi code { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 10.5px; }
+.wn-multi svg { color: var(--color-text-muted); }
+.wn-multi-x { margin-left: auto; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--color-text-muted); transition: background-color 200ms ease, color 200ms ease, transform 160ms ease; }
+.wn-multi-x[data-hot] { background: color-mix(in srgb, var(--color-danger) 18%, transparent); color: var(--color-danger); transform: scale(1.12); }

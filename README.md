@@ -40,7 +40,7 @@ Notiq is a desktop app for notes, secrets and servers that you want to keep on y
 | **Browser autofill** | A browser extension fills logins and passkeys; every request is approved in Notiq. |
 | **SSH terminal and file manager** | Built-in SSH client, nothing to install. Open a saved server in a terminal, or in a file manager over SFTP: browse, edit files, drag and drop, folders, Trash, reconnect. |
 | **SSH from your own terminal** | Windows. `ssh name` in PowerShell or VS Code Remote-SSH uses a saved server; Notiq signs in after you allow it, so the key stays in the vault. Off until you turn it on. |
-| **SSH tunnel** | Open a port on your PC that leads to a port on a saved server, from its SSH entry. Saved for next time, closes when you lock the vault. |
+| **SSH tunnels** | Open ports on your PC that lead to ports on a saved server, from its SSH entry: several at once, closed together or one by one. Saved for next time, closed when you lock the vault. |
 | **Android app** | View and copy your vault logins and 2-step codes on your phone, through your synced vault. [Download the APK](https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk) (64-bit). |
 | **Whiteboard** | An Excalidraw canvas beside your notes. |
 | **Terminal, sticky notes, command palette** | A shell under your notes, sticky notes that float above other windows, and `Ctrl+Shift+P` for everything. |

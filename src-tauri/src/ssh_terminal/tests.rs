@@ -528,6 +528,116 @@ async fn a_tunnel_carries_a_local_connection_to_the_server_and_ends_with_it() {
     assert!(tokio::net::TcpListener::bind(("127.0.0.1", local)).await.is_ok());
 }
 
+#[tokio::test]
+async fn several_tunnels_share_one_server_connection_and_end_together() {
+    let (port, fp, seen) = start_server().await;
+    let up = signed_in(port, fp).await;
+    let mut forwards = Vec::new();
+    let mut locals = Vec::new();
+    for server_port in [4630u16, 4631] {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        locals.push(listener.local_addr().unwrap().port());
+        forwards.push((listener, tunnel_to("localhost", server_port), Arc::<Mutex<Option<String>>>::default(), watch::channel(false).1));
+    }
+    let (stop, stopped) = watch::channel(false);
+    let ended = tokio::spawn(tunnel::serve_many(forwards, up, stopped, Arc::new(|| {})));
+
+    for local in &locals {
+        let mut client = tokio::net::TcpStream::connect(("127.0.0.1", *local)).await.unwrap();
+        client.write_all(b"abcd").await.unwrap();
+        let mut back = [0u8; 4];
+        client.read_exact(&mut back).await.unwrap();
+        assert_eq!(&back, b"dcba");
+    }
+
+    stop.send(true).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), ended).await.unwrap().unwrap(), None);
+    // One server connection carried both, it closed once, and both ports are free again.
+    let waited = tokio::time::Instant::now();
+    while seen.ended.load(Ordering::SeqCst) == 0 && waited.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen.ended.load(Ordering::SeqCst), 1);
+    for local in locals { assert!(tokio::net::TcpListener::bind(("127.0.0.1", local)).await.is_ok()); }
+}
+
+#[tokio::test]
+async fn a_port_still_closing_from_the_run_being_replaced_is_waited_for() {
+    let held = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = held.local_addr().unwrap().port();
+    // A new tunnel (not a replacement) is told at once; a replacement waits for the old one to let go.
+    assert!(tunnel::bind_after_for_test(port, false).await.unwrap_err().contains("already in use"));
+    let late = tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(400)).await; drop(held); });
+    assert!(tunnel::bind_after_for_test(port, true).await.is_ok());
+    late.await.unwrap();
+}
+
+#[test]
+fn one_of_several_tunnels_can_be_closed_and_the_last_one_ends_the_run() {
+    let t = tunnel::Tunnels::default();
+    let f = |l: u16| tunnel::Cfg { local_port: l, host: "localhost".into(), port: 80 };
+    t.begin_many_for_test("e", vec![f(4630), f(4631), f(4632)]).unwrap();
+    t.close_one_for_test("e", 4631);
+    assert_eq!(t.ports_for_test("e"), Some(vec![4630, 4632]));
+    t.close_one_for_test("e", 9999); // not one of them
+    assert_eq!(t.ports_for_test("e"), Some(vec![4630, 4632]));
+    t.close_one_for_test("e", 4630);
+    t.close_one_for_test("e", 4632);
+    assert_eq!(t.ports_for_test("e"), None);
+}
+
+#[tokio::test]
+async fn closing_one_tunnel_frees_its_port_and_the_other_keeps_working() {
+    let (port, fp, _seen) = start_server().await;
+    let up = signed_in(port, fp).await;
+    let mut forwards = Vec::new();
+    let mut locals = Vec::new();
+    let mut shuts = Vec::new();
+    for server_port in [4630u16, 4631] {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        locals.push(listener.local_addr().unwrap().port());
+        let (shut, shut_rx) = watch::channel(false);
+        shuts.push(shut);
+        forwards.push((listener, tunnel_to("localhost", server_port), Arc::<Mutex<Option<String>>>::default(), shut_rx));
+    }
+    let (stop, stopped) = watch::channel(false);
+    let ended = tokio::spawn(tunnel::serve_many(forwards, up, stopped, Arc::new(|| {})));
+
+    shuts[0].send(true).unwrap();
+    let waited = tokio::time::Instant::now();
+    while tokio::net::TcpListener::bind(("127.0.0.1", locals[0])).await.is_err() && waited.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(tokio::net::TcpListener::bind(("127.0.0.1", locals[0])).await.is_ok(), "the closed one gave its port back");
+    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", locals[1])).await.unwrap();
+    client.write_all(b"abcd").await.unwrap();
+    let mut back = [0u8; 4];
+    client.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"dcba");
+
+    stop.send(true).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), ended).await.unwrap().unwrap(), None);
+}
+
+#[test]
+fn a_set_of_tunnels_is_checked_as_a_whole_and_an_old_saved_one_is_kept() {
+    let f = |l: u16, p: u16| tunnel::Cfg { local_port: l, host: "localhost".into(), port: p };
+    assert_eq!(tunnel::clean_all_for_test(vec![f(4630, 4630), f(4631, 4631)]).unwrap().len(), 2);
+    assert!(tunnel::clean_all_for_test(vec![]).unwrap_err().contains("at least one"));
+    assert!(tunnel::clean_all_for_test(vec![f(8080, 1), f(8080, 2)]).unwrap_err().contains("used by two tunnels"));
+    let many: Vec<_> = (1..=32).map(|i| f(9000 + i, 80)).collect();
+    assert_eq!(tunnel::clean_all_for_test(many).unwrap().len(), 32);
+    let too_many: Vec<_> = (1..=33).map(|i| f(9000 + i, 80)).collect();
+    assert!(tunnel::clean_all_for_test(too_many).unwrap_err().contains("up to 32"));
+    assert!(tunnel::clean_all_for_test(vec![f(8080, 1), tunnel::Cfg { local_port: 9, host: "a b".into(), port: 1 }]).is_err());
+
+    // What an older Notiq saved (one tunnel, flat) becomes the first of the list; the new shape reads back as it is.
+    let old = tunnel::saved_from_json_for_test(r#"{"localPort":8080,"host":"localhost","port":3000,"last_connected":5}"#);
+    assert_eq!(old, vec![f(8080, 3000)]);
+    let new = tunnel::saved_from_json_for_test(r#"{"forwards":[{"localPort":1,"host":"h","port":2},{"localPort":3,"host":"h","port":4}],"last_connected":null}"#);
+    assert_eq!(new.len(), 2);
+}
+
 fn local_only(listener: &tokio::net::TcpListener) -> bool {
     listener.local_addr().is_ok_and(|a| a.ip().is_loopback())
 }

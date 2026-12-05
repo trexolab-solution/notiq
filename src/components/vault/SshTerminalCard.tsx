@@ -219,7 +219,7 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
   const whyLine = why && <p className="text-xs text-[var(--color-text-muted)]" data-ssh-terminal-why="">{why}</p>;
   // The tunnel doesn't need terminal access: its buttons sit beside the power button either way.
   const tunnelButtons = <TunnelButtons path={path} tunnel={tunnel} blocked={blocked} why={why} />;
-  const tunnelLine = <TunnelLine status={tunnel.status} />;
+  const tunnelLine = <TunnelLine path={path} tunnel={tunnel} />;
 
   if (!status.enabled) {
     return (

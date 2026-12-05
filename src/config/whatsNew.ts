@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,36 +32,43 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "terminal",
+    id: "tunnels",
     group: "new",
+    demo: "tunnels",
+    title: "Many tunnels, one connection",
+    body: "Open several ports at once, up to 32, all through one sign-in, like ssh -L twice over. Close any one from the list, and set them up in a cleaner window.",
+  },
+  {
+    id: "terminal",
+    group: "also",
     demo: "terminal",
     title: "Your servers, from your own terminal",
     body: "Run ssh with a saved server in PowerShell, or pick it in VS Code Remote-SSH. Notiq signs in with the key or password from your vault. Turn it on with the power button on an SSH entry.",
   },
   {
     id: "approve",
-    group: "new",
+    group: "also",
     demo: "approve",
     title: "You allow every connection",
     body: "Before a new connection, Notiq shows the server and the program that started it. Your key and password never leave the vault.",
   },
   {
     id: "tunnel",
-    group: "new",
+    group: "also",
     demo: "tunnel",
-    title: "Tunnels in one click",
+    title: "Tunnels from the SSH entry",
     body: "Open a port on your PC that leads to a port on the server, such as a database. Connect and disconnect from the entry; your ports are remembered.",
   },
   {
     id: "files",
-    group: "new",
+    group: "also",
     demo: "files",
     title: "A file manager that keeps up",
     body: "Paste a screenshot straight into a server folder with Ctrl+V. Deleting shows progress, the Trash updates as you go, and one answer can cover a whole download when files already exist.",
   },
   {
     id: "update",
-    group: "new",
+    group: "also",
     demo: "update",
     title: "Updates, ready when you are",
     body: "New versions download in the background, and the update window says what changed. Restart to update when it suits you.",
