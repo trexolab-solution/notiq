@@ -36,6 +36,7 @@ type PreferenceKeys =
   | "aiModelCloud" | "setAiModelCloud"
   | "aiModelLocal" | "setAiModelLocal"
   | "aiModelOpenrouter" | "setAiModelOpenrouter"
+  | "aiModelNvidia" | "setAiModelNvidia"
   | "aiFallbackProvider" | "setAiFallbackProvider"
   | "aiFallbackModel" | "setAiFallbackModel"
   | "aiAutocompleteEnabled" | "setAiAutocompleteEnabled"

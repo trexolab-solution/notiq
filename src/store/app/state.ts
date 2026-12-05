@@ -141,6 +141,8 @@ export interface AppState {
   setAiModelLocal: (v: string) => void;
   aiModelOpenrouter: string;
   setAiModelOpenrouter: (v: string) => void;
+  aiModelNvidia: string;
+  setAiModelNvidia: (v: string) => void;
   aiFallbackProvider: AIProvider | "none";
   setAiFallbackProvider: (v: AIProvider | "none") => void;
   aiFallbackModel: string;

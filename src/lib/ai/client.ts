@@ -32,10 +32,12 @@ export interface CompleteOpts {
 export const CLOUD_BASE = "https://ollama.com/v1";
 export const LOCAL_BASE = "http://localhost:11434/v1";
 export const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
+export const NVIDIA_BASE = "https://integrate.api.nvidia.com/v1";
 
 export function baseUrlFor(provider: AIProvider): string {
   if (provider === "local") return LOCAL_BASE;
   if (provider === "openrouter") return OPENROUTER_BASE;
+  if (provider === "nvidia") return NVIDIA_BASE;
   return CLOUD_BASE;
 }
 

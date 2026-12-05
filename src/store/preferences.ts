@@ -71,6 +71,7 @@ const PREFERENCE_DEFS: PrefDef[] = [
   { stateKey: "aiModelCloud",           storageKey: "pref:aiModelCloud",           defaultValue: "",                           coercion: "string" },
   { stateKey: "aiModelLocal",           storageKey: "pref:aiModelLocal",           defaultValue: "",                           coercion: "string" },
   { stateKey: "aiModelOpenrouter",      storageKey: "pref:aiModelOpenrouter",      defaultValue: "",                           coercion: "string" },
+  { stateKey: "aiModelNvidia",          storageKey: "pref:aiModelNvidia",          defaultValue: "",                           coercion: "string" },
   { stateKey: "aiFallbackProvider",     storageKey: "pref:aiFallbackProvider",     defaultValue: "none",                       coercion: "string" },
   { stateKey: "aiFallbackModel",        storageKey: "pref:aiFallbackModel",        defaultValue: "",                           coercion: "string" },
   { stateKey: "aiAutocompleteEnabled",  storageKey: "pref:aiAutocomplete",         defaultValue: true,                         coercion: "bool-true" },
@@ -100,10 +101,10 @@ function setterName(stateKey: string): string {
 
 /** Maps an AI provider id to the storage key remembering that provider's last-picked model. */
 const MODEL_STATE_KEY: Record<string, string> = {
-  cloud: "aiModelCloud", local: "aiModelLocal", openrouter: "aiModelOpenrouter",
+  cloud: "aiModelCloud", local: "aiModelLocal", openrouter: "aiModelOpenrouter", nvidia: "aiModelNvidia",
 };
 const MODEL_STORAGE_KEY: Record<string, string> = {
-  cloud: "pref:aiModelCloud", local: "pref:aiModelLocal", openrouter: "pref:aiModelOpenrouter",
+  cloud: "pref:aiModelCloud", local: "pref:aiModelLocal", openrouter: "pref:aiModelOpenrouter", nvidia: "pref:aiModelNvidia",
 };
 
 /**

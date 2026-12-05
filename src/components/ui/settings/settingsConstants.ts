@@ -78,12 +78,13 @@ export const AI_PROVIDER_OPTIONS: { value: string; label: string }[] = [
   { value: "cloud", label: "Ollama Cloud" },
   { value: "local", label: "Local Ollama" },
   { value: "openrouter", label: "OpenRouter" },
+  { value: "nvidia", label: "NVIDIA NIM" },
 ];
 
 /** Human label for a provider id — used wherever a bare AIProvider needs display text
  *  (e.g. the fallback-provider picker, which only has string ids to work with). */
 export const PROVIDER_LABEL: Record<string, string> = {
-  cloud: "Ollama Cloud", local: "Local Ollama", openrouter: "OpenRouter",
+  cloud: "Ollama Cloud", local: "Local Ollama", openrouter: "OpenRouter", nvidia: "NVIDIA NIM",
 };
 
 export const AI_TRIGGER_MODE_OPTIONS: { value: string; label: string }[] = [

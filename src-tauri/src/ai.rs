@@ -17,6 +17,7 @@ use futures_util::StreamExt;
 const SERVICE_NAME: &str = if crate::profile::IS_DEV { "notiq-ai-dev" } else { "notiq-ai" };
 const ACCOUNT_CLOUD: &str = "api-key";
 const ACCOUNT_OPENROUTER: &str = "openrouter-api-key";
+const ACCOUNT_NVIDIA: &str = "nvidia-api-key";
 /// Hard cap on the stored API key length — a sane bound for any real token.
 const MAX_API_KEY_LEN: usize = 4096;
 
@@ -26,6 +27,7 @@ fn account_for(provider: &str) -> Option<&'static str> {
     match provider {
         "cloud" => Some(ACCOUNT_CLOUD),
         "openrouter" => Some(ACCOUNT_OPENROUTER),
+        "nvidia" => Some(ACCOUNT_NVIDIA),
         _ => None,
     }
 }

@@ -9,7 +9,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { InlineLoading } from "../ui/Loading";
 import type { AIProvider } from "../../types";
 
-const PROVIDER_LABEL: Record<AIProvider, string> = { cloud: "Cloud", local: "Local", openrouter: "OpenRouter" };
+const PROVIDER_LABEL: Record<AIProvider, string> = { cloud: "Cloud", local: "Local", openrouter: "OpenRouter", nvidia: "NVIDIA" };
 
 export interface ModelPickerModel {
   id: string;
@@ -54,8 +54,8 @@ function RowBadges({ row, unified }: { row: Row; unified: boolean }) {
   return (
     <span className="model-picker__row-badges">
       {row.free && <Badge tone="free">Free</Badge>}
-      {/* Only OpenRouter has a reliable non-free signal (no :free suffix). */}
-      {!row.free && row.provider === "openrouter" && <Badge tone="paid">Paid</Badge>}
+      {/* OpenRouter and NVIDIA have a reliable non-free signal (no :free suffix). */}
+      {!row.free && (row.provider === "openrouter" || row.provider === "nvidia") && <Badge tone="paid">Paid</Badge>}
       {/* Ollama Cloud (or a Local model proxied through it) has no free/paid
        *  gate — every model is reachable on every plan — so it gets a usage
        *  level instead (1 = light, 4 = extra-heavy quota burn). */}

@@ -55,7 +55,7 @@ export function formatContextLength(n?: number): string | null {
  *  the local endpoint, so it must NOT be flagged "Free" the way a real local
  *  model is. */
 function isCloudBacked(id: string, provider?: AIProvider): boolean {
-  if (provider === "openrouter") return false;
+  if (provider === "openrouter" || provider === "nvidia") return false;
   return provider === "cloud" || /[-:]cloud$/i.test(id);
 }
 

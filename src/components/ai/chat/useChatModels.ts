@@ -21,7 +21,7 @@ export function useChatModels(aiProvider: AIProvider, aiModel: string) {
     if (modelChoices !== null || modelsLoadingRef.current) return;
     modelsLoadingRef.current = true;
     Promise.allSettled(
-      (["cloud", "local", "openrouter"] as AIProvider[]).map((p) =>
+      (["cloud", "local", "openrouter", "nvidia"] as AIProvider[]).map((p) =>
         aiListModels(p).then((list) => list.map((m) => ({ ...m, provider: p }))),
       ),
     ).then((results) => {

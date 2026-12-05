@@ -14,5 +14,5 @@ export interface Msg {
 export const MAX_NOTE_CHARS = 8000;
 /** Combined ceiling across every selected context file, split proportionally. */
 export const MAX_TOTAL_CONTEXT_CHARS = 20000;
-export const PROVIDER_TAG: Record<AIProvider, string> = { cloud: "Cloud", local: "Local", openrouter: "OpenRouter" };
+export const PROVIDER_TAG: Record<AIProvider, string> = { cloud: "Cloud", local: "Local", openrouter: "OpenRouter", nvidia: "NVIDIA" };
 export const DEFAULT_MODEL_VALUE = "__default__";
