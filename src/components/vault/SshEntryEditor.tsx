@@ -15,6 +15,7 @@ import { CopyIconButton } from "./CopyIconButton";
 import { CustomFieldsEditor } from "./CustomFieldsEditor";
 import { AttachmentsPanel } from "./AttachmentsPanel";
 import { ServerOverview } from "./ServerOverview";
+import { SshTerminalCard } from "./SshTerminalCard";
 import { EntryHeader, EntryLayout, FieldRow as Row, fieldLabel, RevealButton, SaveHint, Section, SectionedForm, Segmented, StatusBadge, SubGroup, textArea } from "./EntryParts";
 import { reinsert, RowIconButton, useAnnouncer, useListFocus, useUndoToast } from "./ListEditor";
 import { ImportErrors, KeyFactsRow, KeyFileList, KeyViewerDialog, useKeyFacts, type ImportError } from "./SshKeyParts";
@@ -410,6 +411,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
           </Row>
 
         </Section>
+        <SshTerminalCard key={tab.filePath} tab={tab} />
           </>) },
           { id: "signin", label: "Sign in", content: (<>
         <Section title="Sign in"

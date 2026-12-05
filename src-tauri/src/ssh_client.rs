@@ -251,6 +251,48 @@ fn norm_fp(fp: &str) -> String {
 impl client::Handler for Hk {
     type Error = russh::Error;
 
+    // Notiq only opens channels, it never asks the server to. The library's default would accept what a server opens.
+    async fn server_channel_open_session(&mut self, _c: russh::Channel<client::Msg>, reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_direct_tcpip(&mut self, _c: russh::Channel<client::Msg>, _h: &str, _p: u32, _oa: &str, _op: u32,
+                                              reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_forwarded_tcpip(&mut self, _c: russh::Channel<client::Msg>, _h: &str, _p: u32, _oa: &str, _op: u32,
+                                                 reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_forwarded_streamlocal(&mut self, _c: russh::Channel<client::Msg>, _p: &str,
+                                                       reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_direct_streamlocal(&mut self, _c: russh::Channel<client::Msg>, _p: &str,
+                                                    reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_agent_forward(&mut self, _c: russh::Channel<client::Msg>,
+                                               reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_x11(&mut self, _c: russh::Channel<client::Msg>, _oa: &str, _op: u32,
+                                     reply: client::ChannelOpenHandle, _s: &mut client::Session) -> Result<(), Self::Error> {
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        Ok(())
+    }
+
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             say_err(&*self.sink, "This server uses a certificate host key, which Notiq can't check yet.");

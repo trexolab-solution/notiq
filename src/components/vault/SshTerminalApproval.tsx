@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { SquareTerminal } from "lucide-react";
+import { Dialog, DialogBody, DialogButton, DialogCheckbox, DialogFooter } from "../ui/Dialog";
+import { Button } from "../ui/Button";
+import { useVaultStore } from "../../store/vaultStore";
+import { toast } from "../../lib/toast";
+import { onSshTerminalChanged, sshTerminalAnswer, sshTerminalPending, type SshTerminalRequest } from "../../lib/sshTerminal";
+
+/** Allow becomes clickable this long after the question appears. */
+export const ARM_MS = 600;
+
+type Answer = (allow: boolean, remember: boolean) => void;
+
+/**
+ * Asks about a program waiting to sign in to a server through Notiq. Mounted once in the main window's shell.
+ * It never says which program: Notiq can't vouch for that.
+ */
+export function SshTerminalApproval() {
+  const [request, setRequest] = useState<SshTerminalRequest | null>(null);
+  const [busy, setBusy] = useState(false);
+  const unlocked = useVaultStore((s) => s.unlocked);
+  const seq = useRef(0);
+  const answering = useRef(false);
+  /** Requests already answered: a read that was on its way must not bring one back. */
+  const answered = useRef(new Set<number>());
+
+  const refresh = useCallback(async () => {
+    const mine = ++seq.current;
+    try {
+      const got = await sshTerminalPending();
+      if (mine === seq.current) setRequest(got && !answered.current.has(got.id) ? got : null);
+    } catch {
+      // Not the desktop app, or the feature isn't there.
+    }
+  }, []);
+
+  // Listening comes first, so a request that lands during the first read isn't missed. Also after an unlock or lock.
+  useEffect(() => onSshTerminalChanged(() => { void refresh(); }), [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, unlocked]);
+
+  if (!request) return null;
+
+  const answer: Answer = (allow, remember) => {
+    if (answering.current) return;
+    answering.current = true;
+    setBusy(true);
+    const { id } = request;
+    void (async () => {
+      try {
+        await sshTerminalAnswer(id, allow, remember);
+        answered.current.add(id);
+      } catch (e) {
+        toast.error(`Couldn't answer the terminal: ${String(e)}`);
+      } finally {
+        answering.current = false;
+        setBusy(false);
+        setRequest((cur) => (cur?.id === id ? null : cur));
+        void refresh();
+      }
+    })();
+  };
+
+  if (request.locked) return <LockedBanner busy={busy} onDeny={() => answer(false, false)} />;
+  // Keyed: the next request starts with the box unticked and Deny focused.
+  return <ApprovalDialog key={`${request.id}-${request.kind}`} request={request} busy={busy} onAnswer={answer} />;
+}
+
+/** Not a dialog: the unlock screen underneath stays usable. */
+function LockedBanner({ busy, onDeny }: { busy: boolean; onDeny: () => void }) {
+  return createPortal(
+    <div role="status" data-testid="ssh-terminal-locked"
+         className="fixed top-12 left-1/2 -translate-x-1/2 z-[96000] w-max max-w-[92vw] flex items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] pl-3 pr-2 py-2 text-sm text-[var(--color-text)] shadow-lg">
+      <SquareTerminal size={15} className="shrink-0 text-[var(--color-primary)]" aria-hidden />
+      <span className="min-w-0">A terminal is waiting. Unlock Notiq to continue.</span>
+      <Button size="sm" variant="primary" className="shrink-0" onClick={() => useVaultStore.getState().setDialog("unlock")}>Unlock</Button>
+      <Button size="sm" className="shrink-0 border border-[var(--color-border)]" disabled={busy} onClick={onDeny}>Deny</Button>
+    </div>,
+    document.body,
+  );
+}
+
+function Facts({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+      {rows.map(([term, value]) => (
+        <div key={term} className="contents">
+          <dt className="text-[var(--color-text-muted)]">{term}</dt>
+          <dd className="m-0 min-w-0 break-all font-mono">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalRequest; busy: boolean; onAnswer: Answer }) {
+  const [remember, setRemember] = useState(false);
+  // A program picks the moment this appears: a click already on its way must not land on Allow.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
+  const trust = request.kind === "trust";
+  const key = request.hostKey;
+  const deny = () => onAnswer(false, false);
+  /** The second click of a double click must not land on the request that has just taken this one's place. */
+  const once = (run: () => void) => (e: React.MouseEvent) => { if (e.detail <= 1) run(); };
+
+  const rows: [string, string][] = [["Entry", request.title], ["Server", request.target], ["Terminal name", request.alias]];
+  // The key can be a jump host's, not the server's: say whose it is.
+  if (trust && key) rows.push(["Key of", `${key.host}:${key.port}`], ["Key type", key.alg], ["Fingerprint", key.fp]);
+
+  return (
+    <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]"
+            title={trust ? "Trust this server?" : "Allow this connection?"}
+            onClose={deny} closeOnBackdrop={false} defaultFocus="cancel">
+      <DialogBody
+        message={trust ? "This is the first time you connect to this server through Notiq." : "A program on this PC wants to connect to this server."}
+        detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
+        <Facts rows={rows} />
+        {!trust && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
+      </DialogBody>
+      <DialogFooter>
+        <DialogButton cancel disabled={busy} onClick={once(deny)}>{trust ? "Cancel" : "Deny"}</DialogButton>
+        <DialogButton variant="primary" disabled={busy || !armed || !request.target || (trust && !key)}
+                      onClick={once(() => onAnswer(true, !trust && remember))}>
+          {trust ? "Trust and connect" : "Allow"}
+        </DialogButton>
+      </DialogFooter>
+    </Dialog>
+  );
+}

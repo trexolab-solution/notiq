@@ -18,6 +18,8 @@ mod cert_info; // certificate / key file entries: what the file says about itsel
 mod ssh_connect; // 0.9.9 built-in terminal: reads a vault SSH entry
 mod ssh_client; // 0.9.9 built-in terminal: the SSH client itself (no system ssh needed)
 mod ssh_keygen; // 0.9.9 generate an SSH key in the entry form
+mod ssh_config_file; // the user's SSH config: the blocks Notiq adds when asked
+pub mod ssh_terminal; // use a vault SSH entry from your own terminal
 #[cfg(desktop)]
 mod sftp_client; // 0.10.0 remote file manager over SFTP (built in)
 #[cfg(desktop)]
@@ -795,6 +797,7 @@ pub fn run() {
             .manage(sftp_client::SftpState::default())
             .manage(server_overview::OverviewState::default())
             .manage(webdav_share::WebdavState::default())
+            .manage(ssh_terminal::SshTerminalState::default())
             .plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_state_flags(
@@ -841,6 +844,15 @@ pub fn run() {
         site_icons::site_icons_set,
         site_icons::site_icons,
         site_icons::site_icons_fetch,
+        ssh_terminal::ssh_terminal_status,
+        ssh_terminal::ssh_terminal_enable,
+        ssh_terminal::ssh_terminal_disable,
+        ssh_terminal::ssh_terminal_config_add,
+        ssh_terminal::ssh_terminal_config_remove,
+        ssh_terminal::ssh_terminal_overview,
+        ssh_terminal::ssh_terminal_set_enabled,
+        ssh_terminal::ssh_terminal_pending,
+        ssh_terminal::ssh_terminal_answer,
         default_editor::default_editor_open_settings,
         sftp_client::sftp_close,
         sftp_client::sftp_list,
@@ -1156,6 +1168,7 @@ pub fn run() {
                 app.state::<vault::VaultState>().set_replaced_hook(Box::new(move || {
                     handle.state::<term::AppTerminal>().end_ssh();
                     handle.state::<sftp_client::SftpState>().end_all();
+                    handle.state::<ssh_terminal::SshTerminalState>().end_all();
                     // What the panes still show came from those sessions: every window clears it (while curtained).
                     let _ = tauri::Emitter::emit(&handle, vault::SESSIONS_ENDED_EVENT, ());
                 }));
@@ -1177,6 +1190,7 @@ pub fn run() {
             #[cfg(desktop)]
             if let Ok(dir) = app.path().app_data_dir() { window_log::init(dir); }
             autofill::start(app.handle());
+            ssh_terminal::start(app.handle());
             vault::start_expiry_watch(app.handle()); // imported items that expire are destroyed while the vault is open
 
             // 0.7.0 session lock

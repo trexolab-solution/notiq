@@ -60,7 +60,44 @@ pub fn load_session(state: &VaultState, path: &str, auth: Auth) -> Result<SshSes
         if e.ext != "ssh" { return Err("That vault entry is not an SSH / server entry".to_string()); }
         Ok((Zeroizing::new(e.content.clone()), false))
     })?;
+    parse_session(&raw, auth)
+}
+
+/// The stable id of the saved SSH entry at `path` (it survives a rename).
+pub fn entry_id(state: &VaultState, path: &str) -> Result<String, String> {
+    state.with_db(|db, root, _, _| {
+        let rel = crate::vault_db::rel_from_full(root, path)?;
+        let e = db.get(&rel).ok_or("This SSH entry no longer exists in the vault")?;
+        if e.ext != "ssh" { return Err("That vault entry is not an SSH / server entry".to_string()); }
+        Ok((e.id.clone(), false))
+    })
+}
+
+/// The saved content of the SSH entry with this id.
+fn content_by_id(state: &VaultState, id: &str) -> Result<Zeroizing<String>, String> {
+    state.with_db(|db, _, _, _| {
+        let e = db.entries.get(id).filter(|e| e.is_live() && !e.dir && e.ext == "ssh")
+            .ok_or("This SSH entry no longer exists in the vault")?;
+        Ok((Zeroizing::new(e.content.clone()), false))
+    })
+}
+
+/// Reads the entry with this id, signing in with its key when it has one and its password otherwise.
+pub fn load_session_by_id(state: &VaultState, id: &str) -> Result<SshSession, String> {
+    let raw = content_by_id(state, id)?;
     let v: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "This SSH entry is damaged")?;
+    parse_session(&raw, if secret(&v, "privateKey").is_some() { Auth::Key } else { Auth::Password })
+}
+
+/// What a terminal name is suggested from.
+pub fn title_by_id(state: &VaultState, id: &str) -> Result<String, String> {
+    let raw = content_by_id(state, id)?;
+    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "This SSH entry is damaged")?;
+    Ok(v.get("title").and_then(|t| t.as_str()).filter(|t| !t.trim().is_empty()).map(str::to_string).unwrap_or_else(|| field(&v, "host")))
+}
+
+fn parse_session(raw: &str, auth: Auth) -> Result<SshSession, String> {
+    let v: serde_json::Value = serde_json::from_str(raw).map_err(|_| "This SSH entry is damaged")?;
 
     let host = field(&v, "host");
     if !safe_token(&host) { return Err("This entry has no valid host".into()); }

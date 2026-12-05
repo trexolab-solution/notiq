@@ -7,5 +7,10 @@ fn main() {
         notiq_lib::autofill::run_native_host();
         return;
     }
+    // Started by ssh as `ProxyCommand`: bridge only, no UI.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(name) = notiq_lib::ssh_terminal::proxy::wanted(&args) {
+        std::process::exit(notiq_lib::ssh_terminal::proxy::run(name));
+    }
     notiq_lib::run()
 }
