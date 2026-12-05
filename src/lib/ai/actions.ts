@@ -422,6 +422,8 @@ export async function aiFixMermaid(editor: Editor): Promise<void> {
     let current = fence.code;
     let lastErr: string | null = initialErr;
     for (let attempt = 0; attempt < 3; attempt++) {
+      // The note may have become a vault note while an earlier try was waiting: send nothing then.
+      if (aiBlockedFor(model)) { toast.warning(AI_BLOCKED_FOR_VAULT_MSG); return undefined; }
       const out = stripCodeFences(
         await aiComplete(
           [

@@ -64,8 +64,29 @@ fn snippet(s: &str) -> String {
 /// Keyring commands now accept `account` directly (set by frontend via providerRegistry).
 /// This allows custom providers to use dynamic account names like `custom-groq-api-key`.
 
+/// The only keyring account names AI may use: the built-in providers' fixed names and `custom-<id>-api-key` for
+/// providers the user added. Anything else is refused, so these commands can never touch another entry.
+fn valid_account(account: &str) -> bool {
+    if matches!(account, "api-key" | "openrouter-api-key" | "nvidia-api-key") {
+        return true;
+    }
+    account
+        .strip_prefix("custom-")
+        .and_then(|rest| rest.strip_suffix("-api-key"))
+        .is_some_and(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+fn checked_account(account: &str) -> Result<&str, String> {
+    if valid_account(account) { Ok(account) } else { Err("invalid|unknown key account".to_string()) }
+}
+
 #[tauri::command]
 pub fn set_ai_api_key(_app: AppHandle, account: String, key: String) -> Result<(), String> {
+    checked_account(&account)?;
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return clear_ai_api_key(_app, account);
@@ -80,15 +101,17 @@ pub fn set_ai_api_key(_app: AppHandle, account: String, key: String) -> Result<(
 
 #[tauri::command]
 pub fn has_ai_api_key(_app: AppHandle, account: String) -> bool {
-    read_api_key(&account).is_empty() == false
+    valid_account(&account) && !read_api_key(&account).is_empty()
 }
 
 #[tauri::command]
 pub fn clear_ai_api_key(_app: AppHandle, account: String) -> Result<(), String> {
+    checked_account(&account)?;
     let entry = Entry::new(SERVICE_NAME, &account).map_err(|e| e.to_string())?;
-    // Clear the secret by setting it to an empty string.
-    entry.set_password("").map_err(|e| e.to_string())?;
-    Ok(())
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn read_api_key(account: &str) -> String {
@@ -148,7 +171,7 @@ async fn fetch_ollama_context_lengths(client: &reqwest::Client, base_url: &str) 
 
 #[tauri::command]
 pub async fn ai_list_models(_app: AppHandle, base_url: String, account: String) -> Result<Vec<ModelInfo>, String> {
-    let key = read_api_key(&account);
+    let key = read_api_key(checked_account(&account)?);
     let validated = validate_base_url(&base_url)?;
     let url = format!("{}/models", validated);
     let client = http_client()?;
@@ -477,7 +500,7 @@ pub async fn ai_complete(
     let provider_for_logic = provider_hint.unwrap_or_else(|| account.clone());
     let request = Request {
         url: format!("{}/chat/completions", validate_base_url(&base_url)?),
-        key: read_api_key(&account),
+        key: read_api_key(checked_account(&account)?),
         model: &model,
         messages: &messages,
         temperature,
@@ -521,7 +544,7 @@ pub async fn ai_complete_stream(
     let provider_for_logic = provider_hint.unwrap_or_else(|| account.clone());
     let request = Request {
         url: format!("{}/chat/completions", validate_base_url(&base_url)?),
-        key: read_api_key(&account),
+        key: read_api_key(checked_account(&account)?),
         model: &model,
         messages: &messages,
         temperature,
@@ -667,6 +690,17 @@ mod tests {
         let (url, _) = server(vec![(200, "data: {\"error\":{\"message\":\"upstream failed\"}}\n\n".into())]).await;
         let out = complete_stream(&client(), &request(url, &[]), &attempts("openrouter", 100), &mut |_: &str| {}, &|| false).await;
         assert_eq!(out, Err("provider|upstream failed".into()));
+    }
+
+    #[test]
+    fn only_ai_key_accounts_are_allowed() {
+        for ok in ["api-key", "openrouter-api-key", "nvidia-api-key", "custom-groq-api-key", "custom-custom-my-llm-2-api-key"] {
+            assert!(valid_account(ok), "{ok} should be allowed");
+        }
+        for bad in ["", "gdrive-oauth", "vault-key", "api-key ", "custom--api-key", "custom-Groq-api-key", "custom-a/b-api-key", "custom-a_b-api-key", "../api-key"] {
+            assert!(!valid_account(bad), "{bad:?} should be refused");
+        }
+        assert!(!valid_account(&format!("custom-{}-api-key", "a".repeat(65))));
     }
 
     #[test]
