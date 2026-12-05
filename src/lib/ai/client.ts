@@ -76,7 +76,7 @@ export async function aiComplete(messages: ChatMessage[], opts: CompleteOpts = {
     maxTokens: opts.maxTokens ?? 256,
     temperature: opts.temperature ?? 0.2,
     account: acct,
-    provider_hint: hint,
+    providerHint: hint,
     ...(opts.requestId ? { requestId: opts.requestId } : {}),
     ...(opts.noRetry ? { noRetry: true } : {}),
   });
@@ -188,7 +188,7 @@ export function aiCompleteStream(
         maxTokens: opts.maxTokens ?? 256,
         temperature: opts.temperature ?? 0.2,
         account,
-        provider_hint: providerHint,
+        providerHint: providerHint,
       }).catch((err) => {
         if (cancelled) return; // user cancelled — swallow
         unlistenPromise.then((un) => un()); // this attempt's listener never fired — detach it
@@ -258,6 +258,17 @@ export interface CleanOpts {
   singleLine?: boolean;
   /** Force the completion onto a new line — prepend a line break if missing. */
   newLine?: boolean;
+  /** The answer probably hit the token cap, so its end may be cut mid-word or mid-line: drop that last piece. */
+  truncated?: boolean;
+}
+
+/** The end of a cut-off answer: keep whole lines, or for one line everything but the last (maybe cut) word. */
+function dropPartialTail(text: string): string {
+  if (/[.!?;:,)\]}>"'`]\s*$/.test(text)) return text; // it ends like a finished piece
+  const nl = text.lastIndexOf("\n");
+  if (nl > 0) return text.slice(0, nl);
+  const m = text.match(/^([\s\S]*\S)\s+\S*$/);
+  return m ? m[1] : text;
 }
 
 /**
@@ -281,6 +292,8 @@ export function cleanCompletion(raw: string, prefix: string, suffix: string, opt
   if (opts.singleLine) {
     out = out.split(/\r?\n/)[0];
   }
+
+  if (opts.truncated) out = dropPartialTail(out);
 
   out = trimStartOverlap(out, prefix);
   out = trimEndOverlap(out, suffix);

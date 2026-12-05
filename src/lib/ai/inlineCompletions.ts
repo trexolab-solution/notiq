@@ -3,10 +3,10 @@ import { useAppStore } from "../../store";
 import { aiBlockedFor, tabOfModel } from "./access";
 import { aiComplete, cancelAiRequest, cleanCompletion, ensureMermaidBlock, stripCodeFences } from "./client";
 import { buildAutocompleteMessages, buildDiagramMessages, detectDiagramIntent, fixMermaidSystem } from "./prompts";
-import { buildContext, lineMode } from "./context";
+import { buildContext, lineMode, worthCompleting } from "./context";
 import { aiActivity } from "./activity";
 import { validateMermaid } from "./mermaid";
-import { mapAiError } from "./errors";
+import { isBenignEmptyAnswer, mapAiError } from "./errors";
 import { toast } from "../toast";
 
 let registered = false;
@@ -56,6 +56,8 @@ export function ensureInlineProvider(monaco: typeof monacoNs): void {
 
       const ctx = buildContext(model, position, s.aiContextLines);
       if (!ctx.prefix.trim() && !ctx.suffix.trim()) return empty;
+      // Automatic suggestions skip cursors inside or right before a word; Alt+\ always asks.
+      if (!isExplicit && !worthCompleting(ctx)) return empty;
 
       // Note title gives the model topic awareness for better continuations.
       // The title of the tab this text belongs to, never of whichever tab is on screen now.
@@ -67,8 +69,10 @@ export function ensureInlineProvider(monaco: typeof monacoNs): void {
       // block (the app renders Mermaid, so we always answer in Mermaid). Detected
       // from the last non-empty line when the cursor is at a line boundary.
       const intentLine = lastNonEmptyLine(ctx.prefix);
+      // Only on an explicit request: a whole diagram is a big answer and must never spend quota just because the
+      // word "chart" ended a line.
       const diagramMode =
-        !ctx.inMermaid && !ctx.fenceLang &&
+        isExplicit && !ctx.inMermaid && !ctx.fenceLang &&
         (ctx.atLineEnd || ctx.atLineStart) &&
         detectDiagramIntent(intentLine);
 
@@ -103,7 +107,7 @@ export function ensureInlineProvider(monaco: typeof monacoNs): void {
             }
             return b;
           });
-        } catch (e) { block = null; if (!token.isCancellationRequested) reportOnce(e); }
+        } catch (e) { block = null; if (!token.isCancellationRequested && !isBenignEmptyAnswer(e)) reportOnce(e); }
         if (block == null || token.isCancellationRequested) return empty;
         // Separate the block from preceding text with a blank line when needed.
         const lead = ctx.lineBefore.trim() !== "" ? "\n\n" : "";
@@ -113,7 +117,7 @@ export function ensureInlineProvider(monaco: typeof monacoNs): void {
         const mode = lineMode(ctx);
         const { system, user } = buildAutocompleteMessages({ ...ctx, noteTitle, mode });
 
-        const flags =
+        const flags: { sameLine?: boolean; singleLine?: boolean; newLine?: boolean } =
           mode === "inline"        ? { sameLine: true, singleLine: true } :
           mode === "continue"      ? { sameLine: true } :
           mode === "heading-body"  ? { newLine: true } :
@@ -128,10 +132,12 @@ export function ensureInlineProvider(monaco: typeof monacoNs): void {
             aiComplete([{ role: "system", content: system }, { role: "user", content: user }],
               { maxTokens, temperature: ctx.fenceLang || ctx.inMermaid ? 0.15 : 0.3, requestId }),
           );
-        } catch (e) { out = null; if (!token.isCancellationRequested) reportOnce(e); }
+        } catch (e) { out = null; if (!token.isCancellationRequested && !isBenignEmptyAnswer(e)) reportOnce(e); }
         if (out == null || token.isCancellationRequested) return empty;
 
-        insertText = cleanCompletion(out, ctx.prefix, ctx.suffix, flags);
+        // About 3+ characters per token: an answer this long almost certainly stopped at the cap, mid-thought.
+        const truncated = out.length >= maxTokens * 3;
+        insertText = cleanCompletion(out, ctx.prefix, ctx.suffix, { ...flags, truncated });
       }
 
       if (!insertText) return empty;

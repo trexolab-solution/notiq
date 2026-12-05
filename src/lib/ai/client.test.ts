@@ -70,6 +70,18 @@ describe("a cancelled request", () => {
   });
 });
 
+describe("the provider hint reaches the backend under the name Tauri expects", () => {
+  afterEach(() => vi.mocked(invoke).mockReset());
+
+  it("sends providerHint (camelCase), never provider_hint", async () => {
+    vi.mocked(invoke).mockResolvedValue("ok");
+    await aiComplete([], { provider: "openrouter" });
+    const args = vi.mocked(invoke).mock.calls[0][1] as Record<string, unknown>;
+    expect(args.providerHint).toBe("openrouter");
+    expect("provider_hint" in args).toBe(false);
+  });
+});
+
 describe("aiComplete fallback", () => {
   afterEach(() => {
     storeState.aiFallbackProvider = "none";

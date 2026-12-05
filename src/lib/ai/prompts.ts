@@ -10,15 +10,6 @@ const MERMAID_LABEL_RULE =
   'letters, numbers, and spaces — especially ( ) { } [ ] : ; , . / \\ < > | & " or \' — e.g. ' +
   'A["while (x) { run() }"] and B -->|"yes: go"| C. Never put raw parentheses/braces/colons inside [...] without quotes.';
 
-export function autocompleteSystem(): string {
-  return [
-    "You are an inline autocomplete inside a markdown note editor.",
-    "Continue the user's text exactly from the cursor (marked [CONTINUE HERE]).",
-    "Return ONLY the raw continuation — no explanations, no quotes, no markdown code fences.",
-    "Keep it short (a phrase, a line, or a few lines) and match the surrounding language and style.",
-  ].join(" ");
-}
-
 export function mermaidSystem(): string {
   return [
     `You generate Mermaid diagram code for Mermaid v${MERMAID_VERSION}.`,
@@ -53,6 +44,8 @@ interface AutocompleteCtx {
   fenceLang: string | null;
   lineKind: string;
   mode: LineMode;
+  /** A source file rather than a markdown note: `fenceLang` is then the file's language. */
+  isCode?: boolean;
 }
 
 const LINE_RULES: Record<LineMode, string> = {
@@ -71,7 +64,9 @@ const LINE_RULES: Record<LineMode, string> = {
 /** Build a focused FIM-style chat prompt for inline autocomplete. */
 export function buildAutocompleteMessages(ctx: AutocompleteCtx): { system: string; user: string } {
   let role: string;
-  if (ctx.inMermaid) {
+  if (ctx.isCode && ctx.fenceLang) {
+    role = `You are a code autocomplete for a \`${ctx.fenceLang}\` source file${ctx.noteTitle ? ` named ${ctx.noteTitle}` : ""}.`;
+  } else if (ctx.inMermaid) {
     role = `You are completing a Mermaid v${MERMAID_VERSION} diagram inside a markdown note.`;
   } else if (ctx.fenceLang) {
     role = `You are a code autocomplete for a \`${ctx.fenceLang}\` code block inside a markdown note.`;
@@ -83,11 +78,11 @@ export function buildAutocompleteMessages(ctx: AutocompleteCtx): { system: strin
     role,
     `Insert text exactly where ${CURSOR} is, continuing seamlessly from the character right before it.`,
     "Output ONLY the text to insert — no explanations, no quotes, no markdown code fences.",
-    `The text shown after ${CURSOR} ALREADY EXISTS — your insertion goes before it.`,
-    `Never reproduce, re-close, or duplicate anything that appears after ${CURSOR}`,
-    "(closing brackets, braces, tags, or whole lines that are already there).",
+    `The text after ${CURSOR} ALREADY EXISTS: never repeat or re-close it (brackets, braces, tags, whole lines).`,
     "If nothing needs to be inserted, output nothing.",
-    LINE_RULES[ctx.mode],
+    ctx.mode === "fresh" && (ctx.fenceLang || ctx.inMermaid)
+      ? "Write the next line or lines of code. Do not start with a blank line."
+      : LINE_RULES[ctx.mode],
     ctx.inMermaid
       ? "Continue with valid Mermaid for that version only."
       : ctx.fenceLang
@@ -97,12 +92,14 @@ export function buildAutocompleteMessages(ctx: AutocompleteCtx): { system: strin
 
   const hint = ctx.inMermaid
     ? "inside a mermaid diagram"
+    : ctx.isCode
+      ? `in a ${ctx.fenceLang} file`
     : ctx.fenceLang
       ? `inside a ${ctx.fenceLang} code block`
       : `on a ${ctx.lineKind} line`;
 
   const user =
-    (ctx.noteTitle ? `Note title: ${ctx.noteTitle}\n` : "") +
+    (ctx.noteTitle ? `${ctx.isCode ? "File" : "Note title"}: ${ctx.noteTitle}\n` : "") +
     `You are completing ${hint}. Insert your text at ${CURSOR}.\n\n` +
     `${ctx.prefix}${CURSOR}${ctx.suffix}`;
 
@@ -204,6 +201,26 @@ export interface ChatContextFile {
   language?: string;
 }
 
+/** The instructions every chat starts with, whatever (if any) files are attached. */
+const CHAT_BASE: readonly string[] = [
+    "You are a capable assistant inside a markdown note-taking app.",
+    "Help the user write, edit, explain, brainstorm, and generate content (including code,",
+    "HTML, scripts, tables, documents) directly in your reply using markdown. Put code in",
+    "fenced blocks with a language tag (e.g. ```html, ```js).",
+    // Anti-refusal: the model must not lecture about being a text AI.
+    "NEVER refuse by saying you are 'just a text-based AI' or that you 'cannot run code / build an app'.",
+    "Provide the content itself; no disclaimers about your nature.",
+    // Proportionality — the key fix for over-answering tiny requests.
+    "BE PROPORTIONAL: match the size and effort of your answer to the request. A short or vague",
+    "input deserves a short, focused answer — not a long one.",
+    "Do NOT invent multiple elaborate 'Option 1 / Option 2' alternatives unless the user explicitly",
+    "asks for options. Give the single best response.",
+    // Clarify instead of guessing when intent is unclear.
+    "If the request is ambiguous or the context is too sparse to know what's wanted (e.g. just a word",
+    "or two and the user says 'complete this'), ask ONE brief clarifying question first — one sentence.",
+    "Lead with the answer, no preamble.",
+];
+
 /**
  * System prompt for the side chat panel — optionally grounded in one or more
  * open files/notes selected via the context picker. A single file's output is
@@ -222,24 +239,7 @@ export function chatSystem(files: ChatContextFile[] = []): string {
   const trimmed = (noteContent ?? "").trim();
   const isCodeFile = !!language && language !== "markdown" && language !== "plaintext";
 
-  const base = [
-    "You are a capable assistant inside a markdown note-taking app.",
-    "Help the user write, edit, explain, brainstorm, and generate content (including code,",
-    "HTML, scripts, tables, documents) directly in your reply using markdown. Put code in",
-    "fenced blocks with a language tag (e.g. ```html, ```js).",
-    // Anti-refusal: the model must not lecture about being a text AI.
-    "NEVER refuse by saying you are 'just a text-based AI' or that you 'cannot run code / build an app'.",
-    "Provide the content itself; no disclaimers about your nature.",
-    // Proportionality — the key fix for over-answering tiny requests.
-    "BE PROPORTIONAL: match the size and effort of your answer to the request. A short or vague",
-    "input deserves a short, focused answer — not a long one.",
-    "Do NOT invent multiple elaborate 'Option 1 / Option 2' alternatives unless the user explicitly",
-    "asks for options. Give the single best response.",
-    // Clarify instead of guessing when intent is unclear.
-    "If the request is ambiguous or the context is too sparse to know what's wanted (e.g. just a word",
-    "or two and the user says 'complete this'), ask ONE brief clarifying question first — one sentence.",
-    "Lead with the answer, no preamble.",
-  ];
+  const base = [...CHAT_BASE];
 
   // ── File-type awareness ─────────────────────────────────────────────────────
   if (isCodeFile) {
@@ -281,20 +281,10 @@ function multiFileChatSystem(files: ChatContextFile[]): string {
   const anyCode = files.some((f) => !!f.language && f.language !== "markdown" && f.language !== "plaintext");
 
   const base = [
-    "You are a capable assistant inside a markdown note-taking app.",
-    "Help the user write, edit, explain, brainstorm, and generate content (including code,",
-    "HTML, scripts, tables, documents) directly in your reply using markdown. Put code in",
-    "fenced blocks with a language tag (e.g. ```html, ```js).",
-    "NEVER refuse by saying you are 'just a text-based AI' or that you 'cannot run code / build an app'.",
-    "Provide the content itself; no disclaimers about your nature.",
-    "BE PROPORTIONAL: match the size and effort of your answer to the request. A short or vague",
-    "input deserves a short, focused answer — not a long one.",
-    "Do NOT invent multiple elaborate 'Option 1 / Option 2' alternatives unless the user explicitly",
-    "asks for options. Give the single best response.",
-    "If the request is ambiguous or the context is too sparse to know what's wanted (e.g. just a word",
-    "or two and the user says 'complete this'), ask ONE brief clarifying question first — one sentence.",
-    "Lead with the answer, no preamble.",
-    `\n\n${files.length} files are attached below. When the user refers to "this"/"the file"/a`,
+    ...CHAT_BASE,
+    `
+
+${files.length} files are attached below. When the user refers to "this"/"the file"/a`,
     "specific filename or title, use the matching one — don't blend unrelated files together.",
     anyCode ? "When editing/generating code, match each file's own language and existing style." : "",
   ].filter(Boolean);

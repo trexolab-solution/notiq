@@ -19,7 +19,14 @@ export interface CompletionContext {
   atLineStart: boolean;
   /** Nothing meaningful after the cursor on this line (empty/whitespace). */
   atLineEnd: boolean;
+  /** Monaco language id of the file ("markdown", "typescript", …). */
+  languageId: string;
+  /** A source file (not a markdown/plain-text note): the whole file is code, with no ``` fences. */
+  isCode: boolean;
 }
+
+/** Languages whose files are prose notes; every other language is treated as code. */
+const NOTE_LANGUAGES = new Set(["markdown", "plaintext", "mdx", ""]);
 
 /** Build trimmed prefix/suffix + structural hints around the cursor. */
 export function buildContext(
@@ -46,7 +53,10 @@ export function buildContext(
     endColumn: model.getLineMaxColumn(endLine),
   });
 
-  const fence = enclosingFence(model, position);
+  const languageId = model.getLanguageId?.() ?? "markdown";
+  const isCode = !NOTE_LANGUAGES.has(languageId);
+  // A ``` inside a source file is just text (a template string, a comment), not a markdown fence.
+  const fence = isCode ? null : enclosingFence(model, position);
   const inMermaid = fence?.lang === "mermaid";
   const curLine = model.getLineContent(position.lineNumber);
   const lineBefore = curLine.slice(0, position.column - 1);
@@ -56,13 +66,25 @@ export function buildContext(
     prefix,
     suffix,
     inMermaid,
-    fenceLang: fence && !inMermaid ? (fence.lang || null) : null,
-    lineKind: detectLineKind(curLine, !!fence),
+    // In a code file the file's own language plays the part the fence's language plays in a note.
+    fenceLang: isCode ? languageId : fence && !inMermaid ? (fence.lang || null) : null,
+    lineKind: isCode ? "code" : detectLineKind(curLine, !!fence),
     lineBefore,
     lineAfter,
     atLineStart: lineBefore.trim() === "",
     atLineEnd: lineAfter.trim() === "",
+    languageId,
+    isCode,
   };
+}
+
+/**
+ * Whether an automatic suggestion is worth asking for here. Not when the cursor touches a letter or digit on its
+ * right: inside a word, or squeezed in front of one, a suggestion is almost never what was meant and costs a request.
+ * An explicit trigger (Alt+\) skips this check.
+ */
+export function worthCompleting(ctx: CompletionContext): boolean {
+  return !/^[\p{L}\p{N}_]/u.test(ctx.lineAfter);
 }
 
 /**
@@ -85,6 +107,8 @@ function isUnfinished(lineBefore: string): boolean {
 export function lineMode(ctx: CompletionContext): LineMode {
   if (ctx.lineAfter.trim() !== "") return "inline";   // text after cursor on this line
   if (ctx.atLineStart) return "fresh";                // empty line
+  // Code: after a finished statement or block the next thing goes on a new line; otherwise the line goes on.
+  if (ctx.lineKind === "code") return /[;{}]\s*$/.test(ctx.lineBefore) ? "fresh" : "continue";
   const unfinished = isUnfinished(ctx.lineBefore);
   if (ctx.lineKind === "heading") return "heading-body";
   if (ctx.lineKind === "list" || ctx.lineKind === "task" || ctx.lineKind === "ordered-list") {

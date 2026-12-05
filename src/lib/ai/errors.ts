@@ -19,6 +19,12 @@ export function isFallbackWorthyError(raw: unknown): boolean {
   return [401, 402, 403, 429].includes(Number(head));
 }
 
+/** The model answered with nothing and no thinking ate the budget: for autocomplete that just means "nothing to add". */
+export function isBenignEmptyAnswer(raw: unknown): boolean {
+  const { head, body } = splitAiError(raw);
+  return head === "empty" && body !== "length";
+}
+
 export function mapAiError(raw: unknown): string {
   const msg = raw instanceof Error ? raw.message : String(raw ?? "");
   if (msg === "no-model") return "Pick a model first (Settings → AI).";
