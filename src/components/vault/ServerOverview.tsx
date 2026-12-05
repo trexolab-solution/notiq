@@ -6,6 +6,7 @@ import { Button } from "../ui/Button";
 import { Section } from "./EntryParts";
 import { useDock } from "./DockedPanel";
 import { ServerDetailsButton } from "./ServerDetailsButton";
+import { ServerPopover } from "./ServerPopover";
 import { TrustHost } from "../remote/panel/ConnectionStatus";
 import { newSessionId } from "../remote/panel/types";
 import { SshAuthChoiceDialog } from "../terminal/SshAuthChoiceDialog";
@@ -49,7 +50,9 @@ type Phase =
 
 const TONE_BAR = { ok: "var(--color-success)", warn: "var(--color-warning)", bad: "var(--color-danger)" } as const;
 /** One quiet tile per measure, inside the section's card. */
-const TILE = "flex flex-col min-w-0 rounded-lg bg-[var(--color-bg)]/60 border border-[var(--color-border)]/60 p-3";
+// Not a card of its own: the overview already sits in a section card, so its parts are only set apart by a line.
+const TILE = "flex flex-col min-w-0";
+const SPLIT = "border-t border-[var(--color-border)]/60 pt-4 @md:border-t-0 @md:border-l @md:pt-0 @md:pl-5";
 
 /** Whether the form section holding `ref` is the one shown, and the window is not minimised or in the background. */
 function usePanelShown(ref: React.RefObject<HTMLElement | null>, at: HTMLElement | null): boolean {
@@ -121,11 +124,11 @@ function TileTitle({ icon: Icon, title }: { icon: typeof Cpu; title: string }) {
   );
 }
 
-function Card({ icon, title, value, sub, children }: {
-  icon: typeof Cpu; title: string; value: React.ReactNode; sub?: React.ReactNode; children: React.ReactNode;
+function Card({ icon, title, value, sub, split, children }: {
+  icon: typeof Cpu; title: string; value: React.ReactNode; sub?: React.ReactNode; split?: boolean; children: React.ReactNode;
 }) {
   return (
-    <div className={`${TILE} gap-2.5`}>
+    <div className={`${TILE} gap-2.5 ${split ? SPLIT : ""}`}>
       <div className="flex items-start gap-3 min-w-0">
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           <TileTitle icon={icon} title={title} />
@@ -154,7 +157,7 @@ function DiskRow({ disk }: { disk: ServerDisk }) {
   const text = `${formatBytes(disk.used)} of ${formatBytes(disk.total)} used, ${formatBytes(disk.available)} free`;
   const meta = [disk.fsType, disk.device].filter(Boolean).join(" · ");
   return (
-    <li className="flex flex-col gap-1.5 min-w-0 py-2.5 first:pt-0 last:pb-0" data-disk={disk.mount}>
+    <li className="flex flex-col gap-1.5 min-w-0 py-3 first:pt-1 last:pb-1 border-b border-[var(--color-border)]/60 last:border-b-0" data-disk={disk.mount}>
       <div className="flex items-baseline gap-2 min-w-0">
         <span className="flex-1 min-w-0 truncate font-mono text-[13px] font-medium" title={disk.mount}>{disk.mount}</span>
         <span className="shrink-0 text-[13px] font-semibold tabular-nums" style={tone === "ok" ? undefined : { color: TONE_BAR[tone] }}>
@@ -170,6 +173,31 @@ function DiskRow({ disk }: { disk: ServerDisk }) {
   );
 }
 
+/** The fullest disk's tone: what the Disks button's colour follows (green, amber from 75% full, red from 90%). */
+export function disksTone(disks: ServerDisk[]): "ok" | "warn" | "bad" {
+  const worst = disks.reduce((m, d) => Math.max(m, percentOf(d.used, d.total)), 0);
+  return usageTone(worst);
+}
+
+/** The "Disks" icon button beside "Server details": its colour shows how full the fullest disk is; it opens every disk. */
+function DisksButton({ reading: r }: { reading: ServerReading }) {
+  const tone = disksTone(r.disks);
+  const fullest = r.disks.reduce<ServerDisk | null>((m, d) => (!m || percentOf(d.used, d.total) > percentOf(m.used, m.total) ? d : m), null);
+  const note = fullest ? `Fullest: ${fullest.mount} at ${Math.round(percentOf(fullest.used, fullest.total))}%` : "No disks reported";
+  const color = TONE_BAR[tone];
+  return (
+    <ServerPopover label="Disks" hint={note} icon={<HardDrive size={13} />} width={360} tone={tone}
+                   buttonStyle={{ color, borderColor: `color-mix(in srgb, ${color} 45%, var(--color-border))` }}>
+      {r.disks.length ? (
+        <ul className="flex flex-col px-3.5 py-2" aria-label="Disk usage">
+          {r.disks.map((d, i) => <DiskRow key={`${d.mount}-${i}`} disk={d} />)}
+        </ul>
+      ) : <p className="px-3.5 py-3 text-xs text-[var(--color-text-muted)]">The server reported no disks.</p>}
+      {r.disksMore > 0 && <p className="border-t border-[var(--color-border)] px-3.5 py-2 text-[11px] text-[var(--color-text-muted)]">And {r.disksMore} more not shown.</p>}
+    </ServerPopover>
+  );
+}
+
 /** Everything a reading says, laid out as cards; `stale` dims it (the connection is closed). */
 function Dashboard({ r, cpu, mem, stale }: { r: ServerReading; cpu: number[]; mem: number[]; stale: boolean }) {
   const m = r.memory;
@@ -180,13 +208,13 @@ function Dashboard({ r, cpu, mem, stale }: { r: ServerReading; cpu: number[]; me
   const swapPct = r.swap ? percentOf(r.swap.used, r.swap.total) : 0;
   return (
     <div className={`flex flex-col gap-3 transition-opacity motion-reduce:transition-none ${stale ? "opacity-60" : ""}`} data-overview="">
-      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-4 @md:gap-5">
         <Card icon={Cpu} title="CPU" value={cpuNow === null ? "Measuring…" : `${Math.round(cpuNow)}%`}
               sub={[r.cores ? `${r.cores} core${r.cores === 1 ? "" : "s"}` : null, load ? `load ${load}` : null].filter(Boolean).join(" · ") || undefined}>
           <Sparkline values={cpu} label="CPU usage" color="var(--color-primary)" />
           {load && <p className="sr-only">Load average over 1, 5 and 15 minutes: {r.load!.map((v) => v.toFixed(2)).join(", ")}</p>}
         </Card>
-        <Card icon={MemoryStick} title="Memory" value={m ? `${Math.round(memPct)}%` : "–"}
+        <Card icon={MemoryStick} title="Memory" split value={m ? `${Math.round(memPct)}%` : "–"}
               sub={m ? `${formatBytes(m.used)} of ${formatBytes(m.total)} in use` : "Not reported"}>
           <Sparkline values={mem} label="Memory usage" color="var(--color-accent)" />
           {m && (
@@ -215,16 +243,6 @@ function Dashboard({ r, cpu, mem, stale }: { r: ServerReading; cpu: number[]; me
           )}
         </Card>
       </div>
-
-      <div className={`${TILE} gap-2.5`}>
-        <TileTitle icon={HardDrive} title="Disks" />
-        {r.disks.length ? (
-          <ul className="flex flex-col divide-y divide-[var(--color-border)]/60" aria-label="Disk usage">
-            {r.disks.map((d, i) => <DiskRow key={`${d.mount}-${i}`} disk={d} />)}
-          </ul>
-        ) : <p className="text-xs text-[var(--color-text-muted)]">The server reported no disks.</p>}
-        {r.disksMore > 0 && <p className="text-[11px] text-[var(--color-text-muted)]">And {r.disksMore} more not shown.</p>}
-      </div>
     </div>
   );
 }
@@ -232,9 +250,9 @@ function Dashboard({ r, cpu, mem, stale }: { r: ServerReading; cpu: number[]; me
 const BONE = "rounded bg-[var(--color-bg-tertiary)] motion-safe:animate-pulse";
 const Bone = ({ className }: { className: string }) => <div className={`${BONE} ${className}`} />;
 
-function SkeletonCard({ bar }: { bar?: boolean }) {
+function SkeletonCard({ bar, split }: { bar?: boolean; split?: boolean }) {
   return (
-    <div className={`${TILE} gap-2.5`}>
+    <div className={`${TILE} gap-2.5 ${split ? SPLIT : ""}`}>
       <div className="flex items-center gap-2"><Bone className="h-3.5 w-3.5 shrink-0" /><Bone className="h-3 w-16" /><Bone className="ml-auto h-4 w-10" /></div>
       <Bone className="h-2.5 w-3/4" />
       <Bone className="h-11 w-full" />
@@ -247,16 +265,7 @@ function SkeletonCard({ bar }: { bar?: boolean }) {
 function Skeleton() {
   return (
     <div className="flex flex-col gap-3" aria-hidden data-overview-skeleton="">
-      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3"><SkeletonCard /><SkeletonCard bar /></div>
-      <div className={`${TILE} gap-2.5`}>
-        <Bone className="h-3 w-14" />
-        {[0, 1].map((i) => (
-          <div key={i} className="flex flex-col gap-2">
-            <div className="flex justify-between gap-3"><Bone className="h-3 w-20" /><Bone className="h-3 w-28" /></div>
-            <Bone className="h-2 w-full !rounded-full" />
-          </div>
-        ))}
-      </div>
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-4 @md:gap-5"><SkeletonCard /><SkeletonCard bar split /></div>
     </div>
   );
 }
@@ -509,6 +518,7 @@ export function ServerOverview({ tab, name, fields, pref }: { tab: Tab; name: st
   const aside = (
     <div className="flex items-center gap-1.5 shrink-0">
       <span role="status" className="sr-only" data-overview-announce="">{announce}</span>
+      {reading && visible && <DisksButton reading={reading} />}
       {reading && visible && <ServerDetailsButton reading={reading} />}
       {!live && !connecting && (reading || phase.kind === "failed" || phase.kind === "unsupported") ? (
         <Button size="sm" icon={<RefreshCw size={12} />} disabled={!!blocked} title={blocked ?? undefined} onClick={start}

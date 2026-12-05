@@ -20,6 +20,8 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
   const { status, version, error } = useUpdater();
   const autoUpdateCheck = useAppStore((s) => s.autoUpdateCheck);
   const setAutoUpdateCheck = useAppStore((s) => s.setAutoUpdateCheck);
+  const autoUpdateDownload = useAppStore((s) => s.autoUpdateDownload);
+  const setAutoUpdateDownload = useAppStore((s) => s.setAutoUpdateDownload);
   const [checking, setChecking] = useState(false);
 
   const runCheck = useCallback(async () => {
@@ -39,12 +41,13 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
     status === "checking"    ? "Checking for updates…" :
     status === "available"   ? `Version ${version} is available` :
     status === "downloading" ? "Downloading update…" :
+    status === "staged"      ? `Version ${version} is downloaded. Restart to install it.` :
     status === "ready"       ? "Update installed. Restart to apply it." :
     status === "error"       ? (error ?? "Update check failed") :
     status === "uptodate"    ? "You're on the latest version" :
     /* idle */                 "No newer version found so far";
 
-  const updateReady = status === "available" || status === "ready";
+  const updateReady = status === "available" || status === "staged" || status === "ready";
   const busy = checking || status === "checking";
 
   return (
@@ -63,10 +66,10 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
               <Button
                 variant="primary"
                 className="settings-btn-primary"
-                icon={status === "ready" ? <RotateCw size={14} /> : <Download size={14} />}
+                icon={status === "ready" || status === "staged" ? <RotateCw size={14} /> : <Download size={14} />}
                 onClick={() => updater.openDialog()}
               >
-                {status === "ready" ? "Restart" : "Update now"}
+                {status === "ready" || status === "staged" ? "Restart to update" : "Update now"}
               </Button>
             ) : (
               <Button
@@ -87,7 +90,7 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
       <SettingsGroup
         id="updates.auto"
         title="Automatic updates"
-        description="Updates come from the official GitHub releases and are verified before they install. Notiq always asks before it installs an update and restarts."
+        description="Updates come from the official GitHub releases and are verified before they install. An update installs only when you choose Restart to update."
       >
         <SettingRow
           {...m("updates.auto.check")}
@@ -95,6 +98,15 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
           help="On launch and then once an hour while Notiq is running (it can sit in the tray for days), Notiq quietly checks GitHub for a newer signed release and shows an Update button in the toolbar if one is available."
         >
           <Toggle value={autoUpdateCheck} onChange={setAutoUpdateCheck} aria-label="Check for updates automatically" />
+        </SettingRow>
+        <SettingRow
+          {...m("updates.auto.download")}
+          {...prefReset("autoUpdateDownload", autoUpdateDownload, setAutoUpdateDownload)}
+          help={autoUpdateCheck
+            ? "When the check finds a newer version, Notiq downloads it in the background so it is ready. Nothing is installed and Notiq is not closed until you choose Restart to update."
+            : "Needs “Check for updates automatically”. Turn that on, and a found update is downloaded in the background."}
+        >
+          <Toggle value={autoUpdateDownload} onChange={setAutoUpdateDownload} disabled={!autoUpdateCheck} aria-label="Download updates automatically" />
         </SettingRow>
       </SettingsGroup>
     </div>

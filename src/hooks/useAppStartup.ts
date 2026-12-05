@@ -8,7 +8,7 @@ import { sessionLoaded } from "./useSession";
 import { isTourCompleted, wasUpdated, recordSeenVersion } from "../lib/firstRun";
 import { readFileEntry, type FileEntry } from "../lib/fileOps";
 import { dragLeave, dragMove, dropAt } from "../lib/dropTargets";
-import { WHATS_NEW } from "../config/whatsNew";
+import { whatsNewDialog } from "../lib/whatsNewDialog";
 import { APP_VERSION } from "../config/app";
 import { updater } from "../lib/updater";
 import { routeOpenedPath } from "../lib/restoreRequest";
@@ -44,20 +44,11 @@ export interface AppStartupResult {
 export function useAppStartup({
   setShowTour, setShowAIOnboarding, setShowPalette, setShowSearch,
 }: Options): AppStartupResult {
-  const addTab          = useAppStore((s) => s.addTab);
   const openFilesAsTabs = useAppStore((s) => s.openFilesAsTabs);
   const autoUpdateCheck = useAppStore((s) => s.autoUpdateCheck);
 
-  // Open the "What's New" release note as an in-memory preview tab.
-  const openWhatsNew = useCallback(() => {
-    addTab({
-      kind: "note",
-      title: `What's New in Notiq ${APP_VERSION}`,
-      content: WHATS_NEW,
-      editorMode: "preview",
-      transient: true, // closing it never asks to save
-    });
-  }, [addTab]);
+  // Open "What's New", the release walk with its small animated pictures (ui/WhatsNewDialog).
+  const openWhatsNew = useCallback(() => { whatsNewDialog.open(); }, []);
 
   // Launch at sign-in: made sure of on the first launch of every version (an update), unless the user turned it off.
   useEffect(() => { void ensureAutostart(); }, []);
@@ -67,7 +58,13 @@ export function useAppStartup({
   // if an update exists the topbar pill appears.
   useEffect(() => {
     if (!autoUpdateCheck) return;
-    const run = () => { if (canAutoCheck(updater.getState().status)) void updater.check({ silent: true }); };
+    const run = () => {
+      if (!canAutoCheck(updater.getState().status)) return;
+      void updater.check({ silent: true }).then((status) => {
+        // Found one: fetch it quietly (the setting is read now, not when the timer started). It installs only on "Restart to update".
+        if (status === "available" && useAppStore.getState().autoUpdateDownload) void updater.download();
+      });
+    };
     const t = setTimeout(run, 3000);
     const every = setInterval(run, UPDATE_CHECK_INTERVAL_MS);
     return () => { clearTimeout(t); clearInterval(every); };

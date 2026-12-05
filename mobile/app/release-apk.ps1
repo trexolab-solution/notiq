@@ -105,4 +105,21 @@ if ($Upload) {
     gh release upload $tag $named --clobber
     if ($LASTEXITCODE -ne 0) { throw 'The upload failed.' }
     Write-Host "Uploaded to release $tag."
+
+    # The same file again, under one fixed name on the permanent "android" release, so the link in the site, the
+    # README and the in-app Guide always gives the newest app. Its SHA-256 goes beside it, for checking the download.
+    $fixed = Join-Path $apk 'Notiq-android.apk'
+    Copy-Item $signed $fixed -Force
+    $hash = (Get-FileHash $fixed -Algorithm SHA256).Hash.ToLower()
+    $sumFile = Join-Path $apk 'Notiq-android.apk.sha256'
+    Set-Content -Path $sumFile -Value "$hash  Notiq-android.apk" -Encoding ascii
+    gh release view android --json tagName 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        gh release create android --title 'Notiq for Android (newest)' --latest=false --notes "The newest Notiq phone app, always at the same link: Notiq-android.apk (64-bit Android). Notiq-android.apk.sha256 is its SHA-256. This release is replaced by each new version; every version's own file is on its release page."
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the "android" release.' }
+    }
+    gh release upload android $fixed $sumFile --clobber
+    if ($LASTEXITCODE -ne 0) { throw 'The upload to the "android" release failed.' }
+    gh release edit android --notes "The newest Notiq phone app: version $version. Always at the same link: Notiq-android.apk (64-bit Android). SHA-256: $hash"
+    Write-Host "Newest app (version $version) is now at the 'android' release. SHA-256: $hash"
 }

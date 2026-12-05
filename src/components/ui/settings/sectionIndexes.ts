@@ -23,6 +23,9 @@ export const GENERAL_INDEX: SettingMeta[] = [
   g("general.help.tour", "Help", "Welcome tour",
     "Walk through the main features again: tabs, the sidebar, the terminal, the vault and AI.",
     ["tour", "onboarding", "tutorial", "walkthrough", "guide", "introduction"]),
+  g("general.help.guide", "Help", "Guide",
+    "A short, animated guide to each part of Notiq: notes, the vault, sync, the phone app, SSH, the terminal and file manager, tunnels and more.",
+    ["help", "how to", "getting started", "tutorial", "guide", "manual", "documentation", "phone app", "tunnel"]),
   g("general.help.whats-new", "Help", "What's new",
     "Open the release notes for the version you are running.",
     ["changelog", "release notes", "news", "version", "update"]),
@@ -152,6 +155,9 @@ export const UPDATES_INDEX: SettingMeta[] = [
   u("updates.auto.check", "Automatic updates", "Check for updates automatically",
     "Check when Notiq starts and then every hour while it runs.",
     ["auto update", "automatic", "hourly", "background", "github", "release"]),
+  u("updates.auto.download", "Automatic updates", "Download updates automatically",
+    "Download a found update in the background; it installs when you choose Restart to update.",
+    ["auto download", "background download", "restart to update", "install", "ready"]),
 ];
 
 // ── About ────────────────────────────────────────────────────────────────────

@@ -159,6 +159,9 @@ export interface AppState {
   // Updates
   autoUpdateCheck: boolean;
   setAutoUpdateCheck: (v: boolean) => void;
+  /** Download a found update in the background (it still installs only on "Restart to update"). */
+  autoUpdateDownload: boolean;
+  setAutoUpdateDownload: (v: boolean) => void;
 
   /** Reset every editor + terminal preference back to its default value. */
   resetPreferences: () => void;

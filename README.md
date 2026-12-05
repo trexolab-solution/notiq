@@ -5,12 +5,13 @@
 <h1 align="center">Notiq</h1>
 
 <p align="center">
-  A fast, local-first Markdown editor with an encrypted vault and a whiteboard.<br/>
+  A fast, local-first Markdown editor with an encrypted vault, SSH terminal and file manager, and a whiteboard.<br/>
   No accounts. No telemetry. Everything stays on your computer.
 </p>
 
 <p align="center">
   <a href="https://trexolab-solution.github.io/notiq/"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="https://trexolab-solution.github.io/notiq/guide.html"><b>Guide</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/trexolab-solution/notiq/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/trexolab-solution/notiq/issues"><b>Issues</b></a> &nbsp;·&nbsp;
   <a href="https://trexolab-solution.github.io/notiq/privacy.html"><b>Privacy</b></a>
@@ -39,11 +40,30 @@ Notiq is a desktop app for notes, secrets and servers that you want to keep on y
 | **Browser autofill** | A browser extension fills logins and passkeys; every request is approved in Notiq. |
 | **SSH terminal and file manager** | Built-in SSH client, nothing to install. Open a saved server in a terminal, or in a file manager over SFTP: browse, edit files, drag and drop, folders, Trash, reconnect. |
 | **SSH from your own terminal** | Windows. `ssh name` in PowerShell or VS Code Remote-SSH uses a saved server; Notiq signs in after you allow it, so the key stays in the vault. Off until you turn it on. |
+| **SSH tunnel** | Open a port on your PC that leads to a port on a saved server, from its SSH entry. Saved for next time, closes when you lock the vault. |
+| **Android app** | View and copy your vault logins and 2-step codes on your phone, through your synced vault. [Download the APK](https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk) (64-bit). |
 | **Whiteboard** | An Excalidraw canvas beside your notes. |
 | **Terminal, sticky notes, command palette** | A shell under your notes, sticky notes that float above other windows, and `Ctrl+Shift+P` for everything. |
 | **AI, only if you want it** | Off by default. Run it locally with Ollama, or use Ollama Cloud or OpenRouter with your own key. |
 
 See all of it, with demos, on the [website](https://trexolab-solution.github.io/notiq/).
+
+## Get started
+
+Each part in a few steps, with pictures, is in the **[Guide](https://trexolab-solution.github.io/notiq/guide.html)**. It is also inside the app: **Settings → General → Guide**, or `Ctrl+Shift+P` → *Open the Guide*.
+
+| I want to | Start here |
+|---|---|
+| Write notes | [Write notes](https://trexolab-solution.github.io/notiq/guide.html#editor): open a file or folder, switch Source, Preview and Split |
+| Keep passwords and keys safe | [Secure Vault](https://trexolab-solution.github.io/notiq/guide.html#vault): master password, recovery key, entries |
+| Use one vault on every PC | [Vault Sync](https://trexolab-solution.github.io/notiq/guide.html#sync): the cloud button in the title bar |
+| See my logins on my phone | [Android app](https://trexolab-solution.github.io/notiq/guide.html#phone): download the APK, sign in, enter the master password |
+| Save a server | [Save a server](https://trexolab-solution.github.io/notiq/guide.html#ssh): SSH entry, key or password, server monitor |
+| Open a terminal or browse its files | [Terminal and file manager](https://trexolab-solution.github.io/notiq/guide.html#terminal-files): right-click the server |
+| `ssh name` in PowerShell, Command Prompt or VS Code | [SSH from your own terminal](https://trexolab-solution.github.io/notiq/guide.html#own-terminal): the power button on the entry (Windows) |
+| Reach a port on my server | [SSH tunnel](https://trexolab-solution.github.io/notiq/guide.html#tunnel): the tunnel button on the entry |
+| Fill logins in my browser | [Autofill](https://trexolab-solution.github.io/notiq/guide.html#autofill): the browser extension, approved in Notiq |
+| Open a PC folder on my phone | [Folder on your phone](https://trexolab-solution.github.io/notiq/guide.html#phone-share): WebDAV in the status bar |
 
 ## Download
 
@@ -79,6 +99,7 @@ Details: [privacy policy](https://trexolab-solution.github.io/notiq/privacy.html
 
 ## Documentation
 
+- [Guide](https://trexolab-solution.github.io/notiq/guide.html): every part of Notiq, step by step
 - [Website](https://trexolab-solution.github.io/notiq/): features, demos and downloads
 - [Keyboard shortcuts](SHORTCUTS.md)
 - [The Secure Vault](VAULT.md): entry types, security model, sync and autofill

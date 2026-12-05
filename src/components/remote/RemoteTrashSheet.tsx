@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArchiveRestore, File, Folder, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArchiveRestore, File, Folder, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { X } from "lucide-react";
 import { DialogButton } from "../ui/Dialog";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -17,7 +17,7 @@ type Confirm = { kind: "forever"; item: TrashItem } | { kind: "empty" } | null;
  * The server's Trash as a sheet on the right of the file manager: what was deleted from it, with Restore, Delete forever
  * and Empty Trash. The folder stays visible and usable beside it.
  */
-export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount }: {
+export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount, refreshKey = 0 }: {
   session: number;
   server: string;
   onClose: () => void;
@@ -25,6 +25,8 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
   onChanged: () => void;
   /** How many items the Trash holds, each time the list is (re)loaded, for the button's state. */
   onCount?: (n: number) => void;
+  /** Changes whenever the Trash may have changed elsewhere; the list reloads then. */
+  refreshKey?: number;
 }) {
   const [items, setItems] = useState<TrashItem[] | null>(null);
   const [error, setError] = useState("");
@@ -33,11 +35,23 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
   // Escape closes the sheet, unless a question is open on top of it (that one takes the key).
   useEscapeKey(onClose, confirm === null);
 
+  // True while the list is being (re)read; the old list stays on screen meanwhile.
+  const [refreshing, setRefreshing] = useState(false);
+  const latest = useRef(0);
   const load = useCallback(async () => {
-    try { const list = await sftpTrashList(session); setItems(list); setError(""); onCount?.(list.length); }
-    catch (e) { setError(sftpErrorMessage(e)); setItems([]); }
+    const mine = ++latest.current;
+    setRefreshing(true);
+    try {
+      const list = await sftpTrashList(session);
+      if (mine !== latest.current) return; // a newer reload is on its way
+      setItems(list); setError(""); onCount?.(list.length);
+    } catch (e) {
+      if (mine !== latest.current) return;
+      setError(sftpErrorMessage(e)); setItems((old) => old ?? []);
+    } finally { if (mine === latest.current) setRefreshing(false); }
   }, [session, onCount]);
-  useEffect(() => { void load(); }, [load]);
+  // Also when the file manager says the Trash changed (something was deleted or replaced while this sheet is open).
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const run = async (job: () => Promise<void>, done: string, changed = false) => {
     if (busy) return;
@@ -61,9 +75,16 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
             <h2 className="text-sm font-semibold leading-tight">Trash</h2>
             <p className="truncate text-[11px] text-[var(--color-text-muted)]">{server}</p>
           </div>
+          <RowIconButton label="Reload the Trash" tooltip="Reload" disabled={refreshing || busy}
+                         icon={<RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />} onClick={() => void load()} />
           <RowIconButton label="Close the Trash" tooltip="Close (Esc)" icon={<X size={15} />} onClick={onClose} />
         </header>
 
+        {(busy || (refreshing && items !== null)) && (
+          <p className="rf-gutter flex items-center gap-2 py-1.5 text-[11px] text-[var(--color-text-muted)] border-b border-[var(--color-border)]" role="status">
+            <Loader2 size={12} className="animate-spin" aria-hidden />{busy ? "Working on the server…" : "Updating…"}
+          </p>
+        )}
         <div className="flex-1 min-h-0 overflow-y-auto">
           {items === null && <p className="p-4 text-sm text-[var(--color-text-muted)]" role="status">Loading the Trash…</p>}
           {error && <p className="p-4 text-sm text-[var(--color-danger)]" role="alert">{error}</p>}
@@ -79,12 +100,12 @@ export function RemoteTrashSheet({ session, server, onClose, onChanged, onCount 
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="truncate text-sm">{i.id}</p>
-                    <p className="truncate text-[11px] text-[var(--color-text-muted)]">{i.original}</p>
+                    <p className="truncate text-[11px] text-[var(--color-text-muted)]">{i.original || "Original place unknown"}</p>
                     <p className="truncate text-[11px] text-[var(--color-text-muted)]">
                       {i.deleted ? `Deleted ${formatModified(i.deleted)}` : "Deleted"}{i.kind === "file" ? ` · ${formatBytes(i.size)}` : ""}
                     </p>
                   </div>
-                  <RowIconButton label={`Restore ${i.id}`} tooltip="Restore to its original place" icon={<ArchiveRestore size={15} />} disabled={busy} onClick={() => void restore(i)} />
+                  <RowIconButton label={`Restore ${i.id}`} tooltip={i.original ? "Restore to its original place" : "Can't restore: it has no record of where it came from"} icon={<ArchiveRestore size={15} />} disabled={busy || !i.original}onClick={() => void restore(i)} />
                   <RowIconButton label={`Delete ${i.id} forever`} tooltip="Delete forever" icon={<Trash2 size={15} />} danger disabled={busy} onClick={() => setConfirm({ kind: "forever", item: i })} />
                 </li>
               ))}

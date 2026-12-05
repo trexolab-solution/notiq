@@ -73,6 +73,21 @@ describe("SshTerminalApproval", () => {
     expect(document.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked).toBe(false);
   });
 
+  it("says which program started the connection, or that it is unknown", async () => {
+    pending = { ...CONNECT, program: "PowerShell (Windows Terminal)", programPath: "C:\\Demo\\pwsh.exe" };
+    await render();
+    const row = () => document.querySelector('[data-testid="ssh-terminal-program"]')!;
+    expect(dialog()!.textContent).toContain("Started by");
+    expect(row().textContent).toBe("PowerShell (Windows Terminal)");
+
+    pending = { ...CONNECT, id: 5 };
+    await announce();
+    expect(row().textContent).toBe("Unknown program");
+    // Not a reason to block: Allow still works.
+    await arm();
+    expect(byText("Allow")!.disabled).toBe(false);
+  });
+
   it("allows once, with the 10 minute box only when ticked", async () => {
     pending = CONNECT;
     await render();

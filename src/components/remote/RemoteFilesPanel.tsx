@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open as pickFiles, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { Upload } from "lucide-react";
+import { Loader2, Upload } from "lucide-react";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -21,7 +21,7 @@ import { getFilesPrefs, setFilesPrefs, type FilesView, type GridSize } from "../
 import { getFileName, joinPath } from "../../lib/pathUtils";
 import type { SshTarget } from "../../lib/sshConnect";
 import {
-  archiveStem, archiveTarget, type ArchiveTools, clipboardFiles, defaultArchiveName, joinRemote, parentRemote, sftpArchiveTools, sftpCancel, sftpCompress, sftpDownload, sftpErrorMessage, sftpExtract,
+  archiveStem, archiveTarget, type ArchiveTools, clipboardFiles, clipboardStash, defaultArchiveName, joinRemote, parentRemote, sftpArchiveTools, sftpCancel, sftpCompress, sftpDownload, sftpErrorMessage, sftpExtract,
   sftpChmod, sftpMkdir, sftpMove, sftpRemove, sftpRename, sftpTrash, sftpTrashList, sftpUpload, sftpWrite, sortEntries, visibleEntries, isConnectionError, SFTP_EXISTS, SFTP_TRASH_FAILED,
   type RemoteEntry, type SortKey, type SortState,
 } from "../../lib/sftp";
@@ -33,12 +33,30 @@ import { MoveConflictDialog, ReplaceDialog, type MoveConflictAsk } from "./panel
 import { ConnectFailed, ConnectingNote, ConnectionBanner } from "./panel/ConnectionStatus";
 import { remoteMenuItems } from "./panel/remoteMenu";
 import { useSftpSession } from "./panel/useSftpSession";
-import { useTransfers } from "./panel/useTransfers";
+import { useTransfers, type ConflictMemo } from "./panel/useTransfers";
 import type { MoveChoice, Prompt } from "./panel/types";
 import { LockCurtain } from "../vault/LockCurtain";
 import { useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
 
 export { deleteTitle, deleteMessage } from "./panel/deleteText";
+
+/** The name a pasted file gets: its own, or for the generic "image.png" of a screenshot a dated one. */
+function pastedName(f: File): string {
+  if (f.name && !/^image\.\w+$/i.test(f.name)) return f.name;
+  const ext = (f.type.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "png";
+  const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
+  return `Pasted image ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.${ext}`;
+}
+
+/** The bytes of a pasted file as base64 (what the backend takes). */
+function fileAsBase64(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => reject(new Error("Couldn't read the pasted file."));
+    r.readAsDataURL(f);
+  });
+}
 
 /**
  * The remote file manager for a saved SSH entry: browse folders, upload and download (also by dropping files
@@ -98,6 +116,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   /** Items cut for moving: where they are and their names. */
   const [clip, setClip] = useState<{ dir: string; names: string[]; /** What the system clipboard held when these were cut. */ osSig: string } | null>(null);
   const [showTrash, setShowTrash] = useState(false);
+  /** What a running action (delete, move, rename…) is doing, for the status bar; empty when idle. */
+  const [working, setWorking] = useState("");
+  /** Bumped whenever the Trash may have changed (see `refreshTrash`). */
+  const [trashTick, setTrashTick] = useState(0);
   /** The items being dragged (to move them into a folder). */
   const [dragNames, setDragNames] = useState<string[] | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -188,9 +210,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     const seen = recentUploads.current.get(key);
     if (seen !== undefined && now - seen < 1500) return;
     recentUploads.current.set(key, now);
-    for (const local of paths) {
+    const memo: ConflictMemo = {};
+    for (const [i, local] of paths.entries()) {
       const name = getFileName(local);
-      await runTransfer("up", name, (id, ow, merge) => sftpUpload(session, id, local, joinRemote(dir, name), ow, merge));
+      await runTransfer("up", name, (id, ow, merge) => sftpUpload(session, id, local, joinRemote(dir, name), ow, merge), { memo, remaining: paths.length - i - 1 });
     }
     if (session === sid.current && pathRef.current === dir) void load(dir, session);
   };
@@ -225,8 +248,9 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
         if (typeof folder !== "string" || lockedRef.current) return;
         locals = list.map((entry) => ({ entry, local: joinPath(folder, entry.name) }));
       }
-      for (const { entry, local } of locals) {
-        await runTransfer("down", entry.name, (id, ow, merge) => sftpDownload(session, id, joinRemote(dir, entry.name), local, ow, merge));
+      const memo: ConflictMemo = {};
+      for (const [i, { entry, local }] of locals.entries()) {
+        await runTransfer("down", entry.name, (id, ow, merge) => sftpDownload(session, id, joinRemote(dir, entry.name), local, ow, merge), { memo, remaining: locals.length - i - 1 });
       }
     } catch (e) { toast.error(sftpErrorMessage(e)); }
   };
@@ -274,16 +298,17 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
 
   // One change at a time: a second click or key press while one is running must not run it again.
   const acting = useRef(false);
-  const act = async (job: () => Promise<void>, done?: string) => {
+  const act = async (job: () => Promise<void>, done?: string, doing = "Working on the server…") => {
     if (acting.current) return;
     acting.current = true;
+    setWorking(doing); // shown in the status bar and on the refresh button until it is over, listing reloaded
     try { await job(); if (done) toast.success(done); await load(pathRef.current); }
     catch (e) {
       const m = sftpErrorMessage(e);
       if (isConnectionError(m)) { toast.error("The connection to the server was lost. Reconnecting\u2026 Run that again once it is back."); reconnectRef.current(); }
       else toast.error(m);
     }
-    finally { acting.current = false; }
+    finally { acting.current = false; setWorking(""); }
   };
 
   const makeFolder = (name: string) => { setPrompt(null); void act(() => sftpMkdir(sid.current, joinRemote(path, name))); };
@@ -322,19 +347,35 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
         }
       }
     }
-  }, `Moved ${names.length === 1 ? `\u201c${names[0]}\u201d` : `${names.length} items`}`);
+  }, `Moved ${names.length === 1 ? `\u201c${names[0]}\u201d` : `${names.length} items`}`, `Moving ${names.length === 1 ? `“${names[0]}”` : `${names.length} items`}…`).then(() => { if (getFilesPrefs().useTrash) void refreshTrash(); }); // a replaced item went to the Trash
   /** Cut marks items for moving; paste (in another folder) moves them there. */
   const cut = async (list: RemoteEntry[]) => {
     if (!list.length) return;
     setClip({ dir: pathRef.current, names: list.map((e) => e.name), osSig: (await osFiles()).join("\n") });
   };
   /** Paste: files copied in the system's file explorer are uploaded into `dest`; otherwise items cut here are moved into it. */
-  const paste = async (dest: string) => {
+  const paste = async (dest: string, pasted: File[] = []) => {
     const os = await osFiles();
     if (lockedRef.current) return;
     if (os.length && os.join("\n") !== clip?.osSig) { void upload(os, dest); return; }
     if (clip && clip.dir !== dest) { const c = clip; setClip(null); void moveTo(c.names, c.dir, dest); return; }
-    toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy files in File Explorer, or cut items here first.");
+    // Something with no file on disk (a screenshot, an image copied from a page): saved to a temp file, then uploaded.
+    if (!clip && pasted.length) {
+      try {
+        const paths: string[] = [];
+        for (const f of pasted) paths.push(await clipboardStash(pastedName(f), await fileAsBase64(f)));
+        if (!lockedRef.current) void upload(paths, dest);
+      } catch (e) { toast.error(typeof e === "string" ? e : "Couldn't paste that."); }
+      return;
+    }
+    toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy files in File Explorer, copy an image, or cut items here first.");
+  };
+  // Ctrl+V: the web view hands over what was copied (images and files). A key handler can't see it, so this is a paste event.
+  const onPasteEvent = (e: React.ClipboardEvent) => {
+    if (viewing) return;
+    if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) return;
+    e.preventDefault();
+    void paste(pathRef.current, Array.from(e.clipboardData?.files ?? []));
   };
 
   const onDragStart = (e: DragStartEvent) => {
@@ -363,7 +404,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const askDeleteForever = (list: RemoteEntry[]) => { if (getFilesPrefs().confirmDelete) setDeleting(list); else removeEntries(list); };
 
   const label = (list: RemoteEntry[]) => (list.length === 1 ? `\u201c${list[0].name}\u201d` : `${list.length} items`);
-  const refreshTrash = () => sftpTrashList(sid.current).then((l) => setTrashCount(l.length)).catch(() => { toast.warning("Couldn't check the trash. Try again.", { id: "sftp-trash-failed" }); });
+  const refreshTrash = () => {
+    setTrashTick((n) => n + 1); // an open Trash sheet reloads its list too
+    return sftpTrashList(sid.current).then((l) => setTrashCount(l.length)).catch(() => { toast.warning("Couldn't check the trash. Try again.", { id: "sftp-trash-failed" }); });
+  };
   const trashEntries = (list: RemoteEntry[]) => {
     void act(async () => {
       for (const e of list) {
@@ -373,11 +417,11 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
           throw err;
         }
       }
-    }, `Moved ${label(list)} to the Trash`).then(() => refreshTrash());
+    }, `Moved ${label(list)} to the Trash`, `Moving ${label(list)} to the Trash…`).then(() => refreshTrash());
   };
   const removeEntries = (list: RemoteEntry[]) => {
     setDeleting(null);
-    void act(async () => { for (const e of list) await sftpRemove(sid.current, joinRemote(path, e.name)); }, `Deleted ${label(list)} permanently`);
+    void act(async () => { for (const e of list) await sftpRemove(sid.current, joinRemote(path, e.name)); }, `Deleted ${label(list)} permanently`, `Deleting ${label(list)}…`);
   };
 
   const dropping = useDropTarget({ id: `remote-files-${target.path}-${target.auth}`, element: () => rootEl.current, enabled: ready && active && !locked, onDrop: (p) => void upload(p) });
@@ -395,7 +439,6 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); goForward(); }
     else if (e.key === "Backspace" || (e.altKey && e.key === "ArrowUp")) { e.preventDefault(); goUp(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x" && picked.length) { e.preventDefault(); cut(picked); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); void paste(pathRef.current); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(shown.map((x) => x.name))); }
   };
 
@@ -405,7 +448,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       ? "Only hidden (dot) files here. Use the eye button to show them."
       : "Nothing matches the filter.";
   const count = entries.length;
-  const status = !ready ? "" : loading ? "Loading…"
+  const status = !ready ? "" : working ? working : loading ? "Loading…"
     : `${count} item${count === 1 ? "" : "s"}${picked.length ? ` · ${picked.length} selected` : ""}${clip ? ` · ${clip.names.length} cut` : ""}`;
 
   const running = transfers.filter((t) => t.state === "running").length;
@@ -418,13 +461,13 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       <LockCurtain locked={locked} note={curtainNote}
                    onUnlock={onUnlock ?? (() => void useVaultStore.getState().ensureUnlocked())}>
       <div ref={rootEl} className="relative flex flex-col h-full min-h-0 bg-[var(--color-bg)] outline-none" tabIndex={-1}
-           data-remote-drop="" data-testid="remote-files" aria-label={`Files on ${title}`} onKeyDown={onKey}>
+           data-remote-drop="" data-testid="remote-files" aria-label={`Files on ${title}`} onKeyDown={onKey} onPaste={onPasteEvent}>
             {phase === "connecting" && <ConnectingNote server={target.title} />}
             {phase === "failed" && <ConnectFailed failure={failure} onRetry={(trust) => void connect(trust)} />}
             {ready && (
               <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragNames(null)}>
                 <ConnectionBanner link={link} onReconnect={() => void reconnect()} />
-                <RemotePathBar nav={nav} path={path} loading={loading} editingPath={editingPath} onEditingPath={setEditingPath}
+                <RemotePathBar nav={nav} path={path} loading={loading || !!working} editingPath={editingPath} onEditingPath={setEditingPath}
                                onBack={goBack} onForward={goForward} onUp={goUp} onRefresh={() => void load(path)} onNavigate={navigate}
                                filter={filter} onFilter={setFilter} onFilterEscape={() => rootEl.current?.focus()}
                                showTrash={showTrash} onToggleTrash={() => setShowTrash((v) => !v)} trashCount={trashCount} />
@@ -440,6 +483,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                                       onView={setView} onPopOut={onPopOut}
                                       onOpenTerminal={onOpenTerminal && (() => onOpenTerminal({ path: target.path, auth: target.auth, title }))} />
 
+                {/* While an action runs the list is dimmed (still scrollable); a second action is ignored until it ends. */}
+                <div className={`flex flex-col flex-1 min-h-0 transition-opacity duration-150 ${working ? "opacity-55" : ""}`} aria-busy={!!working} data-testid="remote-list">
                 {view === "grid" ? (
                   <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames}
                                   onSelect={(n, m) => (n === "" ? setSelected(new Set()) : select(n, m))} empty={emptyText} />
@@ -447,6 +492,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                   <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames}
                                    empty={emptyText} />
                 )}
+                </div>
                 <DragOverlay dropAnimation={null}>
                   {dragNames && (
                     <div className="relative">
@@ -462,7 +508,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
             <RemoteTransfers items={transfers}
                              onCancel={(id) => void sftpCancel(id)}
                              onClear={clearFinished} />
-            {showTrash && <RemoteTrashSheet session={sid.current} server={title} onClose={() => setShowTrash(false)} onChanged={() => void load(pathRef.current)} onCount={setTrashCount} />}
+            {showTrash && <RemoteTrashSheet session={sid.current} server={title} onClose={() => setShowTrash(false)} onChanged={() => void load(pathRef.current)} onCount={setTrashCount} refreshKey={trashTick} />}
             {viewing && (
               <RemoteFileViewer locked={locked} session={sid.current} path={joinRemote(viewing.dir, viewing.entry.name)} name={viewing.entry.name}
                                 onClose={() => setViewing(null)} onDownload={() => void download([viewing.entry])}
@@ -470,6 +516,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
             )}
             {dropping && <DropHighlight icon={<Upload size={16} />}>Drop files or folders to upload to {path}</DropHighlight>}
         <div className="rf-gutter shrink-0 flex items-center h-7 border-t border-[var(--color-border)] text-xs text-[var(--color-text-muted)]" role="status">
+          {(working || loading) && <Loader2 size={12} className="animate-spin mr-1.5 shrink-0" aria-hidden />}
           {status || `Files on ${title}`}
         </div>
       </div>

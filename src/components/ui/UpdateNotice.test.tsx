@@ -18,8 +18,25 @@ const button = (text: string) => [...document.querySelectorAll("button")].find((
 
 afterEach(() => vi.useRealTimers());
 
+it("says restart, not update, once the update is already downloaded", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  openDialog.mockClear();
+  await act(async () => { root.render(<UpdateNotice />); });
+  await set({ status: "staged", version: "9.2.0", dialogOpen: false });
+  expect(card()?.textContent).toContain("Restart to update");
+  expect(card()?.textContent).toContain("Downloaded and ready");
+  expect(button("Update now")).toBeUndefined();
+  await act(async () => { button("Restart to update").click(); });
+  expect(openDialog).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  await set({ status: "uptodate", version: null });
+});
+
 it("shows when an update is available, goes away on Later, and asks again after a while", async () => {
   vi.useFakeTimers();
+  openDialog.mockClear();
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { SquareTerminal } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogCheckbox, DialogFooter } from "../ui/Dialog";
 import { Button } from "../ui/Button";
+import { Tooltip } from "../ui/Tooltip";
 import { useVaultStore } from "../../store/vaultStore";
 import { toast } from "../../lib/toast";
 import { onSshTerminalChanged, sshTerminalAnswer, sshTerminalPending, type SshTerminalRequest } from "../../lib/sshTerminal";
@@ -14,7 +15,7 @@ type Answer = (allow: boolean, remember: boolean) => void;
 
 /**
  * Asks about a program waiting to sign in to a server through Notiq. Mounted once in the main window's shell.
- * It never says which program: Notiq can't vouch for that.
+ * "Started by" is what Notiq could find out about the connection's origin: a hint, not a guarantee.
  */
 export function SshTerminalApproval() {
   const [request, setRequest] = useState<SshTerminalRequest | null>(null);
@@ -80,13 +81,23 @@ function LockedBanner({ busy, onDeny }: { busy: boolean; onDeny: () => void }) {
   );
 }
 
-function Facts({ rows }: { rows: [string, string][] }) {
+/** A row's third part, when there is one, is shown in a tooltip over the value. */
+type Row = [term: string, value: string, hint?: { path: string | null }];
+
+function Facts({ rows }: { rows: Row[] }) {
   return (
     <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-      {rows.map(([term, value]) => (
+      {rows.map(([term, value, hint]) => (
         <div key={term} className="contents">
           <dt className="text-[var(--color-text-muted)]">{term}</dt>
-          <dd className="m-0 min-w-0 break-all font-mono">{value}</dd>
+          <dd className="m-0 min-w-0 break-all font-mono">
+            {hint ? (
+              <Tooltip content={hint.path ?? "Notiq could not find out which program this is."}
+                       description="As far as Notiq could tell. It can't be checked, so allow only what you started yourself.">
+                <span tabIndex={0} data-testid="ssh-terminal-program">{value}</span>
+              </Tooltip>
+            ) : value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -104,7 +115,10 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
   /** The second click of a double click must not land on the request that has just taken this one's place. */
   const once = (run: () => void) => (e: React.MouseEvent) => { if (e.detail <= 1) run(); };
 
-  const rows: [string, string][] = [["Entry", request.title], ["Server", request.target], ["Terminal name", request.alias]];
+  const rows: Row[] = [
+    ["Entry", request.title], ["Server", request.target], ["Terminal name", request.alias],
+    ["Started by", request.program || "Unknown program", { path: request.programPath || null }],
+  ];
   // The key can be a jump host's, not the server's: say whose it is.
   if (trust && key) rows.push(["Key of", `${key.host}:${key.port}`], ["Key type", key.alg], ["Fingerprint", key.fp]);
 

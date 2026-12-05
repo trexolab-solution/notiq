@@ -47,6 +47,16 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # The release body is the written release note (release-notes/<version>.md) plus download help. A tag
+      # without a note stops here, before anything is built.
+      - name: Release note
+        id: notes
+        shell: bash
+        # The tag name goes in through the environment, never into the command line itself.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/release-notes.mjs "$TAG"
+
       # Builds the app, signs the updater artifacts, creates a DRAFT GitHub release
       # with the installers + the matching latest.json (the updater endpoint).
       # Publish the draft once all platforms have uploaded — only then does the
@@ -66,7 +76,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Notiq ${{ github.ref_name }}"
-          releaseBody: "Download the installer for your platform below: Windows (.exe or .msi) or Linux (AppImage, .deb or .rpm). There is no macOS installer yet; build from source. The notiq-autofill zips are the browser extension, which Notiq can also install for you from Settings → Vault → Browser autofill. The android-arm64 APK, when attached, is the view-and-copy phone app. Website: https://trexolab-solution.github.io/notiq/"
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true

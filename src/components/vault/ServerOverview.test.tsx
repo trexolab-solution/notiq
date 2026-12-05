@@ -195,11 +195,11 @@ describe("ServerOverview", () => {
     const pop = q('[role="dialog"][aria-label="Server details"]')!;
     for (const text of ["web-01", "Ubuntu 24.04.1 LTS", "6.8.0 · x86_64", "1 day, 2 hours", "AMD EPYC"]) expect(pop.textContent).toContain(text);
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    expect(q("[data-server-details]")).toBeNull();
+    expect(q("[data-server-popover]")).toBeNull();
     await click(q('button[aria-label="Server details"]'));
     await act(async () => { useAppStore.setState({ activeTabId: "other" }); });
     await flush();
-    expect(q("[data-server-details]")).toBeNull();
+    expect(q("[data-server-popover]")).toBeNull();
   });
 
   it("connects with only the entry's path and method, then shows the readings with text for every graph", async () => {
@@ -210,10 +210,19 @@ describe("ServerOverview", () => {
     expect(JSON.stringify(invoke.mock.calls)).not.toContain("s3cret-pw");
     expect(q("[data-overview]")).toBeTruthy();
     expect(document.body.textContent).toContain("23%");
+    // The disks are behind an icon button whose colour follows the fullest disk (93% here: red); no Disks card in the page.
+    expect(q("[data-overview]")!.textContent).not.toContain("Disk usage");
+    const disksBtn = q('button[aria-label="Disks"]')!;
+    expect(disksBtn.getAttribute("data-popover-tone")).toBe("bad");
+    expect(q('[data-server-popover="disks"]')).toBeNull();
+    await click(disksBtn);
+    expect(q('[data-server-popover="disks"]')).toBeTruthy();
     // Bars carry their value as text; a nearly full disk is flagged.
     const disk = q('[role="meter"][aria-label="Disk /"]')!;
     expect(disk.getAttribute("aria-valuenow")).toBe("93");
     expect(disk.getAttribute("aria-valuetext")).toContain("37 GB of 40 GB used");
+    await click([...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.getAttribute("aria-label") === "Close Disks")!);
+    expect(q('[data-server-popover="disks"]')).toBeNull();
     expect(q('[role="meter"][aria-label="Memory"]')!.getAttribute("aria-valuenow")).toBe("50");
     // A second reading draws the graphs, each with a sentence for screen readers.
     await flush(POLL_MS);
@@ -234,7 +243,7 @@ describe("ServerOverview", () => {
     expect(document.body.textContent).toContain("<img src=x onerror=alert(1)>");
     expect(q("[data-overview] img")).toBeNull();
     expect(q("[data-overview] b")).toBeNull();
-    expect(q("[data-server-details] img, [data-server-details] b")).toBeNull();
+    expect(q("[data-server-popover] img, [data-server-popover] b")).toBeNull();
   });
 
   it("asks before trusting a new server, and sends the approved key back", async () => {

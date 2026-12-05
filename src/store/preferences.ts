@@ -81,6 +81,7 @@ const PREFERENCE_DEFS: PrefDef[] = [
 
   // Updates
   { stateKey: "autoUpdateCheck",        storageKey: "pref:autoUpdateCheck",        defaultValue: true,                         coercion: "bool-true" },
+  { stateKey: "autoUpdateDownload",     storageKey: "pref:autoUpdateDownload",     defaultValue: true,                         coercion: "bool-true" },
 ];
 
 /** Default value of every standard preference (plus `defaultEditorMode`), keyed by state key — for "modified" / Reset in Settings. */

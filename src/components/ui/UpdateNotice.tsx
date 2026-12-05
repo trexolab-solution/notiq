@@ -28,9 +28,11 @@ export function UpdateNotice() {
     return () => clearTimeout(t);
   }, [later]);
 
-  if (status !== "available" || !version || dialogOpen) return null;
+  // "staged": already downloaded in the background, only the restart is left.
+  if ((status !== "available" && status !== "staged") || !version || dialogOpen) return null;
   if (later && later.version === version && now < later.until) return null;
   const snooze = () => { setNow(Date.now()); setLater({ version, until: Date.now() + UPDATE_LATER_MS }); };
+  const staged = status === "staged";
 
   return (
     <section aria-labelledby="update-notice-title" data-update-notice=""
@@ -39,13 +41,14 @@ export function UpdateNotice() {
         <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 select-none" draggable={false} />
         <div className="min-w-0 flex-1">
           {/* Announced once when it appears. */}
-          <h2 id="update-notice-title" role="status" className="text-[13px] font-semibold leading-tight">Update available</h2>
+          <h2 id="update-notice-title" role="status" className="text-[13px] font-semibold leading-tight">{staged ? "Restart to update" : "Update available"}</h2>
           <p className="mt-1 flex items-center gap-1.5 text-xs leading-tight text-[var(--color-text-muted)] tabular-nums">
             <span className="sr-only">You have Notiq </span>{APP_VERSION}
             <ArrowRight size={11} aria-hidden />
             <span className="sr-only">, new version </span>
             <span className="font-semibold text-[var(--color-primary)]">{version}</span>
           </p>
+          {staged && <p className="mt-1 text-xs leading-snug text-[var(--color-text-muted)]">Downloaded and ready. Restart Notiq to use it.</p>}
         </div>
         <button type="button" aria-label="Close the update notice" onClick={snooze}
                 className="-mr-1.5 -mt-1.5 shrink-0 cursor-pointer self-start rounded-md p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]">
@@ -54,7 +57,7 @@ export function UpdateNotice() {
       </div>
       <div className="mt-4 flex items-center justify-end gap-2">
         <Button size="sm" className="h-8 px-3" onClick={snooze}>Later</Button>
-        <Button size="sm" variant="primary" className="h-8 px-3.5" onClick={() => updater.openDialog()}>Update now</Button>
+        <Button size="sm" variant="primary" className="h-8 px-3.5" onClick={() => updater.openDialog()}>{staged ? "Restart to update" : "Update now"}</Button>
       </div>
     </section>
   );

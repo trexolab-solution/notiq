@@ -5,6 +5,7 @@ import { Toggle } from "../Toggle";
 import { Button } from "../Button";
 import { setAutostart as saveAutostart, isEnabled } from "../../../lib/autostart";
 import { toast } from "../../../lib/toast";
+import { guideDialog } from "../../../lib/guideDialog";
 import { defaultEditorStatus, openDefaultApps, type DefaultEditorStatus } from "../../../lib/defaultEditor";
 import { GENERAL_INDEX, indexProps } from "./sectionIndexes";
 import type { SettingMeta } from "../../../lib/settingsIndex";
@@ -80,6 +81,11 @@ export const GeneralSection = React.memo(function GeneralSection() {
         <SettingRow {...m("general.help.tour")}>
           <Button variant="ghost" size="md" className="settings-btn" onClick={() => window.dispatchEvent(new Event("app:start-tour"))}>
             Replay tour
+          </Button>
+        </SettingRow>
+        <SettingRow {...m("general.help.guide")}>
+          <Button variant="ghost" size="md" className="settings-btn" onClick={() => guideDialog.open()}>
+            Open the Guide
           </Button>
         </SettingRow>
         <SettingRow {...m("general.help.whats-new")}>

@@ -486,3 +486,101 @@ async fn a_refused_connection_that_stays_is_let_go() {
     let gone = tokio::time::timeout(Duration::from_secs(15), async { while !ssh.is_closed() { tokio::time::sleep(Duration::from_millis(100)).await; } });
     assert!(gone.await.is_ok(), "it must not hold a slot");
 }
+
+// ── tunnels ─────────────────────────────────────────────────────────────
+
+async fn signed_in(port: u16, fp: String) -> Arc<relay::Upstream> {
+    let (known, _dir) = temp_known();
+    let up = sign_in(|| Ok(connect_to(port, Some(fp.clone()))), &known, |_| async { Err("asked".to_string()) }).await.unwrap();
+    Arc::new(up)
+}
+
+fn tunnel_to(host: &str, port: u16) -> tunnel::Cfg {
+    tunnel::Cfg { local_port: 0, host: host.into(), port }
+}
+
+#[tokio::test]
+async fn a_tunnel_carries_a_local_connection_to_the_server_and_ends_with_it() {
+    let (port, fp, seen) = start_server().await;
+    let up = signed_in(port, fp).await;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let local = listener.local_addr().unwrap().port();
+    assert!(local_only(&listener), "only this PC can reach it");
+    let (stop, stopped) = watch::channel(false);
+    let note = Arc::<Mutex<Option<String>>>::default();
+    let ended = tokio::spawn(tunnel::serve_local(listener, up, tunnel_to("localhost", 5432), stopped, note.clone(), Arc::new(|| {})));
+
+    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", local)).await.unwrap();
+    client.write_all(b"abcd").await.unwrap();
+    let mut back = [0u8; 4];
+    client.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"dcba");
+    assert!(note.lock().unwrap().is_none());
+
+    stop.send(true).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), ended).await.unwrap().unwrap(), None);
+    // The server connection went with it, and the port is free again.
+    let waited = tokio::time::Instant::now();
+    while seen.ended.load(Ordering::SeqCst) == 0 && waited.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen.ended.load(Ordering::SeqCst), 1);
+    assert!(tokio::net::TcpListener::bind(("127.0.0.1", local)).await.is_ok());
+}
+
+fn local_only(listener: &tokio::net::TcpListener) -> bool {
+    listener.local_addr().is_ok_and(|a| a.ip().is_loopback())
+}
+
+#[tokio::test]
+async fn a_tunnel_says_why_when_the_server_goes_away() {
+    let (port, fp, _seen) = start_server().await;
+    let up = signed_in(port, fp).await;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let (_stop, stopped) = watch::channel(false);
+    let ended = tokio::spawn(tunnel::serve_local(listener, up.clone(), tunnel_to("localhost", 1), stopped, Arc::default(), Arc::new(|| {})));
+    relay::disconnect(&up).await;
+    let why = tokio::time::timeout(Duration::from_secs(10), ended).await.unwrap().unwrap();
+    assert_eq!(why.as_deref(), Some("The server closed the connection."));
+}
+
+#[tokio::test]
+async fn a_busy_port_is_told_at_once() {
+    let taken = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let err = tunnel::bind_for_test(port).await.unwrap_err();
+    assert!(err.contains(&port.to_string()) && err.contains("already in use"), "{err}");
+}
+
+#[test]
+fn tunnel_settings_are_checked_and_tidied() {
+    let ok = tunnel::clean_for_test(tunnel::Cfg { local_port: 8080, host: "  localhost ".into(), port: 3000 }).unwrap();
+    assert_eq!(ok, tunnel::Cfg { local_port: 8080, host: "localhost".into(), port: 3000 });
+    assert_eq!(tunnel::clean_for_test(tunnel::Cfg { local_port: 1, host: "[::1]".into(), port: 80 }).unwrap().host, "::1");
+    for bad in [
+        tunnel::Cfg { local_port: 0, host: "localhost".into(), port: 80 },
+        tunnel::Cfg { local_port: 80, host: "localhost".into(), port: 0 },
+        tunnel::Cfg { local_port: 80, host: "   ".into(), port: 80 },
+        tunnel::Cfg { local_port: 80, host: "a b".into(), port: 80 },
+        tunnel::Cfg { local_port: 80, host: "x\r\ny".into(), port: 80 },
+        tunnel::Cfg { local_port: 80, host: "a".repeat(300), port: 80 },
+    ] {
+        assert!(tunnel::clean_for_test(bad.clone()).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_new_attempt_replaces_the_old_and_a_stop_or_lock_ends_them() {
+    let t = tunnel::Tunnels::default();
+    let cfg = tunnel_to("localhost", 1);
+    let first = t.begin_for_test("a", cfg.clone()).unwrap();
+    let second = t.begin_for_test("a", cfg.clone()).unwrap();
+    assert!(!t.current_for_test("a", first), "the older attempt is no longer wanted");
+    assert!(t.current_for_test("a", second));
+    t.begin_for_test("b", cfg).unwrap();
+    t.stop_one("a");
+    assert!(!t.current_for_test("a", second));
+    assert!(t.current_for_test("b", 3));
+    t.stop_all();
+    assert!(!t.current_for_test("b", 3));
+}

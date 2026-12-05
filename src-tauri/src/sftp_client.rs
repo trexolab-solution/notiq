@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use futures_util::StreamExt;
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -259,7 +260,9 @@ fn pct_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) { out.push(v); i += 3; continue; }
+            // Bytes, not a string slice: a multi-byte character right after `%` would make the slice panic.
+            let hex = |c: u8| (c as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) { out.push((h * 16 + l) as u8); i += 3; continue; }
         }
         out.push(b[i]);
         i += 1;
@@ -565,6 +568,12 @@ impl Sftp {
     /// `(files, info)` folders of the Trash, created when missing.
     async fn ensure_trash(&self) -> Result<(String, String), String> {
         let home = self.home().await?;
+        // Usual case: both folders are there, two checks and done.
+        let base = format!("{}/{}", home.trim_end_matches('/'), TRASH_REL);
+        let (files, info) = (format!("{base}/files"), format!("{base}/info"));
+        if self.sftp.try_exists(files.as_str()).await.unwrap_or(false) && self.sftp.try_exists(info.as_str()).await.unwrap_or(false) {
+            return Ok((files, info));
+        }
         let mut cur = home.trim_end_matches('/').to_string();
         for part in TRASH_REL.split('/').chain(["files"]) {
             cur = format!("{cur}/{part}");
@@ -609,19 +618,29 @@ impl Sftp {
     /// What is in the Trash, newest first.
     pub async fn list_trash(&self) -> Result<Vec<TrashItem>, String> {
         let (files, info) = self.ensure_trash().await?;
-        let mut items = Vec::new();
-        let names: Vec<String> = self.sftp.read_dir(info.as_str()).await.map_err(nice)?
-            .map(|e| e.file_name()).filter(|n| n.ends_with(".trashinfo")).collect();
-        for n in names {
-            let id = n.trim_end_matches(".trashinfo").to_string();
-            let mut f = match self.sftp.open(format!("{info}/{n}")).await { Ok(f) => f, Err(_) => continue };
-            let mut text = Vec::new();
-            let _ = (&mut f).take(8192).read_to_end(&mut text).await;
-            let _ = f.shutdown().await;
-            let Some((original, deleted)) = parse_trashinfo(&String::from_utf8_lossy(&text)) else { continue };
-            let Ok(meta) = self.sftp.symlink_metadata(format!("{files}/{id}")).await else { continue };
-            items.push(TrashItem { id, original, deleted, kind: kind_of(&meta), size: meta.size.unwrap_or(0) });
-        }
+        // The items are what `files/` holds, so one whose note (`.trashinfo`) is missing or unreadable still shows up
+        // (original place unknown: it can be deleted for good, not restored).
+        let with_note: std::collections::HashSet<String> = self.sftp.read_dir(info.as_str()).await.map_err(nice)?
+            .map(|e| e.file_name()).filter_map(|n| n.strip_suffix(".trashinfo").map(str::to_string)).collect();
+        let entries: Vec<(String, FileAttributes)> = self.sftp.read_dir(files.as_str()).await.map_err(nice)?
+            .filter(|e| { let n = e.file_name(); n != "." && n != ".." })
+            .map(|e| (e.file_name(), e.metadata())).collect();
+        let info = &info;
+        let note = &with_note;
+        // Several notes are read at once: one after another, a big Trash on a far server took very long.
+        let mut items: Vec<TrashItem> = futures_util::stream::iter(entries.into_iter().map(|(id, meta)| async move {
+            let mut found = None;
+            if note.contains(&id) {
+                if let Ok(mut f) = self.sftp.open(format!("{info}/{id}.trashinfo")).await {
+                    let mut text = Vec::new();
+                    let _ = (&mut f).take(8192).read_to_end(&mut text).await;
+                    let _ = f.shutdown().await;
+                    found = parse_trashinfo(&String::from_utf8_lossy(&text));
+                }
+            }
+            let (original, deleted) = found.unwrap_or_default();
+            TrashItem { id, original, deleted, kind: kind_of(&meta), size: meta.size.unwrap_or(0) }
+        })).buffer_unordered(8).collect().await;
         items.sort_by(|a, b| b.deleted.cmp(&a.deleted).then_with(|| a.id.cmp(&b.id)));
         Ok(items)
     }
@@ -1485,6 +1504,45 @@ mod tests {
         // Odd ids and the home folder are refused.
         assert!(s.restore("../x").await.is_err());
         assert!(s.trash("/").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn trash_lists_items_without_a_note_and_a_big_trash() {
+        let f = start(true).await;
+        let s = session(&f).await;
+        s.trash("/").await.ok();
+        let files = f.root.join(".local/share/Trash/files");
+        let info = f.root.join(".local/share/Trash/info");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::create_dir_all(&info).unwrap();
+        // Put there by another tool: no note, a broken note, and a note whose item is gone.
+        std::fs::write(files.join("loose.txt"), "abc").unwrap();
+        std::fs::write(files.join("broken.txt"), "x").unwrap();
+        std::fs::write(info.join("broken.txt.trashinfo"), "garbage").unwrap();
+        std::fs::write(info.join("ghost.trashinfo"), "[Trash Info]\nPath=/ghost\n").unwrap();
+        for i in 0..40 {
+            std::fs::write(files.join(format!("n{i}")), "1").unwrap();
+            std::fs::write(info.join(format!("n{i}.trashinfo")), format!("[Trash Info]\nPath=/n{i}\nDeletionDate=2023-11-14T22:13:20\n")).unwrap();
+        }
+        let items = s.list_trash().await.unwrap();
+        assert_eq!(items.len(), 42);
+        let loose = items.iter().find(|i| i.id == "loose.txt").unwrap();
+        assert_eq!((loose.original.as_str(), loose.deleted, loose.size), ("", None, 3));
+        assert_eq!(items.iter().find(|i| i.id == "broken.txt").unwrap().original, "");
+        assert_eq!(items.iter().find(|i| i.id == "n7").unwrap().original, "/n7");
+        assert!(items.iter().all(|i| i.id != "ghost"));
+        // It can't be restored, but it can be deleted for good.
+        assert!(s.restore("loose.txt").await.is_err());
+        s.purge("loose.txt").await.unwrap();
+        assert!(!files.join("loose.txt").exists());
+    }
+
+    #[test]
+    fn percent_decoding_never_panics_on_odd_text() {
+        assert_eq!(pct_decode("/a%2"), "/a%2");
+        assert_eq!(pct_decode("/a%\u{e9}x"), "/a%\u{e9}x");
+        assert_eq!(pct_decode("/a%zz"), "/a%zz");
+        assert_eq!(pct_decode("/a%20"), "/a ");
     }
 
     #[test]

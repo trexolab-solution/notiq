@@ -11,6 +11,6 @@ describe("update schedule", () => {
   });
 
   it("stays out of the way while busy or when an update is already waiting", () => {
-    for (const s of ["checking", "downloading", "ready", "available"]) expect(canAutoCheck(s)).toBe(false);
+    for (const s of ["checking", "downloading", "ready", "available", "staged"]) expect(canAutoCheck(s)).toBe(false);
   });
 });

@@ -195,7 +195,7 @@ where
     }
 }
 
-async fn disconnect(up: &Upstream) {
+pub(super) async fn disconnect(up: &Upstream) {
     let _ = up.conn.disconnect(Disconnect::ByApplication, "", "").await;
     if let Some(jump) = &up._jump {
         let _ = jump.disconnect(Disconnect::ByApplication, "", "").await;

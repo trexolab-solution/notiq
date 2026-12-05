@@ -43,7 +43,8 @@ type PreferenceKeys =
   | "aiDebounceMs" | "setAiDebounceMs"
   | "aiContextLines" | "setAiContextLines"
   | "aiOnboarded" | "setAiOnboarded"
-  | "autoUpdateCheck" | "setAutoUpdateCheck";
+  | "autoUpdateCheck" | "setAutoUpdateCheck"
+  | "autoUpdateDownload" | "setAutoUpdateDownload";
 
 export type AppearanceSlice = Pick<AppState, "themeId" | "setTheme" | "resetPreferences" | PreferenceKeys>;
 

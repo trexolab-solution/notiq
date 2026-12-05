@@ -5,6 +5,7 @@ import { Input } from "../ui/Input";
 import { Tooltip } from "../ui/Tooltip";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Section } from "./EntryParts";
+import { TunnelButtons, TunnelLine, useSshTunnel } from "./SshTunnel";
 import { useVaultStore } from "../../store/vaultStore";
 import {
   aliasError, onSshTerminalChanged, sshTerminalConfigAdd, sshTerminalConfigRemove, sshTerminalDisable,
@@ -169,6 +170,7 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
   // Also after a save and an unlock: both can change what is wrong or what the config block says.
   useEffect(() => { void refresh(); }, [refresh, tab.isDirty, unlocked]);
   useEffect(() => onSshTerminalChanged(() => { void refresh(); }), [refresh]);
+  const tunnel = useSshTunnel(path, unlocked);
 
   if (!path || !status?.available) return null;
 
@@ -215,17 +217,21 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
 
   const errorLine = error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>;
   const whyLine = why && <p className="text-xs text-[var(--color-text-muted)]" data-ssh-terminal-why="">{why}</p>;
+  // The tunnel doesn't need terminal access: its buttons sit beside the power button either way.
+  const tunnelButtons = <TunnelButtons path={path} tunnel={tunnel} blocked={blocked} why={why} />;
+  const tunnelLine = <TunnelLine status={tunnel.status} />;
 
   if (!status.enabled) {
     return (
       <div data-ssh-terminal="off">
         <Section title={TITLE}
                  hint={`Connect to this server from PowerShell, scp, git or VS Code Remote-SSH. Notiq signs in with the saved key or password after you allow it. Turning this on also adds “ssh ${alias}” to your SSH config.`}
-                 aside={<PowerButton on={false} busy={pending === "power"} disabled={busy || blocked || !!status.problem}
-                                     onClick={() => { void turnOn(); }} />}>
+                 aside={<>{tunnelButtons}<PowerButton on={false} busy={pending === "power"} disabled={busy || blocked || !!status.problem}
+                                                      onClick={() => { void turnOn(); }} /></>}>
           {status.problem && <Warning>{status.problem}</Warning>}
           {whyLine}
           {errorLine}
+          {tunnelLine}
         </Section>
       </div>
     );
@@ -234,11 +240,12 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
   return (
     <div data-ssh-terminal="on">
       <Section title={TITLE} hint="PowerShell, scp, git and VS Code sign in through Notiq. Your key and password stay in the vault."
-               aside={<PowerButton on busy={pending === "power"} disabled={busy}
-                                  onClick={() => { void run("power", () => sshTerminalDisable(path), () => setDraft(null)); }} />}>
+               aside={<>{tunnelButtons}<PowerButton on busy={pending === "power"} disabled={busy}
+                                                   onClick={() => { void run("power", () => sshTerminalDisable(path), () => setDraft(null)); }} /></>}>
         {status.problem && <Warning>{status.problem}</Warning>}
         {whyLine}
         {errorLine}
+        {tunnelLine}
 
         <div className="rounded-lg border border-[var(--color-border)] divide-y divide-[var(--color-border)] overflow-hidden">
           <Line label="Name" htmlFor="ssh-terminal-name">

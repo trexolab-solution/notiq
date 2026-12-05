@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Notiq: Offline Markdown Editor with Encrypted Vault</title>
-<meta name="description" content="Free, open-source desktop Markdown editor with a whiteboard and an encrypted vault for passwords and SSH keys. No account, no telemetry.">
+<meta name="description" content="Free, open-source desktop Markdown editor with an encrypted vault for passwords and SSH keys, a built-in SSH terminal, file manager and tunnels, and sync to your own Drive. No account.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <meta name="author" content="TrexoLab">
 <meta name="keywords" content="markdown editor, password manager, encrypted vault, offline password manager, SSH key manager, SFTP file manager, WebDAV file sharing, TOTP authenticator, local-first notes, open source, Windows, Linux">
@@ -45,13 +45,13 @@
       "inLanguage": "en",
       "applicationCategory": "ProductivityApplication",
       "applicationSubCategory": "Markdown editor and password manager",
-      "operatingSystem": "Windows, Linux",
-      "softwareVersion": "0.21.0",
+      "operatingSystem": "Windows, Linux, Android (view and copy companion)",
+      "softwareVersion": "0.22.0",
       "dateModified": "2026-12-05",
       "keywords": "markdown editor, encrypted vault, password manager, SSH keys, TOTP, offline, open source",
       "installUrl": "https://github.com/trexolab-solution/notiq/releases/latest",
       "releaseNotes": "https://github.com/trexolab-solution/notiq/releases/latest",
-      "softwareHelp": "https://trexolab-solution.github.io/notiq/#faq",
+      "softwareHelp": "https://trexolab-solution.github.io/notiq/guide.html",
       "isAccessibleForFree": true,
       "license": "https://github.com/trexolab-solution/notiq/blob/main/LICENSE",
       "downloadUrl": "https://github.com/trexolab-solution/notiq/releases/latest",
@@ -69,6 +69,10 @@
         "Two-step (TOTP) codes",
         "Browser autofill extension, with experimental passkey support",
         "Server monitor for Linux servers on saved SSH entries: CPU, memory, swap and disks",
+        "Use saved SSH servers from PowerShell, Command Prompt and VS Code Remote-SSH without the key leaving the vault (Windows)",
+        "SSH tunnel: open a local port that leads to a port on a saved server",
+        "Android app to view and copy vault logins and two-step codes",
+        "Updates download in the background; restart to finish",
         "Vault items open read-only until you press Edit",
         "Optional end-to-end encrypted sync to Google Drive",
         "Works offline, no account, no telemetry"
@@ -161,6 +165,38 @@
                 "acceptedAnswer": {
                     "@type": "Answer",
                     "text": "When you create the vault you get a recovery key, shown once, that unlocks the same vault. If you lose both the master password and the recovery key, the vault cannot be recovered."
+                }
+            },
+            {
+                "@type": "Question",
+                "name": "Can I use my saved SSH servers from PowerShell, Command Prompt or VS Code?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "Yes, on Windows. Turn on Use from your own terminal on an SSH entry, then run ssh with the entry's name or pick it in VS Code Remote-SSH. Notiq asks you to allow each new connection, shows which program started it, and signs in itself, so your key and password stay in the vault. Notiq has to be running."
+                }
+            },
+            {
+                "@type": "Question",
+                "name": "What is the SSH tunnel?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. Set it up from the SSH entry; the ports are saved for next time and the tunnel closes when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login."
+                }
+            },
+            {
+                "@type": "Question",
+                "name": "Is there a phone app?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "Yes, an Android app (64-bit) that opens your synced vault with your master password and lets you view and copy logins and two-step codes. It needs Vault Sync, and it is view and copy only for now. The APK is on the GitHub releases page."
+                }
+            },
+            {
+                "@type": "Question",
+                "name": "Where is the step-by-step guide?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "On the website at guide.html, and inside the app: Settings, General, Guide, or Ctrl+Shift+P and Open the Guide."
                 }
             }
         ]
@@ -260,6 +296,7 @@
       <a href="#sync">Sync</a>
       <a href="#autofill">Autofill</a>
       <a href="#security">Security</a>
+      <a href="guide.html">Guide</a>
       <a href="#download">Download</a>
       <a href="privacy.html">Privacy</a>
     </nav>
@@ -616,6 +653,7 @@ Build a **reading tracker** that works offline.
         <li>Replace or keep both when a name is taken; it reconnects by itself if the link drops</li>
         <li>Host keys are confirmed once and remembered, and a changed key is refused</li>
         <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on</li>
+        <li><b>SSH tunnel:</b> open a port on this PC that leads to a port on the server, saved for next time and closed when you lock the vault. Anything on this PC can use that port, so forward only services that ask for a login</li>
         <li><b>Server monitor for Linux servers:</b> a saved SSH entry shows CPU and load, memory, swap and disks with live graphs, plus host name, system, kernel, uptime and processor. While in view it signs in by itself and runs one fixed read-only command; after a failed sign-in or <b>Disconnect</b> it waits for you</li>
       </ul>
     </div>
@@ -783,6 +821,7 @@ f2 6e 0d 84 b7 19 c5 2a 70 eb 4f 13 9a d8 66 05
       <li><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><div><h3>Encrypted on your PC first</h3><p>Google and the Notiq developer cannot read item names, contents or attachments. Only object sizes and timestamps are visible.</p></div></li>
       <li><svg class="i" aria-hidden="true"><use href="#i-history"/></svg><div><h3>No lost edits</h3><p>If the same item changed on two PCs, the newer version is kept and the other is saved in its history. One notification tells you which items and devices.</p></div></li>
       <li><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg><div><h3>Pause and resume</h3><p><b>Pause</b> stops syncing on this PC; <b>Resume sync</b> starts again. A new master password works on every PC.</p></div></li>
+      <li><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><div><h3>Your vault on an Android phone</h3><p>The Notiq phone app signs in to the same Drive folder, opens the vault with your master password, and lets you view and copy logins and 2-step codes. <a href="https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk">Download the APK</a> (64-bit Android). View and copy only for now.</p></div></li>
       <li><svg class="i" aria-hidden="true"><use href="#i-paperclip"/></svg><div><h3>Attachments sync too</h3><p>Up to 5 MB per file, 25 MB per vault and 20 files per item.</p></div></li>
       <li><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg><div><h3>Disconnect any time</h3><p>Your encrypted data stays in your Drive until you delete it (Google Drive → Settings → Manage apps). Details in the <a href="privacy.html#google-user-data">privacy policy</a>.</p></div></li>
     </ul>
@@ -954,6 +993,10 @@ nothing to commit, working tree clean
     <details class="faq-item"><summary>Can Notiq fill my passwords in the browser?</summary><p>Yes. The Notiq Autofill extension for Chrome, Edge, Brave and Firefox fills and saves logins with your vault. Every fill and every save is approved inside Notiq, and passwords never leave your computer. It can also save and use passkeys (experimental). The extension is not in a browser store yet, so you load it from the folder that ships with Notiq.</p></details>
     <details class="faq-item"><summary>Can I import passwords from another password manager?</summary><p>Yes. You can import logins from Chrome, Edge, Brave, Bitwarden or KeePass CSV files, or any CSV with a column mapping, with a preview and duplicate handling.</p></details>
     <details class="faq-item"><summary>What if I forget my master password?</summary><p>When you create the vault you get a recovery key, shown once, that unlocks the same vault. If you lose both the master password and the recovery key, the vault cannot be recovered.</p></details>
+    <details class="faq-item"><summary>Can I use my saved SSH servers from PowerShell, Command Prompt or VS Code?</summary><p>Yes, on Windows. Turn on Use from your own terminal on an SSH entry, then run ssh with the entry's name or pick it in VS Code Remote-SSH. Notiq asks you to allow each new connection, shows which program started it, and signs in itself, so your key and password stay in the vault. Notiq has to be running.</p></details>
+    <details class="faq-item"><summary>What is the SSH tunnel?</summary><p>A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. Set it up from the SSH entry; the ports are saved for next time and the tunnel closes when you lock the vault. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login.</p></details>
+    <details class="faq-item"><summary>Is there a phone app?</summary><p>Yes, an Android app (64-bit) that opens your synced vault with your master password and lets you view and copy logins and two-step codes. It needs Vault Sync, and it is view and copy only for now. The APK is on the GitHub releases page.</p></details>
+    <details class="faq-item"><summary>Where is the step-by-step guide?</summary><p>On the website at guide.html, and inside the app: Settings, General, Guide, or Ctrl+Shift+P and Open the Guide.</p></details>
   </div>
 </section>
 
@@ -992,6 +1035,7 @@ nothing to commit, working tree clean
   <div class="container foot-in">
     <a class="brand" href="#top"><img src="logo.png" alt="" width="24" height="24"><span>Notiq</span></a>
     <nav aria-label="Footer">
+      <a href="guide.html">Guide</a>
       <a href="#faq">FAQ</a>
       <a href="privacy.html">Privacy policy</a>
       <a href="extension-privacy.html">Extension privacy policy</a>

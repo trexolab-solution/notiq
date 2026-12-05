@@ -1,26 +1,29 @@
-import type { MutableRefObject } from "react";
+import { useRef, type MutableRefObject } from "react";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { getFilesPrefs } from "../../../lib/filesPrefs";
 import type { Conflict, MoveChoice } from "./types";
 
-export type ReplaceAsk = { name: string; folder: boolean; answer: (c: Conflict) => void };
+/** `many`: more items of the same transfer batch are still to come, so "do this for all of them" makes sense. */
+export type ReplaceAsk = { name: string; folder: boolean; many: boolean; answer: (c: Conflict, all: boolean) => void };
 export type MoveConflictAsk = { name: string; many: boolean; answer: (c: MoveChoice) => void };
 
 /** "This name is already taken" during an upload / download: replace it, or (for a folder) merge, or stop. */
 export function ReplaceDialog({ replace, onDone }: { replace: ReplaceAsk; onDone: () => void }) {
+  const all = useRef(false);
+  const checkbox = replace.many ? { label: "Do this for all the other files in this transfer", onChange: (v: boolean) => { all.current = v; } } : undefined;
   return replace.folder ? (
     <ConfirmDialog title={`Merge into the existing folder “${replace.name}”?`}
                    message={`A folder named “${replace.name}” is already in the destination. Files that are only in one of them stay as they are. What should happen to files that have the same name in both?`}
-                   confirmLabel="Replace matching files" discardLabel="Skip matching files" cancelLabel="Cancel" danger
-                   onConfirm={() => { replace.answer("replace"); onDone(); }}
-                   onDiscard={() => { replace.answer("skip-matching"); onDone(); }}
-                   onCancel={() => { replace.answer("cancel"); onDone(); }} />
+                   confirmLabel="Replace matching files" discardLabel="Skip matching files" cancelLabel="Cancel" danger checkbox={checkbox}
+                   onConfirm={() => { replace.answer("replace", all.current); onDone(); }}
+                   onDiscard={() => { replace.answer("skip-matching", all.current); onDone(); }}
+                   onCancel={() => { replace.answer("cancel", all.current); onDone(); }} />
   ) : (
     <ConfirmDialog title={`Replace “${replace.name}”?`}
                    message={`A file named “${replace.name}” already exists in this folder. Replacing it overwrites the existing file.`}
-                   confirmLabel="Replace" cancelLabel="Keep existing" danger
-                   onConfirm={() => { replace.answer("replace"); onDone(); }}
-                   onCancel={() => { replace.answer("cancel"); onDone(); }} />
+                   confirmLabel="Replace" cancelLabel="Keep existing" danger checkbox={checkbox}
+                   onConfirm={() => { replace.answer("replace", all.current); onDone(); }}
+                   onCancel={() => { replace.answer("cancel", all.current); onDone(); }} />
   );
 }
 

@@ -6,6 +6,8 @@ import { CommandPalette, type Command } from "../ui/CommandPalette";
 import { GlobalSearch } from "../ui/GlobalSearch";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { UpdateDialog } from "../ui/UpdateDialog";
+import { WhatsNewDialog } from "../ui/WhatsNewDialog";
+import { GuideDialog } from "../ui/GuideDialog";
 import { UpdateNotice } from "../ui/UpdateNotice";
 import { FileSelectionModal } from "../ui/FileSelectionModal";
 import { ToastProvider } from "../ui/Toast";
@@ -153,6 +155,8 @@ export function AppOverlays({
 
       <UpdateNotice />
       <UpdateDialog />
+      <WhatsNewDialog />
+      <GuideDialog />
 
       <VaultDialog />
       <QuitGuard />

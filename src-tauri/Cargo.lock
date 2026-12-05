@@ -3617,7 +3617,7 @@ dependencies = [
 
 [[package]]
 name = "notiq"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "argon2 0.5.3",
  "async-trait",

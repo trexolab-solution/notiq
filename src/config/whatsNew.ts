@@ -1,32 +1,106 @@
 import { APP_VERSION } from "./app";
 
 /**
- * "What's New" release note, shown once in the editor after the app updates to a
- * new version (see `lib/firstRun.ts` + the startup effect in `App.tsx`). It opens
- * as an in-memory Markdown *preview* tab, so keep two rendering constraints in mind:
- *   • Lead with a `#` heading — an unsaved note derives its tab title from the
- *     first line, so this keeps the title as "What's New in Notiq …".
- *   • Use absolute `https://` / `data:` image URLs only; relative paths can't
- *     resolve without a file on disk.
+ * "What's New", shown once after the app updates to a new version (`hooks/useAppStartup.ts`) and from
+ * Settings → General. It is a short walk through the release: one slide per feature, each with a small animated
+ * demo (`components/ui/WhatsNewDemos.tsx`) drawn from the app's own look, with made-up names only.
  *
- * Update this string for every release — keep it short and highlight-focused.
+ * Every release (a standing rule): the slides of `group: "new"` are rewritten for the release, each with an animated
+ * demo (3 to 5 of them, in plain words), and `release-notes/<version>.md` is written for the update dialog. The slides
+ * of `group: "also"` recap what Notiq already does, so people learn everything it offers; add one when a new area
+ * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
-export const WHATS_NEW = `# What's New in Notiq ${APP_VERSION}
 
-Use the servers saved in your vault from your own terminal and VS Code.
+export type DemoId = "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
-## 🖥️ SSH from your own terminal (Windows, off until you turn it on)
+/** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
+export type SlideGroup = "new" | "also";
 
-- Open an SSH entry and press the power button under **Use from your own terminal**. Then run \`ssh <name>\` in PowerShell, or pick the same name in VS Code Remote-SSH. \`scp\`, \`sftp\` and \`git\` work too.
-- **Your key and password stay in the vault.** Notiq signs in to the server itself, and asks you to allow each new connection.
-- Turning it on adds the server to your SSH config (a backup is made first). You can unlink it or turn it off from the same card.
-- Notiq has to be running. Servers that ask for a one-time code, and remote forwarding (\`-R\`), are not supported yet.
+export interface WhatsNewSlide {
+  id: string;
+  group: SlideGroup;
+  demo: DemoId;
+  title: string;
+  /** One or two sentences. */
+  body: string;
+  /** A button that goes straight to the feature. */
+  action?: { label: string; settings: "updates" | "vault" | "general" };
+}
 
-## 🔒 Also
+export const WHATS_NEW_VERSION = APP_VERSION;
+export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases";
 
-- The built-in terminal and file manager now refuse connections that a server tries to open back to your PC.
-
----
-
-*You can safely close this tab — it won't open again until the next update. See the full history on the [releases page](https://github.com/trexolab-solution/notiq/releases).*
-`;
+export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
+  {
+    id: "terminal",
+    group: "new",
+    demo: "terminal",
+    title: "Your servers, from your own terminal",
+    body: "Run ssh with a saved server in PowerShell, or pick it in VS Code Remote-SSH. Notiq signs in with the key or password from your vault. Turn it on with the power button on an SSH entry.",
+  },
+  {
+    id: "approve",
+    group: "new",
+    demo: "approve",
+    title: "You allow every connection",
+    body: "Before a new connection, Notiq shows the server and the program that started it. Your key and password never leave the vault.",
+  },
+  {
+    id: "tunnel",
+    group: "new",
+    demo: "tunnel",
+    title: "Tunnels in one click",
+    body: "Open a port on your PC that leads to a port on the server, such as a database. Connect and disconnect from the entry; your ports are remembered.",
+  },
+  {
+    id: "files",
+    group: "new",
+    demo: "files",
+    title: "A file manager that keeps up",
+    body: "Paste a screenshot straight into a server folder with Ctrl+V. Deleting shows progress, the Trash updates as you go, and one answer can cover a whole download when files already exist.",
+  },
+  {
+    id: "update",
+    group: "new",
+    demo: "update",
+    title: "Updates, ready when you are",
+    body: "New versions download in the background, and the update window says what changed. Restart to update when it suits you.",
+    action: { label: "Update settings", settings: "updates" },
+  },
+  {
+    id: "editor",
+    group: "also",
+    demo: "editor",
+    title: "Notes and code, with AI beside you",
+    body: "Edit Markdown with a live preview, keep many files in tabs, and ask the built-in AI about the files you have open. Use a cloud or a local model.",
+  },
+  {
+    id: "vault",
+    group: "also",
+    demo: "vault",
+    title: "An encrypted vault, on every device",
+    body: "Keep logins, notes, SSH keys and certificates locked behind one password. Sync through your own Google Drive, and view and copy on your phone with the Android app.",
+    action: { label: "Vault settings", settings: "vault" },
+  },
+  {
+    id: "servers",
+    group: "also",
+    demo: "servers",
+    title: "Servers, terminal and files in one place",
+    body: "Open an SSH terminal or the file manager from a saved server. Upload, download, edit and zip, with no extra login.",
+  },
+  {
+    id: "autofill",
+    group: "also",
+    demo: "autofill",
+    title: "Autofill in your browser",
+    body: "The Notiq extension fills logins and passkeys in Chrome and Edge. Every fill asks you first, and the vault stays on your PC.",
+  },
+  {
+    id: "share",
+    group: "also",
+    demo: "share",
+    title: "Phone Share",
+    body: "Turn on WebDAV or the browser file manager to move files between your PC and your phone over your own Wi-Fi.",
+  },
+];

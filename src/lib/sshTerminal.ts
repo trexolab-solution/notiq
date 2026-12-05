@@ -42,9 +42,49 @@ export interface SshTerminalRequest {
   locked: boolean;
   /** Set for "trust". */
   hostKey: { host: string; port: number; alg: string; fp: string } | null;
+  /** Which program started the connection, as Notiq found it ("PowerShell (Windows Terminal)"). Not proof. */
+  program?: string | null;
+  /** Full path of that program, for a tooltip. */
+  programPath?: string | null;
 }
 
 export const SSH_TERMINAL_EVENT = "ssh-terminal:changed";
+
+/** A local tunnel: a port on this PC that leads to `host:port` as the server sees it. */
+export interface SshTunnelConfig {
+  localPort: number;
+  host: string;
+  port: number;
+}
+
+export interface SshTunnelStatus {
+  /** Kept for next time; null until it has worked once. */
+  saved: SshTunnelConfig | null;
+  lastConnected: number | null;
+  /** null: not running. */
+  phase: "connecting" | "on" | "error" | null;
+  /** What runs (or was tried) now. */
+  running: SshTunnelConfig | null;
+  error: string | null;
+  /** Something worth knowing about a connection through it (the server refused one). */
+  note: string | null;
+}
+
+export const SSH_TUNNEL_EVENT = "ssh-tunnel:changed";
+
+const validPort = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+
+/** What is wrong with these tunnel settings, in words, or null. Mirrors the backend's check. */
+export function tunnelProblem(c: { localPort: string; host: string; port: string }): string | null {
+  const local = Number(c.localPort.trim() || NaN);
+  const remote = Number(c.port.trim() || NaN);
+  const host = c.host.trim().replace(/^\[|\]$/g, "");
+  if (!validPort(local)) return "Enter a port for this PC, from 1 to 65535.";
+  if (!host) return "Enter the host the server should connect to, for example localhost.";
+  if (host.length > 255 || !/^[A-Za-z0-9._:-]+$/.test(host)) return "The host can only have letters, digits, dots, dashes and colons.";
+  if (!validPort(remote)) return "Enter the server's port, from 1 to 65535.";
+  return null;
+}
 
 export const ALIAS_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
@@ -63,12 +103,19 @@ export const sshTerminalPending = () => invoke<SshTerminalRequest | null>("ssh_t
 export const sshTerminalAnswer = (id: number, allow: boolean, remember: boolean) =>
   invoke<void>("ssh_terminal_answer", { id, allow, remember });
 
+export const sshTunnelStatus = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_status", { path });
+/** With no `config`, the saved settings. They are kept only once the tunnel works. */
+export const sshTunnelStart = (path: string, config?: SshTunnelConfig) => invoke<SshTunnelStatus>("ssh_tunnel_start", { path, config: config ?? null });
+export const sshTunnelStop = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_stop", { path });
+/** Stops it and forgets its settings. */
+export const sshTunnelRemove = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_remove", { path });
+
 /** Calls `handler` on every change the backend announces. Returns the unsubscribe. */
-export function onSshTerminalChanged(handler: () => void): () => void {
+export function onSshTerminalChanged(handler: () => void, event: string = SSH_TERMINAL_EVENT): () => void {
   let dead = false;
   let off: (() => void) | undefined;
   try {
-    void listen(SSH_TERMINAL_EVENT, () => { if (!dead) handler(); })
+    void listen(event, () => { if (!dead) handler(); })
       .then((un) => { if (dead) un(); else off = un; })
       .catch(() => { /* not the desktop app */ });
   } catch { /* not the desktop app */ }

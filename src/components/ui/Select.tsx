@@ -117,6 +117,7 @@ export const Select = React.memo(function Select({
     <>
       <button
         ref={triggerRef}
+        type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}

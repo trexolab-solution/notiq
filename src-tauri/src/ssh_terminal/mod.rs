@@ -9,6 +9,8 @@
 
 pub mod proxy;
 mod relay;
+pub mod tunnel;
+mod who;
 #[cfg(test)]
 mod tests;
 
@@ -124,6 +126,8 @@ struct Pending {
     alias: String,
     entry: String,
     host_key: Option<UnknownHost>,
+    /// Which program started the connection, as far as it could be found out. Information only.
+    program: Option<who::Program>,
     answer: oneshot::Sender<(bool, bool, Option<String>)>,
 }
 
@@ -198,6 +202,7 @@ pub struct SshTerminalState {
     listening: AtomicBool,
     /// Goes up to end every live connection.
     end: watch::Sender<u64>,
+    tunnels: tunnel::Tunnels,
 }
 
 impl Default for SshTerminalState {
@@ -209,6 +214,7 @@ impl Default for SshTerminalState {
             connections: AtomicUsize::new(0),
             listening: AtomicBool::new(false),
             end: watch::channel(0).0,
+            tunnels: tunnel::Tunnels::default(),
         }
     }
 }
@@ -234,6 +240,7 @@ impl SshTerminalState {
             a.remembered.clear();
             a.pending = None;
         }
+        self.tunnels.stop_all();
         self.end.send_modify(|n| *n += 1);
     }
 }
@@ -254,7 +261,7 @@ fn bring_forward(app: &AppHandle) {
 }
 
 /// Asks in the main window and returns the target that was allowed. `Err` is what ssh shows.
-async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Option<UnknownHost>,
+async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Option<UnknownHost>, program: Option<who::Program>,
              on: &(dyn Fn() -> bool + Send + Sync)) -> Result<String, String> {
     let state = app.state::<SshTerminalState>();
     let vault = app.state::<VaultState>();
@@ -278,7 +285,7 @@ async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Op
             }
         }
         a.next += 1;
-        a.pending = Some(Pending { id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, shown: None, answer });
+        a.pending = Some(Pending { id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, program, shown: None, answer });
         a.next
     };
     let mut question = Question { app, id, alias, answered: false };
@@ -386,6 +393,8 @@ struct EntryGate {
     alias: String,
     /// Another view of ssh's socket, to notice that it left while the person is still being asked.
     ssh: std::net::TcpStream,
+    /// Found out when the connection came in; shown in the question.
+    program: Option<who::Program>,
 }
 
 /// Returns once the other end closed. ssh sends nothing while it waits for the login to be offered.
@@ -430,7 +439,7 @@ impl EntryGate {
         let id = self.entry().ok_or_else(none)?;
         let (app, alias) = (&self.app, self.alias.as_str());
         let on = || self.entry().as_deref() == Some(id.as_str());
-        let allowed = ask(app, Kind::Connect, alias, &id, None, &on).await?;
+        let allowed = ask(app, Kind::Connect, alias, &id, None, self.program.clone(), &on).await?;
         // Still on, and the same entry, now that the vault is open.
         if self.entry().as_deref() != Some(id.as_str()) {
             return Err(none());
@@ -448,7 +457,8 @@ impl EntryGate {
             &known,
             |host| {
                 let (id, on) = (&id, &on);
-                async move { ask(app, Kind::Trust, alias, id, Some(host), on).await.map(|_| ()) }
+                let program = self.program.clone();
+                async move { ask(app, Kind::Trust, alias, id, Some(host), program, on).await.map(|_| ()) }
             },
         )
         .await?;
@@ -555,7 +565,7 @@ fn listen(app: &AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return };
         loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
+            let Ok((mut stream, peer)) = listener.accept().await else {
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 continue;
             };
@@ -568,8 +578,13 @@ fn listen(app: &AppHandle) -> Result<(), String> {
                     if enabled {
                         if let Some(alias) = greet(&mut stream, &token).await {
                             let end = state.end.subscribe();
+                            // Found while the proxy is still connected; never allowed to hold the connection up.
+                            let program = tokio::time::timeout(
+                                Duration::from_secs(2),
+                                tokio::task::spawn_blocking(move || who::caller(peer.port(), port)),
+                            ).await.ok().and_then(|r| r.ok()).flatten();
                             if let Ok((stream, ssh)) = twice(stream) {
-                                relay::serve(stream, key, EntryGate { app: app.clone(), alias, ssh }, end).await;
+                                relay::serve(stream, key, EntryGate { app: app.clone(), alias, ssh, program }, end).await;
                             }
                         }
                     }
@@ -586,7 +601,11 @@ pub fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(STATE_EVENT, move |event| {
         if event.payload().contains("\"unlocked\":false") {
-            handle.state::<SshTerminalState>().forget();
+            let state = handle.state::<SshTerminalState>();
+            state.forget();
+            // A tunnel was opened with the vault's key: it closes with the lock (terminal connections stay).
+            state.tunnels.stop_all();
+            let _ = handle.emit_to("main", tunnel::CHANGED, ());
         }
         // A question waiting for the vault shows its details once it is open.
         changed(&handle);
@@ -865,13 +884,16 @@ pub struct Request {
     target: String,
     locked: bool,
     host_key: Option<UnknownHost>,
+    /// Which program asked, as far as Notiq could tell. Not proof.
+    program: Option<String>,
+    program_path: Option<String>,
 }
 
 #[tauri::command]
 pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalState>, vault: State<'_, VaultState>) -> Result<Option<Request>, String> {
     from_main(&window)?;
-    let found = state.asking().pending.as_ref().map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone()));
-    let Some((id, kind, alias, entry, host_key)) = found else { return Ok(None) };
+    let found = state.asking().pending.as_ref().map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone(), p.program.clone()));
+    let Some((id, kind, alias, entry, host_key, program)) = found else { return Ok(None) };
     let locked = vault.key_copy().is_none();
     let (mut title, mut target) = (alias.clone(), String::new());
     if !locked {
@@ -885,7 +907,11 @@ pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalS
     if let Some(p) = state.asking().pending.as_mut().filter(|p| p.id == id) {
         p.shown = Some(target.clone()).filter(|t| !t.is_empty());
     }
-    Ok(Some(Request { id, kind, alias, title, target, locked, host_key }))
+    let (program, program_path) = match program {
+        Some(p) => (Some(p.label), Some(p.path).filter(|s| !s.is_empty())),
+        None => (None, None),
+    };
+    Ok(Some(Request { id, kind, alias, title, target, locked, host_key, program, program_path }))
 }
 
 /// Answers the question with this id (an older answer finds nothing). Allowing needs an open vault.

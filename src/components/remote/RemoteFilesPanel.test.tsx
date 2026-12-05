@@ -47,6 +47,7 @@ function fakeServer() {
       case "sftp_upload": return 7;
       case "sftp_move": return args.to;
       case "clipboard_files": return osClipboard;
+      case "clipboard_stash": return `C:/Temp/notiq-paste/abc/${args.name}`;
       case "sftp_read": return { data: btoa("hello"), mtime: 1_700_000_000 };
       case "sftp_write": return 1_700_000_001;
       case "sftp_remove": return undefined;
@@ -119,6 +120,25 @@ describe("RemoteFilesPanel", () => {
     expect(document.body.textContent).not.toContain("permanently");
   });
 
+  it("shows that a delete is in progress until the server has answered", async () => {
+    fakeServer();
+    const base = invoke.getMockImplementation()!;
+    let finish!: () => void;
+    invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "sftp_trash") { await new Promise<void>((r) => { finish = r; }); return undefined; }
+      return base(cmd, args);
+    });
+    await show();
+    await click(rows()[1]);
+    await click(button("Delete"));
+    expect([...document.querySelectorAll('[role="status"]')].some((s) => s.textContent?.includes("Moving “notes.txt” to the Trash…"))).toBe(true);
+    expect(document.querySelector('[role="status"] .animate-spin')).toBeTruthy();
+    expect(document.querySelector('[data-testid="remote-list"]')!.getAttribute("aria-busy")).toBe("true");
+    expect(document.querySelector('[data-testid="remote-list"]')!.className).toContain("opacity-55");
+    await act(async () => { finish(); await new Promise((r) => setTimeout(r, 20)); });
+    expect([...document.querySelectorAll('[role="status"]')].some((s) => s.textContent?.includes("Moving"))).toBe(false);
+  });
+
   it("with the Trash turned off, asks before deleting for good and then removes the file", async () => {
     localStorage.setItem("pref:filesPrefs", JSON.stringify({ useTrash: false }));
     try {
@@ -149,6 +169,31 @@ describe("RemoteFilesPanel", () => {
     expect(document.body.textContent).toContain("/home/alice/old.txt");
     await click(button("Restore old.txt"));
     expect(invoke).toHaveBeenCalledWith("sftp_trash_restore", expect.objectContaining({ item: "old.txt" }));
+  });
+
+  it("keeps an open Trash up to date when a file is deleted, and can be reloaded by hand", async () => {
+    fakeServer();
+    const base = invoke.getMockImplementation()!;
+    const trashed: { id: string; original: string; deleted: number; kind: string; size: number }[] = [];
+    invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "sftp_trash_list") return [...trashed];
+      if (cmd === "sftp_trash") { trashed.push({ id: "notes.txt", original: String(args.path), deleted: 1_700_000_000, kind: "file", size: 3 }); return undefined; }
+      return base(cmd, args);
+    });
+    await show();
+    await click(button("Trash"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.body.textContent).toContain("The Trash is empty");
+    // Deleting a file in the folder beside the open sheet shows it there without closing and reopening.
+    await click(rows()[1]);
+    await click(button("Delete"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.body.textContent).toContain("/home/alice/notes.txt");
+    // Something changed on the server meanwhile: the reload button reads it again.
+    trashed.push({ id: "late.txt", original: "/home/alice/late.txt", deleted: 1_700_000_100, kind: "file", size: 1 });
+    await click(button("Reload the Trash"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.body.textContent).toContain("/home/alice/late.txt");
   });
 
   it("explains a failed connection and can try again", async () => {
@@ -358,6 +403,42 @@ describe("RemoteFilesPanel", () => {
     expect(ups.map((u) => u.local)).toEqual(osClipboard);
   });
 
+  /** Ctrl+V in the file list: the web view's paste event, carrying what was copied. */
+  const pasteWith = async (files: File[]) => {
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { files } });
+    await act(async () => { document.querySelector('[data-testid="remote-files"]')!.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 20)); });
+    return ev;
+  };
+
+  it("uploads an image pasted with Ctrl+V (a screenshot) under a dated name", async () => {
+    fakeServer();
+    await show();
+    const ev = await pasteWith([new File([new Uint8Array([1, 2, 3])], "image.png", { type: "image/png" })]);
+    expect(ev.defaultPrevented).toBe(true);
+    const stash = invoke.mock.calls.find((c) => c[0] === "clipboard_stash")![1] as { name: string; data: string };
+    expect(stash.name).toMatch(/^Pasted image \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.png$/);
+    expect(stash.data).toBe("AQID");
+    const up = invoke.mock.calls.find((c) => c[0] === "sftp_upload")![1] as Record<string, unknown>;
+    expect(up.local).toBe(`C:/Temp/notiq-paste/abc/${stash.name}`);
+    expect(up.remote).toBe(`/home/alice/${stash.name}`);
+    expect(toast.info).not.toHaveBeenCalledWith(expect.stringContaining("Nothing to paste"));
+  });
+
+  it("with files copied in File Explorer, Ctrl+V uploads those and stashes nothing; with nothing at all it says so", async () => {
+    fakeServer();
+    osClipboard = ["C:/Users/me/report.pdf"];
+    await show();
+    await pasteWith([new File(["x"], "report.pdf")]);
+    expect(invoke).not.toHaveBeenCalledWith("clipboard_stash", expect.anything());
+    expect(invoke).toHaveBeenCalledWith("sftp_upload", expect.objectContaining({ local: "C:/Users/me/report.pdf" }));
+    osClipboard = [];
+    invoke.mockClear();
+    await pasteWith([]);
+    expect(invoke).not.toHaveBeenCalledWith("sftp_upload", expect.anything());
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("Nothing to paste"));
+  });
+
   it("pastes into a folder from its context menu, and prefers items cut here over files that were already on the clipboard", async () => {
     fakeServer();
     osClipboard = ["C:/Users/me/old.txt"];          // copied in File Explorer before the cut
@@ -424,6 +505,37 @@ describe("RemoteFilesPanel", () => {
     const calls = invoke.mock.calls.filter((c) => c[0] === "sftp_download").map((c) => c[1] as Record<string, unknown>);
     expect(calls.map((c) => c.local)).toEqual(["C:/out/projects", "C:/out/projects"]);
     expect(calls.map((c) => c.merge)).toEqual([null, "skip"]);
+  });
+
+  it("asks once for a whole download when “do this for all” is ticked, and asks each time when it is not", async () => {
+    for (const remember of [true, false]) {
+      fakeServer();
+      const base = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+        if (cmd === "sftp_download" && !args.overwrite) throw "already_exists";
+        return base(cmd, args);
+      });
+      pickOpen.mockResolvedValue("C:/out");
+      await show();
+      await click(rows()[0]);
+      await act(async () => { rows()[1].dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+      await click(button("Download"));
+      await settle();
+      let asked = 0;
+      while (document.body.textContent?.includes("already exists in this folder") && asked < 4) {
+        asked++;
+        if (remember && asked === 1) await click(document.querySelector<HTMLElement>("[role='checkbox'], input[type='checkbox']")!);
+        await click(dialogButton("Replace"));
+        await settle();
+      }
+      expect(asked).toBe(remember ? 1 : 2);
+      const overwritten = invoke.mock.calls.filter((c) => c[0] === "sftp_download" && (c[1] as Record<string, unknown>).overwrite);
+      expect(overwritten).toHaveLength(2);
+      await act(async () => root.unmount());
+      document.body.innerHTML = "";
+      invoke.mockClear();
+      host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+    }
   });
 
   it("uploads a chosen folder", async () => {

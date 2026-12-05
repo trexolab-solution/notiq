@@ -132,11 +132,14 @@
 
 /* Release notes / long preformatted text. */
 .dlg-notes {
-  margin: 10px 0 0; max-height: 240px; overflow: auto;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 10px 0 0; max-height: 280px; overflow: auto;
+  overflow-wrap: anywhere;
   font-family: inherit; font-size: 12px; line-height: 1.6;
   color: var(--color-text-muted);
 }
+.dlg-notes__lead { margin: 0 0 8px; color: var(--color-text); }
+.dlg-notes__list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 6px; }
+.dlg-notes__list li::marker { color: var(--color-primary); }
 
 /* Inline notice inside a body. */
 .dlg-callout {
