@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeftRight, Check, Cloud, Download, File, FileText, Folder, Globe, ImagePlus, Loader2, Lock, Play, Puzzle, RotateCw, ShieldCheck,
+  ArrowLeftRight, Check, Cloud, KeyRound, Plus, Download, File, FileText, Folder, Globe, ImagePlus, Loader2, Lock, Play, Puzzle, RotateCw, ShieldCheck,
   Smartphone, Sparkles, Square, Trash2, Wifi, X,
 } from "lucide-react";
 import type { DemoId } from "../../config/whatsNew";
@@ -273,10 +273,53 @@ function TunnelsDemo() {
   );
 }
 
+/** The provider cards: add a custom provider, it appears already saved and selected. */
+function ProvidersDemo() {
+  const s = useLoop(5, 1200);
+  const cards: Array<{ name: string; host: string; note: string; custom?: boolean; show: boolean; picked: boolean }> = [
+    { name: "Ollama Cloud", host: "ollama.com", note: "Key saved", show: true, picked: s < 4 },
+    { name: "NVIDIA NIM", host: "integrate.api.nvidia.com", note: "Needs a key", show: true, picked: false },
+    { name: "Groq", host: "api.groq.com", note: "Key saved", custom: true, show: s >= 2, picked: s >= 4 },
+  ];
+  return (
+    <Window title="Settings · AI · Provider">
+      <div className="wn-prov">
+        {cards.map((c) => (
+          <div key={c.name} className="wn-prov-card wn-fade" data-on={on(c.show)} data-picked={on(c.picked)}>
+            <p><b>{c.name}</b>{c.custom && <span className="wn-prov-tag">Custom</span>}{c.picked && <Check size={11} aria-hidden />}</p>
+            <code>{c.host}</code>
+            <span className="wn-dim">{c.note === "Key saved" ? <KeyRound size={10} aria-hidden /> : null} {c.note}</span>
+          </div>
+        ))}
+        <div className="wn-prov-add" data-hot={on(s === 1)}><Plus size={12} aria-hidden /> Add custom provider</div>
+      </div>
+    </Window>
+  );
+}
+
+/** Ghost text appearing after a half-typed line, then accepted with Tab. */
+function AutocompleteDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="cart.ts">
+      <div className="wn-term wn-code">
+        <p className="wn-dim">function total(items: Item[]) {"{"}</p>
+        <p>
+          {"  "}return items.reduce(
+          <span className="wn-ghost" data-on={on(s >= 2)} data-accepted={on(s >= 4)}>(sum, i) =&gt; sum + i.price, 0);</span>
+          <span className="wn-caret" data-on={on(s < 2)} />
+        </p>
+        <p className="wn-dim">{"}"}</p>
+        <p className="wn-ac-hint wn-fade" data-on={on(s === 3)}><span className="wn-primary-chip">Tab</span> accept</p>
+      </div>
+    </Window>
+  );
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
+      {id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}
     </div>

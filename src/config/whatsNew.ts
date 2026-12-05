@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -24,7 +24,7 @@ export interface WhatsNewSlide {
   /** One or two sentences. */
   body: string;
   /** A button that goes straight to the feature. */
-  action?: { label: string; settings: "updates" | "vault" | "general" };
+  action?: { label: string; settings: "updates" | "vault" | "general" | "ai" };
 }
 
 export const WHATS_NEW_VERSION = APP_VERSION;
@@ -32,8 +32,23 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "tunnels",
+    id: "providers",
     group: "new",
+    demo: "providers",
+    title: "Use any AI provider",
+    body: "Pick a provider with one tap, or add your own: Groq, Mistral, DeepSeek, LM Studio or any OpenAI-compatible service. NVIDIA NIM is built in. Keys stay in your system keyring.",
+    action: { label: "AI settings", settings: "ai" },
+  },
+  {
+    id: "autocomplete",
+    group: "new",
+    demo: "autocomplete",
+    title: "Autocomplete that fits your file",
+    body: "Suggestions now know your file's language, skip the middle of a word, and no longer stop mid-thought. Whole diagrams are suggested only when you press Alt+\\.",
+  },
+  {
+    id: "tunnels",
+    group: "also",
     demo: "tunnels",
     title: "Many tunnels, one connection",
     body: "Open several ports at once, up to 32, all through one sign-in, like ssh -L twice over. Close any one from the list, and set them up in a cleaner window.",
@@ -79,7 +94,7 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     group: "also",
     demo: "editor",
     title: "Notes and code, with AI beside you",
-    body: "Edit Markdown with a live preview, keep many files in tabs, and ask the built-in AI about the files you have open. Use a cloud or a local model.",
+    body: "Edit Markdown with a live preview, keep many files in tabs, and ask the built-in AI about the files you have open. Use a cloud, local or your own provider. Vault items are never sent to AI.",
   },
   {
     id: "vault",

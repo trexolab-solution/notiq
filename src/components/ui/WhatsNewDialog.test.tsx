@@ -96,9 +96,10 @@ describe("WhatsNewDialog", () => {
     const on = (e: Event) => seen.push((e as CustomEvent).detail);
     window.addEventListener("app:open-settings", on);
     await act(async () => whatsNewDialog.open());
-    await click(document.querySelectorAll<HTMLButtonElement>(".wn-dot")[WHATS_NEW_SLIDES.findIndex((s) => s.action)]);
+    const withAction = WHATS_NEW_SLIDES.find((s) => s.action)!;
+    await click(document.querySelectorAll<HTMLButtonElement>(".wn-dot")[WHATS_NEW_SLIDES.indexOf(withAction)]);
     await click(document.querySelector(".wn-link"));
-    expect(seen).toEqual([{ section: "updates" }]);
+    expect(seen).toEqual([{ section: withAction.action!.settings }]);
     expect(dialog()).toBeNull();
     window.removeEventListener("app:open-settings", on);
   });

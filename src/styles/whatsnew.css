@@ -175,3 +175,19 @@
 .wn-multi svg { color: var(--color-text-muted); }
 .wn-multi-x { margin-left: auto; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--color-text-muted); transition: background-color 200ms ease, color 200ms ease, transform 160ms ease; }
 .wn-multi-x[data-hot] { background: color-mix(in srgb, var(--color-danger) 18%, transparent); color: var(--color-danger); transform: scale(1.12); }
+
+/* AI providers and autocomplete */
+.wn-prov { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px; }
+.wn-prov-card { display: grid; gap: 3px; padding: 7px 9px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-bg-tertiary); transition: border-color 300ms ease, background-color 300ms ease, opacity 320ms ease, transform 320ms ease; }
+.wn-prov-card p { display: flex; align-items: center; gap: 5px; margin: 0; }
+.wn-prov-card p svg { margin-left: auto; color: var(--color-primary); }
+.wn-prov-card code { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 9.5px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wn-prov-card[data-picked] { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg-tertiary)); }
+.wn-prov-tag { padding: 0 4px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 8.5px; text-transform: uppercase; color: var(--color-text-muted); }
+.wn-prov-add { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 52px; border: 1px dashed var(--color-border); border-radius: 7px; color: var(--color-text-muted); transition: border-color 300ms ease, color 300ms ease, transform 160ms ease; }
+.wn-prov-add[data-hot] { border-color: var(--color-primary); color: var(--color-primary); transform: scale(1.04); }
+.wn-ghost { color: var(--color-text-muted); opacity: 0; transition: opacity 320ms ease, color 320ms ease; }
+.wn-ghost[data-on] { opacity: 0.7; }
+.wn-ghost[data-accepted] { opacity: 1; color: var(--color-text); }
+.wn-ac-hint { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--color-text-muted); }
+@media (prefers-reduced-motion: reduce) { .wn-prov-card, .wn-prov-add, .wn-ghost { transition: none; } }
