@@ -44,6 +44,7 @@ type PreferenceKeys =
   | "aiDebounceMs" | "setAiDebounceMs"
   | "aiContextLines" | "setAiContextLines"
   | "aiOnboarded" | "setAiOnboarded"
+  | "customProviders" | "setCustomProviders"
   | "autoUpdateCheck" | "setAutoUpdateCheck"
   | "autoUpdateDownload" | "setAutoUpdateDownload";
 

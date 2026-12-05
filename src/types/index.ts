@@ -10,7 +10,11 @@ export type EditorCursorBlinking = "blink" | "smooth" | "phase" | "expand" | "so
 export type TerminalCursorStyle  = "block" | "underline" | "bar";
 export type TerminalLayout       = "horizontal" | "vertical";
 
-export type AIProvider    = "cloud" | "local" | "openrouter" | "nvidia";
+/** Built-in provider IDs — for type narrowing in switch statements etc. */
+export type BuiltinAIProvider = "cloud" | "local" | "openrouter" | "nvidia";
+
+/** Any provider ID — built-in or custom (custom-*). Use this for runtime values. */
+export type AIProvider = BuiltinAIProvider | `custom-${string}` | string;
 export type AITriggerMode = "auto" | "manual";
 
 export type ThemeId =

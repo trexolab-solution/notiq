@@ -72,37 +72,37 @@ fn snippet(s: &str) -> String {
 
 // ─── Key management ───────────────────────────────────────────────────────────
 
+/// Keyring commands now accept `account` directly (set by frontend via providerRegistry).
+/// This allows custom providers to use dynamic account names like `custom-groq-api-key`.
+
 #[tauri::command]
-pub fn set_ai_api_key(_app: AppHandle, provider: String, key: String) -> Result<(), String> {
+pub fn set_ai_api_key(_app: AppHandle, account: String, key: String) -> Result<(), String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
-        return clear_ai_api_key(_app, provider);
+        return clear_ai_api_key(_app, account);
     }
     if trimmed.len() > MAX_API_KEY_LEN {
         return Err(format!("API key is too long (max {} bytes)", MAX_API_KEY_LEN));
     }
-    let account = account_for(&provider).ok_or_else(|| format!("'{}' does not use an API key", provider))?;
-    let entry = Entry::new(SERVICE_NAME, account).map_err(|e| e.to_string())?;
+    let entry = Entry::new(SERVICE_NAME, &account).map_err(|e| e.to_string())?;
     entry.set_password(trimmed).map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn has_ai_api_key(_app: AppHandle, provider: String) -> bool {
-    read_api_key(&provider).is_empty() == false
+pub fn has_ai_api_key(_app: AppHandle, account: String) -> bool {
+    read_api_key(&account).is_empty() == false
 }
 
 #[tauri::command]
-pub fn clear_ai_api_key(_app: AppHandle, provider: String) -> Result<(), String> {
-    let account = account_for(&provider).ok_or_else(|| format!("'{}' does not use an API key", provider))?;
-    let entry = Entry::new(SERVICE_NAME, account).map_err(|e| e.to_string())?;
+pub fn clear_ai_api_key(_app: AppHandle, account: String) -> Result<(), String> {
+    let entry = Entry::new(SERVICE_NAME, &account).map_err(|e| e.to_string())?;
     // Clear the secret by setting it to an empty string.
     entry.set_password("").map_err(|e| e.to_string())?;
     Ok(())
 }
 
-fn read_api_key(provider: &str) -> String {
-    let Some(account) = account_for(provider) else { return String::new() };
+fn read_api_key(account: &str) -> String {
     Entry::new(SERVICE_NAME, account)
         .and_then(|e| e.get_password())
         .unwrap_or_default()
@@ -158,8 +158,8 @@ async fn fetch_ollama_context_lengths(client: &reqwest::Client, base_url: &str) 
 }
 
 #[tauri::command]
-pub async fn ai_list_models(_app: AppHandle, base_url: String, provider: String) -> Result<Vec<ModelInfo>, String> {
-    let key = read_api_key(&provider);
+pub async fn ai_list_models(_app: AppHandle, base_url: String, account: String) -> Result<Vec<ModelInfo>, String> {
+    let key = read_api_key(&account);
     let validated = validate_base_url(&base_url)?;
     let url = format!("{}/models", validated);
     let client = http_client()?;
@@ -179,7 +179,8 @@ pub async fn ai_list_models(_app: AppHandle, base_url: String, provider: String)
     let parsed: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("parse|{}", e))?;
 
-    let ollama_ctx = if provider == "local" {
+    // Try to fetch Ollama context lengths for local Ollama (base_url contains localhost:11434)
+    let ollama_ctx = if validated.contains("localhost:11434") || validated.contains("127.0.0.1:11434") {
         fetch_ollama_context_lengths(&client, &validated).await
     } else {
         HashMap::new()
@@ -478,20 +479,23 @@ pub async fn ai_complete(
     messages: Vec<ChatMessage>,
     max_tokens: u32,
     temperature: f32,
-    provider: String,
+    account: String,
+    // Provider hint for thinking-model logic (openrouter, etc.). Optional - defaults to account.
+    provider_hint: Option<String>,
     request_id: Option<String>,
     no_retry: Option<bool>,
 ) -> Result<String, String> {
+    let provider_for_logic = provider_hint.unwrap_or_else(|| account.clone());
     let request = Request {
         url: format!("{}/chat/completions", validate_base_url(&base_url)?),
-        key: read_api_key(&provider),
+        key: read_api_key(&account),
         model: &model,
         messages: &messages,
         temperature,
     };
-    let key = format!("{provider}|{model}");
+    let key = format!("{provider_for_logic}|{model}");
     let retry = !no_retry.unwrap_or(false);
-    let tries = plan(&provider, max_tokens, retry, memory_of(&key));
+    let tries = plan(&provider_for_logic, max_tokens, retry, memory_of(&key));
     let id = request_id.as_deref();
     // Which try is running, counted by the cancel check that precedes every try after the first.
     let later = std::sync::atomic::AtomicBool::new(false);
@@ -521,11 +525,14 @@ pub async fn ai_complete_stream(
     messages: Vec<ChatMessage>,
     max_tokens: u32,
     temperature: f32,
-    provider: String,
+    account: String,
+    // Provider hint for thinking-model logic (openrouter, etc.). Optional - defaults to account.
+    provider_hint: Option<String>,
 ) -> Result<(), String> {
+    let provider_for_logic = provider_hint.unwrap_or_else(|| account.clone());
     let request = Request {
         url: format!("{}/chat/completions", validate_base_url(&base_url)?),
-        key: read_api_key(&provider),
+        key: read_api_key(&account),
         model: &model,
         messages: &messages,
         temperature,
@@ -534,7 +541,7 @@ pub async fn ai_complete_stream(
         app.emit("ai-stream-token", StreamPayload { request_id: request_id.clone(), token, is_final, finish_reason }).ok();
     };
     let mut on_token = |token: &str| emit(token.to_string(), false, None);
-    let tries = plan(&provider, max_tokens, true, memory_of(&format!("{provider}|{model}")));
+    let tries = plan(&provider_for_logic, max_tokens, true, memory_of(&format!("{provider_for_logic}|{model}")));
     let id = request_id.clone();
     let result = complete_stream(&http_client()?, &request, &tries, &mut on_token, &|| is_cancelled(Some(&id))).await;
     forget_cancel(Some(&id));

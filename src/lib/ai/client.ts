@@ -5,6 +5,7 @@ import { isTauri } from "../tauriWindow";
 import { CURSOR_MARKER } from "./prompts";
 import { isFallbackWorthyError } from "./errors";
 import type { AIProvider } from "../../types";
+import { providerRegistry } from "./providerRegistry";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -29,16 +30,15 @@ export interface CompleteOpts {
   onFallback?: (fallback: { provider: AIProvider; model: string }) => void;
 }
 
-export const CLOUD_BASE = "https://ollama.com/v1";
-export const LOCAL_BASE = "http://localhost:11434/v1";
-export const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
-export const NVIDIA_BASE = "https://integrate.api.nvidia.com/v1";
-
+/** Get base URL for a provider (built-in or custom) from the registry. */
 export function baseUrlFor(provider: AIProvider): string {
-  if (provider === "local") return LOCAL_BASE;
-  if (provider === "openrouter") return OPENROUTER_BASE;
-  if (provider === "nvidia") return NVIDIA_BASE;
-  return CLOUD_BASE;
+  const config = providerRegistry.get(provider);
+  if (config) return config.baseUrl;
+  // Fallback for unknown providers (shouldn't happen if registry is synced)
+  if (provider === "local") return "http://localhost:11434/v1";
+  if (provider === "openrouter") return "https://openrouter.ai/api/v1";
+  if (provider === "nvidia") return "https://integrate.api.nvidia.com/v1";
+  return "https://ollama.com/v1";
 }
 
 export function currentBaseUrl(): string {
@@ -65,26 +65,33 @@ export async function aiComplete(messages: ChatMessage[], opts: CompleteOpts = {
   // A follow-up (a repair pass) of something the user already cancelled sends nothing.
   if (opts.requestId && cancelledRequests.has(opts.requestId)) throw "cancelled";
 
-  const call = (p: AIProvider, m: string) => invoke<string>("ai_complete", {
+  const account = providerRegistry.getKeyringAccount(provider);
+  // For thinking-model logic, pass built-in provider ID as hint (openrouter, etc.)
+  const providerHint = ["cloud", "local", "openrouter", "nvidia"].includes(provider) ? provider : undefined;
+
+  const call = (p: AIProvider, m: string, acct: string, hint?: string) => invoke<string>("ai_complete", {
     baseUrl: opts.baseUrl ?? baseUrlFor(p),
     model: m,
     messages,
     maxTokens: opts.maxTokens ?? 256,
     temperature: opts.temperature ?? 0.2,
-    provider: p,
+    account: acct,
+    provider_hint: hint,
     ...(opts.requestId ? { requestId: opts.requestId } : {}),
     ...(opts.noRetry ? { noRetry: true } : {}),
   });
 
   try {
-    return await call(provider, model);
+    return await call(provider, model, account, providerHint);
   } catch (err) {
     if (opts.noFallback) throw err;
     if (opts.requestId && cancelledRequests.has(opts.requestId)) throw err;
     const fb = resolveFallback(provider);
     if (!fb || !isFallbackWorthyError(err)) throw err;
     opts.onFallback?.(fb);
-    return call(fb.provider, fb.model);
+    const fbAccount = providerRegistry.getKeyringAccount(fb.provider);
+    const fbHint = ["cloud", "local", "openrouter", "nvidia"].includes(fb.provider) ? fb.provider : undefined;
+    return call(fb.provider, fb.model, fbAccount, fbHint);
   }
 }
 
@@ -151,6 +158,9 @@ export function aiCompleteStream(
       const requestId = crypto.randomUUID();
       currentId = requestId;
 
+      const account = providerRegistry.getKeyringAccount(provider);
+      const providerHint = ["cloud", "local", "openrouter", "nvidia"].includes(provider) ? provider : undefined;
+
       const unlistenPromise = listen<{ request_id: string; token: string; is_final: boolean; finish_reason?: string }>(
         "ai-stream-token",
         (event) => {
@@ -177,7 +187,8 @@ export function aiCompleteStream(
         messages,
         maxTokens: opts.maxTokens ?? 256,
         temperature: opts.temperature ?? 0.2,
-        provider,
+        account,
+        provider_hint: providerHint,
       }).catch((err) => {
         if (cancelled) return; // user cancelled — swallow
         unlistenPromise.then((un) => un()); // this attempt's listener never fired — detach it
@@ -209,20 +220,26 @@ export interface ModelInfo {
 /** List models from the provider's OpenAI-compatible /models endpoint, enriched
  *  with context_length where the backend can determine it. */
 export async function aiListModels(provider: AIProvider, baseUrlOverride?: string): Promise<ModelInfo[]> {
-  return invoke<ModelInfo[]>("ai_list_models", { baseUrl: baseUrlOverride ?? baseUrlFor(provider), provider });
+  const account = providerRegistry.getKeyringAccount(provider);
+  return invoke<ModelInfo[]>("ai_list_models", { baseUrl: baseUrlOverride ?? baseUrlFor(provider), account });
+}
+
+/** Get the keyring account name for a provider (built-in or custom). */
+function keyringAccountFor(provider: AIProvider): string {
+  return providerRegistry.getKeyringAccount(provider);
 }
 
 export async function setApiKey(provider: AIProvider, key: string): Promise<void> {
-  await invoke("set_ai_api_key", { provider, key });
+  await invoke("set_ai_api_key", { account: keyringAccountFor(provider), key });
 }
 
 export async function hasApiKey(provider: AIProvider): Promise<boolean> {
   if (!isTauri) return false;
-  return invoke<boolean>("has_ai_api_key", { provider }).catch(() => false);
+  return invoke<boolean>("has_ai_api_key", { account: keyringAccountFor(provider) }).catch(() => false);
 }
 
 export async function clearApiKey(provider: AIProvider): Promise<void> {
-  await invoke("clear_ai_api_key", { provider });
+  await invoke("clear_ai_api_key", { account: keyringAccountFor(provider) });
 }
 
 /** Strip a leading ```lang fence and trailing ``` from a model's output. */

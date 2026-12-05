@@ -78,6 +78,7 @@ export function useAIPreferences() {
       aiModelCloud:             s.aiModelCloud,
       aiModelLocal:             s.aiModelLocal,
       aiModelOpenrouter:        s.aiModelOpenrouter,
+      aiModelNvidia:            s.aiModelNvidia,
       aiFallbackProvider:       s.aiFallbackProvider,
       setAiFallbackProvider:    s.setAiFallbackProvider,
       aiFallbackModel:          s.aiFallbackModel,
@@ -92,6 +93,8 @@ export function useAIPreferences() {
       setAiContextLines:        s.setAiContextLines,
       aiOnboarded:              s.aiOnboarded,
       setAiOnboarded:           s.setAiOnboarded,
+      customProviders:          s.customProviders,
+      setCustomProviders:       s.setCustomProviders,
     })),
   );
 }

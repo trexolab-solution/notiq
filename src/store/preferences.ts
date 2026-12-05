@@ -80,6 +80,9 @@ const PREFERENCE_DEFS: PrefDef[] = [
   { stateKey: "aiContextLines",         storageKey: "pref:aiContextLines",         defaultValue: 40,                           coercion: "number" },
   { stateKey: "aiOnboarded",            storageKey: "pref:aiOnboarded",            defaultValue: false,                        coercion: "bool-false" },
 
+  // Custom AI Providers (stored as JSON array)
+  { stateKey: "customProviders",        storageKey: "customProviders",             defaultValue: "[]",                         coercion: "string" },
+
   // Updates
   { stateKey: "autoUpdateCheck",        storageKey: "pref:autoUpdateCheck",        defaultValue: true,                         coercion: "bool-true" },
   { stateKey: "autoUpdateDownload",     storageKey: "pref:autoUpdateDownload",     defaultValue: true,                         coercion: "bool-true" },

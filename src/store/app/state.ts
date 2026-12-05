@@ -158,6 +158,10 @@ export interface AppState {
   aiOnboarded: boolean;
   setAiOnboarded: (v: boolean) => void;
 
+  // Custom AI Providers
+  customProviders: string; // JSON string of ProviderConfig[]
+  setCustomProviders: (v: string) => void;
+
   // Updates
   autoUpdateCheck: boolean;
   setAutoUpdateCheck: (v: boolean) => void;

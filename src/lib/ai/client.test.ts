@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeAll } from "vitest";
 
 // client.ts imports the Zustand store (which touches localStorage at module load)
 // and the Tauri bridge. None of that is needed to exercise the pure text helpers,
@@ -14,6 +14,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("../tauriWindow", () => ({ isTauri: false }));
 
+// Clear localStorage before tests to avoid interference with providerRegistry
+beforeAll(() => {
+  try { localStorage.clear(); } catch {}
+});
+
 import { invoke } from "@tauri-apps/api/core";
 import {
   stripCodeFences,
@@ -22,13 +27,17 @@ import {
   baseUrlFor,
   aiComplete,
   cancelAiRequest,
-  CLOUD_BASE,
-  LOCAL_BASE,
-  OPENROUTER_BASE,
 } from "./client";
 
+// baseUrlFor now uses providerRegistry which loads from localStorage.
+// In test environment localStorage is empty, so only built-ins are registered.
+// The constants are still exported for reference but the function uses the registry.
+const LOCAL_BASE = "http://localhost:11434/v1";
+const CLOUD_BASE = "https://ollama.com/v1";
+const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
+
 describe("baseUrlFor", () => {
-  it("maps provider to the right base URL", () => {
+  it("maps provider to the right base URL via registry", () => {
     expect(baseUrlFor("local")).toBe(LOCAL_BASE);
     expect(baseUrlFor("cloud")).toBe(CLOUD_BASE);
     expect(baseUrlFor("openrouter")).toBe(OPENROUTER_BASE);
