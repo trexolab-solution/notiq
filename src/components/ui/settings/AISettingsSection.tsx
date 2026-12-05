@@ -81,17 +81,18 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
             <SettingRow
               id="ai.status.provider"
               label="Provider"
-              description="Ollama Cloud, Local Ollama, or OpenRouter"
-              help="Cloud/OpenRouter need an API key and internet. Local runs models on your own machine via Ollama — free, offline, and private."
-              keywords={["ollama cloud", "local ollama", "openrouter", "backend", "server", "default provider"]}
+              description="Ollama Cloud, Local Ollama, OpenRouter, or NVIDIA NIM"
+              help="Cloud/OpenRouter/NVIDIA need an API key and internet. Local runs models on your own machine via Ollama — free, offline, and private."
+              keywords={["ollama cloud", "local ollama", "openrouter", "nvidia", "nim", "backend", "server", "default provider"]}
               modified={aiProvider !== DEFAULT_PROVIDER}
               onReset={() => setAiProvider(DEFAULT_PROVIDER)}
             >
-              <SegmentedControl
+              <Select
                 value={aiProvider}
                 onChange={(v) => setAiProvider(v as AIProvider)}
                 options={AI_PROVIDER_OPTIONS}
                 aria-label="AI provider"
+                triggerStyle={{ minWidth: 200 }}
               />
             </SettingRow>
 
