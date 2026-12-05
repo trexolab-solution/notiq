@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useCallback } from "react";
-import { Wand2, Plus, Trash2, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
+import { Wand2 } from "lucide-react";
 import { useAIPreferences } from "../../../store/selectors";
 import { SettingRow } from "../SettingRow";
 import { SettingsGroup, SettingsBlock } from "../SettingsGroup";
@@ -8,15 +8,20 @@ import { Select } from "../Select";
 import { Slider } from "../Slider";
 import { SegmentedControl } from "../SegmentedControl";
 import { Button } from "../Button";
-import { Input } from "../Input";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { ProviderConfigCard } from "./ProviderConfigCard";
-import { Dialog } from "../Dialog";
+import { CustomProviderDialog } from "./CustomProviderDialog";
+import { ProviderPicker } from "./ProviderPicker";
 import { AI_PROVIDER_OPTIONS, AI_TRIGGER_MODE_OPTIONS } from "./settingsConstants";
-import { providerRegistry, createCustomProviderConfig, validateBaseUrl } from "../../../lib/ai/providerRegistry";
-import { aiListModels, aiComplete } from "../../../lib/ai/client";
+import { providerRegistry } from "../../../lib/ai/providerRegistry";
+import { clearApiKey, setApiKey, hasApiKey } from "../../../lib/ai/client";
+import { mapAiError } from "../../../lib/ai/errors";
+import { toast } from "../../../lib/toast";
 import type { AIProvider, AITriggerMode } from "../../../types";
 import type { SettingMeta } from "../../../lib/settingsIndex";
 import type { ProviderConfig } from "../../../lib/ai/providerRegistry";
+
+const DEFAULT_PROVIDER = "cloud";
 
 interface AISettingsSectionProps {
   /** Opens the guided onboarding wizard (mounted in App). */
@@ -38,109 +43,75 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
     customProviders, setCustomProviders,
   } = useAIPreferences();
 
-  // Fallback can be "none" or either provider that isn't the current default.
-  const fallbackOptions = useMemo(
-    () => [
-      { value: "none", label: "None" },
-      ...AI_PROVIDER_OPTIONS.filter((o) => o.value !== aiProvider),
-      ...getCustomProviderOptions(),
-    ],
-    [aiProvider, customProviders],
-  );
-
-  // Custom provider dialog state
-  const [showCustomDialog, setShowCustomDialog] = useState(false);
-  const [customName, setCustomName] = useState("");
-  const [customBaseUrl, setCustomBaseUrl] = useState("");
-  const [customRequiresKey, setCustomRequiresKey] = useState(true);
-  const [customAuthHeader, setCustomAuthHeader] = useState("Authorization");
-  const [customAuthScheme, setCustomAuthScheme] = useState<"bearer" | "custom">("bearer");
-  const [customExtraHeaders, setCustomExtraHeaders] = useState("");
-  const [customError, setCustomError] = useState<string | null>(null);
-  const [testingProvider, setTestingProvider] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-
-  // Parse custom providers from JSON string
-  const getCustomProviders = useCallback((): ProviderConfig[] => {
-    try {
-      return JSON.parse(customProviders || "[]");
-    } catch {
-      return [];
-    }
+  const customList = useMemo<ProviderConfig[]>(() => {
+    try { const v = JSON.parse(customProviders || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
   }, [customProviders]);
 
-  const getCustomProviderOptions = useCallback(() => {
-    return getCustomProviders().map((p) => ({ value: p.id, label: p.label }));
-  }, [getCustomProviders]);
+  const providerOptions = useMemo(
+    () => [...AI_PROVIDER_OPTIONS, ...customList.map((p) => ({ value: p.id, label: p.label }))],
+    [customList],
+  );
 
-  const saveCustomProviders = useCallback((providers: ProviderConfig[]) => {
-    setCustomProviders(JSON.stringify(providers));
-    // Also update the registry
-    providerRegistry.customProviders = providers;
-    providerRegistry.saveCustom();
+  const allProviders = useMemo(
+    () => providerOptions.map((o) => providerRegistry.get(o.value)).filter((p): p is ProviderConfig => !!p),
+    [providerOptions],
+  );
+
+  // Fallback can be "none" or any provider that isn't the current default.
+  const fallbackOptions = useMemo(
+    () => [{ value: "none", label: "None" }, ...providerOptions.filter((o) => o.value !== aiProvider)],
+    [aiProvider, providerOptions],
+  );
+
+  const [showCustomDialog, setShowCustomDialog] = useState(false);
+  const [keys, setKeys] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all(allProviders.filter((p) => p.requiresApiKey).map(async (p) => [p.id, await hasApiKey(p.id as AIProvider)] as const))
+      .then((pairs) => { if (live) setKeys(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [allProviders]);
+  const [pendingDelete, setPendingDelete] = useState<ProviderConfig | null>(null);
+
+  // One line that says whether AI is ready to use, shown under the master switch.
+  const current = providerRegistry.get(aiProvider);
+  const statusLine = !aiEnabled ? "Autocomplete + AI actions in the editor."
+    : !current ? "Pick a provider below."
+    : current.requiresApiKey && !keys[current.id] ? `${current.label} needs an API key. Add it under Model & API key.`
+    : !aiModel ? `${current.label} is ready. Choose a model under Model & API key.`
+    : `Ready: ${current.label} · ${aiModel}`;
+
+  const saveCustomList = useCallback((list: ProviderConfig[]) => {
+    providerRegistry.syncCustom(list);
+    setCustomProviders(JSON.stringify(list));
   }, [setCustomProviders]);
 
-  const handleAddCustomProvider = useCallback(async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCustomError(null);
-    try {
-      validateBaseUrl(customBaseUrl);
-      const config = createCustomProviderConfig({
-        name: customName,
-        baseUrl: customBaseUrl,
-        requiresApiKey: customRequiresKey,
-        auth: customRequiresKey ? {
-          header: customAuthHeader,
-          scheme: customAuthScheme,
-          extraHeaders: customExtraHeaders ? JSON.parse(customExtraHeaders) : undefined,
-        } : undefined,
-      });
-      const providers = getCustomProviders();
-      // Check for duplicate ID
-      if (providers.some((p) => p.id === config.id)) {
-        throw new Error(`A provider with name "${customName}" already exists`);
+  const handleAdd = useCallback(async (provider: ProviderConfig, apiKey: string) => {
+    saveCustomList([...customList, provider]);
+    setShowCustomDialog(false);
+    setAiProvider(provider.id as AIProvider);
+    if (apiKey) {
+      try {
+        await setApiKey(provider.id as AIProvider, apiKey);
+        setKeys((k) => ({ ...k, [provider.id]: true }));
+        toast.success(`${provider.label} added and set as your provider.`);
+      } catch (e) {
+        toast.error(`${provider.label} added, but the key was not saved: ${mapAiError(e)}`);
       }
-      providers.push(config);
-      saveCustomProviders(providers);
-      // Close dialog and reset form
-      setShowCustomDialog(false);
-      setCustomName("");
-      setCustomBaseUrl("");
-      setCustomRequiresKey(true);
-      setCustomAuthHeader("Authorization");
-      setCustomAuthScheme("bearer");
-      setCustomExtraHeaders("");
-    } catch (err) {
-      setCustomError(err instanceof Error ? err.message : "Failed to add provider");
+    } else {
+      toast.success(provider.requiresApiKey
+        ? `${provider.label} added and selected. Paste its API key below.`
+        : `${provider.label} added and set as your provider.`);
     }
-  }, [customName, customBaseUrl, customRequiresKey, customAuthHeader, customAuthScheme, customExtraHeaders, getCustomProviders, saveCustomProviders]);
+  }, [customList, saveCustomList, setAiProvider]);
 
-  const handleDeleteCustomProvider = useCallback((id: string) => {
-    const providers = getCustomProviders().filter((p) => p.id !== id);
-    saveCustomProviders(providers);
-    // Also remove from registry
-    providerRegistry.deleteCustom(id);
-  }, [getCustomProviders, saveCustomProviders]);
-
-  const handleTestProvider = useCallback(async (providerId: string) => {
-    setTestingProvider(providerId);
-    setTestResult(null);
-    try {
-      // First try to list models
-      const models = await aiListModels(providerId as AIProvider);
-      // Then try a simple completion
-      await aiComplete(
-        [{ role: "user", content: "Hi" }],
-        { provider: providerId as AIProvider, maxTokens: 5, noRetry: true, noFallback: true }
-      );
-      setTestResult({ success: true, message: `Connected! Found ${models.length} model(s).` });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTestResult({ success: false, message: `Failed: ${msg}` });
-    } finally {
-      setTestingProvider(null);
-    }
-  }, []);
+  const handleDelete = useCallback(async (provider: ProviderConfig) => {
+    try { await clearApiKey(provider.id as AIProvider); } catch { /* no key was saved */ }
+    saveCustomList(customList.filter((p) => p.id !== provider.id));
+    if (aiProvider === provider.id) setAiProvider(DEFAULT_PROVIDER);
+    if (aiFallbackProvider === provider.id) setAiFallbackProvider("none");
+    setPendingDelete(null);
+  }, [customList, saveCustomList, aiProvider, aiFallbackProvider, setAiProvider, setAiFallbackProvider]);
 
   const runSetupAgain = () => {
     // Reset the first-run flag so the guided wizard behaves like a fresh setup.
@@ -148,15 +119,13 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
     onRunSetup?.();
   };
 
-  const DEFAULT_PROVIDER = "cloud";
-
   return (
     <div className="flex flex-col gap-5">
-      <SettingsGroup title="Status & provider" description="Turn AI on, pick where requests go, and optionally a backup provider.">
+      <SettingsGroup title="AI assistant" description="Autocomplete and AI actions in the editor. Off by default: nothing is sent anywhere until you turn it on.">
         <SettingRow
           id="ai.status.enabled"
           label="Enable AI"
-          description="Autocomplete + AI actions in the editor."
+          description={statusLine}
           help="Master switch for all AI features. When off, nothing runs and no note text is ever sent anywhere."
           keywords={["ai", "assistant", "autocomplete", "master switch", "ollama", "openrouter", "llm"]}
           modified={aiEnabled}
@@ -165,7 +134,7 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
           <Toggle value={aiEnabled} onChange={setAiEnabled} aria-label="Enable AI" />
         </SettingRow>
 
-        {!aiEnabled ? (
+        {!aiEnabled && (
           <SettingsBlock
             id="ai.status.off-notice"
             label="Turn on AI to configure it"
@@ -177,25 +146,27 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
               Prefer a guided walkthrough? Use <b className="text-[var(--color-text)]">Run setup again</b> under Setup.
             </p>
           </SettingsBlock>
-        ) : (
-          <>
-            <SettingRow
+        )}
+      </SettingsGroup>
+
+      {aiEnabled && (
+        <>
+          <SettingsGroup title="Provider" description="Pick where AI requests go. Add any OpenAI-compatible service of your own, such as Groq, Mistral, DeepSeek or LM Studio.">
+            <SettingsBlock
               id="ai.status.provider"
               label="Provider"
-              description="Ollama Cloud, Local Ollama, OpenRouter, or NVIDIA NIM"
-              help="Cloud/OpenRouter/NVIDIA need an API key and internet. Local runs models on your own machine via Ollama — free, offline, and private."
-              keywords={["ollama cloud", "local ollama", "openrouter", "nvidia", "nim", "backend", "server", "default provider"]}
-              modified={aiProvider !== DEFAULT_PROVIDER}
-              onReset={() => setAiProvider(DEFAULT_PROVIDER)}
+              description="Choose the default provider, or add your own."
+              keywords={["ollama cloud", "local ollama", "openrouter", "nvidia", "nim", "backend", "server", "default provider", "custom", "groq", "together", "mistral", "deepseek", "lm studio", "vllm", "openai compatible", "byok", "add provider"]}
             >
-              <Select
+              <ProviderPicker
+                providers={allProviders}
                 value={aiProvider}
-                onChange={(v) => setAiProvider(v as AIProvider)}
-                options={AI_PROVIDER_OPTIONS}
-                aria-label="AI provider"
-                triggerStyle={{ minWidth: 200 }}
+                keys={keys}
+                onChange={(id) => setAiProvider(id as AIProvider)}
+                onAdd={() => setShowCustomDialog(true)}
+                onRemove={setPendingDelete}
               />
-            </SettingRow>
+            </SettingsBlock>
 
             <SettingRow
               id="ai.status.fallback"
@@ -213,70 +184,8 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
                 aria-label="Fallback provider"
               />
             </SettingRow>
-          </>
-        )}
-      </SettingsGroup>
-
-      {aiEnabled && (
-        <>
-          {/* Custom Providers Management */}
-          <SettingsGroup title="Custom Providers" description="Add your own OpenAI-compatible endpoints (Groq, Together, Mistral, DeepSeek, LM Studio, vLLM, etc.).">
-            <SettingRow
-              id="ai.custom.add"
-              label="Add custom provider"
-              description="Name, base URL, API key requirement, and optional advanced auth settings"
-              keywords={["custom", "provider", "groq", "together", "mistral", "deepseek", "lm studio", "vllm", "openai compatible", "byok"]}
-            >
-              <div className="flex flex-col gap-3">
-                <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setShowCustomDialog(true)}>
-                  Add Provider
-                </Button>
-                {getCustomProviders().length > 0 && (
-                  <div className="space-y-2">
-                    {getCustomProviders().map((p) => (
-                      <div key={p.id} className="flex items-center justify-between p-2 bg-[var(--color-bg-tertiary)] rounded-lg text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{p.label}</span>
-                          <span className="px-1.5 py-0.5 bg-[var(--color-bg)] rounded text-[var(--color-text-muted)] font-mono">{p.baseUrl}</span>
-                          {p.requiresApiKey && <span className="px-1.5 py-0.5 bg-yellow-500/20 text-yellow-400 rounded">API Key</span>}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            icon={<CheckCircle size={12} />}
-                            onClick={() => handleTestProvider(p.id)}
-                            disabled={testingProvider === p.id}
-                            aria-label={`Test ${p.label}`}
-                          >
-                            {testingProvider === p.id ? <Loader2 size={12} className="animate-spin" /> : "Test"}
-                          </Button>
-                          {testResult && testResult.success !== undefined && (
-                            <span className={testResult.success ? "text-green-400" : "text-red-400"} style={{ fontSize: 10 }}>
-                              {testResult.success ? "✓ Connected" : "✗ Failed"}
-                            </span>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            icon={<Trash2 size={12} />}
-                            onClick={() => handleDeleteCustomProvider(p.id)}
-                            className="text-red-400 hover:bg-red-500/10"
-                            aria-label={`Delete ${p.label}`}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </SettingRow>
           </SettingsGroup>
-        </>
-      )}
 
-      {aiEnabled && (
-        <>
           <ProviderConfigCard provider={aiProvider} model={aiModel} onModelChange={setAiModel} role="default" />
 
           {aiFallbackProvider !== "none" && (
@@ -287,6 +196,7 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
               role="fallback"
             />
           )}
+
 
           <SettingsGroup title="Autocomplete" description="Grey ghost-text suggestions while you type.">
             <SettingRow
@@ -307,7 +217,7 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
                   id="ai.autocomplete.trigger"
                   label="Trigger"
                   description="Auto suggests on pause; Manual only on Alt+\\"
-                  help="Auto requests a suggestion shortly after you stop typing. Manual only suggests when you press Alt+\\, which uses far less quota."
+                  help="Auto requests a suggestion shortly after you stop typing. Manual only suggests when you press Alt+\\, which uses far less quota. Whole diagrams are only suggested on Alt+\\."
                   keywords={["auto", "manual", "alt", "quota", "when to suggest"]}
                   modified={aiTriggerMode !== "auto"}
                   onReset={() => setAiTriggerMode("auto")}
@@ -391,94 +301,24 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
         </SettingsGroup>
       )}
 
-      {/* Custom Provider Dialog */}
       {showCustomDialog && (
-        <Dialog onClose={() => setShowCustomDialog(false)} title="Add Custom Provider" size={520}>
-          <form onSubmit={handleAddCustomProvider} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" htmlFor="custom-name">Name</label>
-              <Input
-                id="custom-name"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Groq, Together, Mistral, etc."
-                required
-                autoFocus
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" htmlFor="custom-baseurl">Base URL</label>
-              <Input
-                id="custom-baseurl"
-                type="url"
-                value={customBaseUrl}
-                onChange={(e) => setCustomBaseUrl(e.target.value)}
-                placeholder="https://api.groq.com/openai/v1"
-                required
-              />
-              <p className="text-xs text-[var(--color-text-muted)]">OpenAI-compatible endpoint (must end with /v1)</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="custom-requires-key"
-                checked={customRequiresKey}
-                onChange={(e) => setCustomRequiresKey(e.target.checked)}
-                className="w-4 h-4"
-              />
-              <label className="text-sm" htmlFor="custom-requires-key">Requires API Key</label>
-            </div>
-
-            {customRequiresKey && (
-              <fieldset className="flex flex-col gap-3 p-3 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
-                <legend className="text-xs font-medium text-[var(--color-text-muted)]">Advanced Auth (optional)</legend>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium" htmlFor="custom-auth-header">Auth Header</label>
-                  <Input
-                    id="custom-auth-header"
-                    value={customAuthHeader}
-                    onChange={(e) => setCustomAuthHeader(e.target.value)}
-                    placeholder="Authorization"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium" htmlFor="custom-auth-scheme">Auth Scheme</label>
-                  <Select
-                    value={customAuthScheme}
-                    onChange={(v) => setCustomAuthScheme(v as "bearer" | "custom")}
-                    options={[
-                      { value: "bearer", label: "Bearer Token (Authorization: Bearer <key>)" },
-                      { value: "custom", label: "Custom Header (e.g., api-key: <key> for Azure)" },
-                    ]}
-                    aria-label="Auth scheme"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium" htmlFor="custom-extra-headers">Extra Headers (JSON)</label>
-                  <Input
-                    id="custom-extra-headers"
-                    value={customExtraHeaders}
-                    onChange={(e) => setCustomExtraHeaders(e.target.value)}
-                    placeholder='{"HTTP-Referer": "https://notiq.app", "X-Title": "Notiq"}'
-                  />
-                  <p className="text-xs text-[var(--color-text-muted)]">For OpenRouter-style referer/title headers</p>
-                </div>
-              </fieldset>
-            )}
-
-            {customError && (
-              <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded p-2">
-                <AlertCircle size={14} />
-                <span>{customError}</span>
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="ghost" onClick={() => setShowCustomDialog(false)}>Cancel</Button>
-              <Button type="submit" icon={<Plus size={13} />}>Add Provider</Button>
-            </div>
-          </form>
-        </Dialog>
+        <CustomProviderDialog
+          existingIds={providerOptions.map((o) => o.value)}
+          onAdd={handleAdd}
+          onClose={() => setShowCustomDialog(false)}
+        />
+      )}
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Remove ${pendingDelete.label}?`}
+          message="This provider and its saved API key will be deleted from this device."
+          icon="warning"
+          confirmLabel="Remove"
+          cancelLabel="Cancel"
+          danger
+          onConfirm={() => handleDelete(pendingDelete)}
+          onCancel={() => setPendingDelete(null)}
+        />
       )}
     </div>
   );
@@ -486,21 +326,18 @@ export const AISettingsSection = React.memo(function AISettingsSection({ onRunSe
 
 /** Every searchable setting this section renders (see lib/settingsIndex.ts). */
 export const SETTINGS_INDEX: SettingMeta[] = [
-  { id: "ai.status.enabled", section: "ai", group: "Status & provider", label: "Enable AI",
+  { id: "ai.status.enabled", section: "ai", group: "AI assistant", label: "Enable AI",
     description: "Autocomplete + AI actions in the editor.",
     keywords: ["ai", "assistant", "autocomplete", "master switch", "ollama", "openrouter", "llm"] },
-  { id: "ai.status.off-notice", section: "ai", group: "Status & provider", label: "Turn on AI to configure it",
+  { id: "ai.status.off-notice", section: "ai", group: "AI assistant", label: "Turn on AI to configure it",
     description: "Provider, model, API key and autocomplete settings appear once AI is enabled.",
     keywords: ["provider", "model", "api key", "ollama", "openrouter", "autocomplete", "ghost text", "fallback", "debounce", "context lines", "privacy"] },
-  { id: "ai.status.provider", section: "ai", group: "Status & provider", label: "Provider",
-    description: "Ollama Cloud, Local Ollama, OpenRouter, or NVIDIA NIM",
+  { id: "ai.status.provider", section: "ai", group: "Provider", label: "Provider",
+    description: "Choose the default provider, or add your own.",
     keywords: ["ollama cloud", "local ollama", "openrouter", "nvidia", "nim", "backend", "server", "default provider"] },
-  { id: "ai.status.fallback", section: "ai", group: "Status & provider", label: "Fallback provider",
+  { id: "ai.status.fallback", section: "ai", group: "Provider", label: "Fallback provider",
     description: "Auto-retries here if the default provider hits an auth/quota error",
     keywords: ["backup provider", "retry", "quota", "credits", "rate limit", "failover"] },
-  { id: "ai.custom.add", section: "ai", group: "Custom Providers", label: "Add custom provider",
-    description: "Name, base URL, API key requirement, and optional advanced auth settings",
-    keywords: ["custom", "provider", "groq", "together", "mistral", "deepseek", "lm studio", "vllm", "openai compatible", "byok"] },
   { id: "ai.models.key", section: "ai", group: "Model & API key", label: "API key",
     description: "Paste your API key for the default provider; it is stored locally and never shown again.",
     keywords: ["api key", "token", "secret", "keyring", "credentials", "save key", "delete key", "ollama", "openrouter"] },

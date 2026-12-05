@@ -110,6 +110,14 @@ export class ProviderRegistry {
     localStorage.setItem(CUSTOM_PROVIDERS_STORAGE_KEY, JSON.stringify(this.customProviders));
   }
 
+  /** Replace the whole custom list (what Settings saves) and rebuild the lookup, so a new provider works at once. */
+  syncCustom(list: ProviderConfig[]): void {
+    for (const p of this.customProviders) this.providers.delete(p.id);
+    this.customProviders = list;
+    for (const p of list) this.providers.set(p.id, p);
+    this.saveCustom();
+  }
+
   /** Get a provider by ID (built-in or custom) */
   get(id: string): ProviderConfig | undefined {
     return this.providers.get(id);

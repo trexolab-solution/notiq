@@ -12,7 +12,7 @@ import {
 } from "../../../lib/ai/client";
 import { mapAiError } from "../../../lib/ai/errors";
 import { metaFor, kindLabel } from "../../../lib/ai/models";
-import { PROVIDER_LABEL } from "./settingsConstants";
+import { providerRegistry } from "../../../lib/ai/providerRegistry";
 import { isTauri } from "../../../lib/tauriWindow";
 import { toast } from "../../../lib/toast";
 import type { AIProvider } from "../../../types";
@@ -37,7 +37,9 @@ const KEY_SIGNUP: Partial<Record<AIProvider, string>> = {
 export const ProviderConfigCard = React.memo(function ProviderConfigCard({
   provider, model, onModelChange, role = "default",
 }: ProviderConfigCardProps) {
-  const needsKey = provider !== "local";
+  const config = providerRegistry.get(provider);
+  const label = config?.label ?? provider;
+  const needsKey = config ? config.requiresApiKey : provider !== "local";
 
   const [keyInput, setKeyInput] = useState("");
   const [keyPresent, setKeyPresent] = useState(false);
@@ -147,7 +149,7 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
           id={R.key.id}
           label={R.key.label}
           keywords={["api key", "token", "secret", "keyring", "credentials", "save key", "delete key", "ollama", "openrouter"]}
-          description={keyPresent ? "A key is saved (stored locally, never shown)." : `Paste your ${PROVIDER_LABEL[provider]} API key.`}
+          description={keyPresent ? "A key is saved (stored locally, never shown)." : `Paste your ${label} API key.`}
           help="Stored locally via the OS keyring and sent only to this provider to authorize requests. Never shown again after saving."
         >
           <div className="flex items-stretch w-[290px] rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] overflow-hidden transition-colors focus-within:border-[var(--color-primary)] focus-within:ring-2 focus-within:ring-[var(--color-primary)]/40">
@@ -157,7 +159,7 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
               onChange={(e) => setKeyInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && keyInput.trim() && !savingKey) saveKey(); }}
               placeholder={keyPresent ? "•••••••• (saved)" : "Paste API key"}
-              aria-label={`${PROVIDER_LABEL[provider]} API key`}
+              aria-label={`${label} API key`}
               className="flex-1 min-w-0 bg-transparent border-0 outline-none px-2 py-1 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]"
             />
             {keyInput && (
@@ -197,10 +199,10 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
           id={R.local.id}
           label={R.local.label}
           keywords={["ollama", "local", "serve", "offline", "no key", "localhost", "connection"]}
-          description="No key needed. Make sure Ollama is running (ollama serve)."
+          description={provider === "local" ? "No key needed. Make sure Ollama is running (ollama serve)." : `No key needed. Make sure ${label} is reachable.`}
           help="Notiq connects to Ollama on your machine. Start it with 'ollama serve' and pull a model first, e.g. 'ollama pull qwen2.5-coder'."
         >
-          <span className="text-xs text-[var(--color-text-muted)]">{baseUrlFor("local")}</span>
+          <span className="text-xs text-[var(--color-text-muted)]">{baseUrlFor(provider)}</span>
         </SettingRow>
       )}
 
@@ -229,7 +231,7 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
             loading={loadingModels}
             error={modelsError}
             placeholder="Select model"
-            aria-label={`${PROVIDER_LABEL[provider]} model`}
+            aria-label={`${label} model`}
           />
           <Tooltip content={refreshName.tooltip}>
             <Button variant="ghost" size="sm" icon={<BusyIcon icon={RefreshCw} busy={loadingModels} spinSelf size={13} />}
@@ -250,7 +252,7 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
           className="flex flex-col gap-1.5"
         >
           <a href={signupUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs w-fit text-[var(--color-primary)]">
-            <ExternalLink size={12} /> Get an {PROVIDER_LABEL[provider]} API key
+            <ExternalLink size={12} /> Get an {label} API key
           </a>
           {provider === "cloud" && (
             <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
@@ -264,7 +266,7 @@ export const ProviderConfigCard = React.memo(function ProviderConfigCard({
       {confirmDelete && (
         <ConfirmDialog
           title="Remove API key?"
-          message={`Your saved ${PROVIDER_LABEL[provider]} API key will be deleted from this device. You'll need to paste it again to use it.`}
+          message={`Your saved ${label} API key will be deleted from this device. You'll need to paste it again to use it.`}
           icon="warning"
           confirmLabel="Delete key"
           cancelLabel="Cancel"
