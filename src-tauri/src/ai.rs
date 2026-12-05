@@ -4,6 +4,9 @@
 // webview and there are no CORS issues talking to https://ollama.com. The key is
 // stored securely using the OS keyring.
 //
+// Keyring commands now accept `account` directly (set by frontend via providerRegistry).
+// This allows custom providers to use dynamic account names like `custom-groq-api-key`.
+//
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -15,22 +18,8 @@ use futures_util::StreamExt;
 
 /// Dev builds use their own keychain entry so they never read or overwrite the installed app's API key.
 const SERVICE_NAME: &str = if crate::profile::IS_DEV { "notiq-ai-dev" } else { "notiq-ai" };
-const ACCOUNT_CLOUD: &str = "api-key";
-const ACCOUNT_OPENROUTER: &str = "openrouter-api-key";
-const ACCOUNT_NVIDIA: &str = "nvidia-api-key";
 /// Hard cap on the stored API key length — a sane bound for any real token.
 const MAX_API_KEY_LEN: usize = 4096;
-
-/// Map a provider id to its keyring account name. `None` means the provider
-/// never has a stored key (e.g. "local" — Ollama on localhost needs no auth).
-fn account_for(provider: &str) -> Option<&'static str> {
-    match provider {
-        "cloud" => Some(ACCOUNT_CLOUD),
-        "openrouter" => Some(ACCOUNT_OPENROUTER),
-        "nvidia" => Some(ACCOUNT_NVIDIA),
-        _ => None,
-    }
-}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ChatMessage {
