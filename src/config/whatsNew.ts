@@ -13,20 +13,18 @@ import { APP_VERSION } from "./app";
  */
 export const WHATS_NEW = `# What's New in Notiq ${APP_VERSION}
 
-Website icons for your logins, and a redesigned phone app.
+Use the servers saved in your vault from your own terminal and VS Code.
 
-## 🖼️ Site icons (off until you turn them on)
+## 🖥️ SSH from your own terminal (Windows, off until you turn it on)
 
-- Turn on in **Settings → Vault → Site icons**. Icons show in the vault list, quick search and the autofill prompt.
-- Notiq asks each login's website for its icon, going where that site points, as a browser would. **Those sites, their servers and your network can then tell which sites you have logins for.**
-- No user name, password or cookie is sent. Icons are kept encrypted on this PC and are deleted when you turn it off.
+- Open an SSH entry and press the power button under **Use from your own terminal**. Then run \`ssh <name>\` in PowerShell, or pick the same name in VS Code Remote-SSH. \`scp\`, \`sftp\` and \`git\` work too.
+- **Your key and password stay in the vault.** Notiq signs in to the server itself, and asks you to allow each new connection.
+- Turning it on adds the server to your SSH config (a backup is made first). You can unlink it or turn it off from the same card.
+- Notiq has to be running. Servers that ask for a one-time code, and remote forwarding (\`-R\`), are not supported yet.
 
-## 📱 Android app (view and copy)
+## 🔒 Also
 
-- New dock: **Home, Recent, Codes, Settings**, in the desktop's colours.
-- 2-step codes in one place with a countdown ring; logins with a passkey are marked.
-- It syncs quietly after unlocking, and warns when its copy is over a week old.
-- The APK on the release page is for 64-bit Android phones. Google sign-in works only for accounts the app is set up for.
+- The built-in terminal and file manager now refuse connections that a server tries to open back to your PC.
 
 ---
 
