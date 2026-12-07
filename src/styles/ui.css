@@ -363,6 +363,16 @@
 /* The list and grid always keep the scrollbar's lane (and so does the column header, which never scrolls), so the
    columns line up whether or not the folder is long enough to scroll. The lane is part of the right gutter. */
 .rf-scroll { scrollbar-gutter: stable; }
+/* A row being deleted: faded with a red wash until the server is done. */
+.rf-pending { opacity: .5; background: color-mix(in srgb, var(--color-danger) 12%, transparent) !important; pointer-events: none; }
+.rf-pending .rf-name { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--color-danger) 60%, transparent); }
+/* Items that just arrived (pasted, uploaded, moved here) or were just copied: a short glow that fades out. */
+@keyframes rf-flash {
+  0%, 35% { background-color: color-mix(in srgb, var(--color-primary) 32%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 70%, transparent); }
+  100% { background-color: color-mix(in srgb, var(--color-primary) 15%, transparent); box-shadow: inset 0 0 0 1px transparent; }
+}
+.rf-flash { animation: rf-flash 1.6s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .rf-flash { animation: none; background-color: color-mix(in srgb, var(--color-primary) 22%, transparent); } }
 .rf-head { overflow: hidden; scrollbar-gutter: stable; }
 .rf-tiles { padding-left: var(--rf-gutter); padding-right: calc(var(--rf-gutter) - var(--scrollbar-size)); }
 

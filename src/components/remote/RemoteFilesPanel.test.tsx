@@ -120,6 +120,34 @@ describe("RemoteFilesPanel", () => {
     expect(document.body.textContent).not.toContain("permanently");
   });
 
+  it("shows a skeleton of the list while a slow folder loads, and none for a fast one", async () => {
+    fakeServer();
+    await show();
+    const base = invoke.getMockImplementation()!;
+    let finish!: () => void;
+    invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "sftp_list") await new Promise<void>((r) => { finish = r; });
+      return base(cmd, args);
+    });
+    await click(button("Refresh"));
+    expect(document.querySelector("[data-remote-skeleton]")).toBeNull();      // not for the first moment
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    expect(document.querySelector("[data-remote-skeleton]")).toBeTruthy();
+    await act(async () => { finish(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.querySelector("[data-remote-skeleton]")).toBeNull();
+    expect(rows().length).toBeGreaterThan(0);
+  });
+
+  it("makes a copied path's item glow for a moment", async () => {
+    fakeServer();
+    await show();
+    const row = rows()[1];
+    await act(async () => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })); });
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Copy path"))!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.querySelector(`[data-name="${row.dataset.name}"]`)!.className).toContain("rf-flash");
+  });
+
   it("shows that a delete is in progress until the server has answered", async () => {
     fakeServer();
     const base = invoke.getMockImplementation()!;
@@ -134,9 +162,14 @@ describe("RemoteFilesPanel", () => {
     expect([...document.querySelectorAll('[role="status"]')].some((s) => s.textContent?.includes("Moving “notes.txt” to the Trash…"))).toBe(true);
     expect(document.querySelector('[role="status"] .animate-spin')).toBeTruthy();
     expect(document.querySelector('[data-testid="remote-list"]')!.getAttribute("aria-busy")).toBe("true");
-    expect(document.querySelector('[data-testid="remote-list"]')!.className).toContain("opacity-55");
+    // The item being deleted fades out with a red wash; the rest of the list stays as it is.
+    const row = document.querySelector<HTMLElement>('[data-name="notes.txt"]')!;
+    expect(row.className).toContain("rf-pending");
+    expect(row.getAttribute("aria-busy")).toBe("true");
+    expect(document.querySelector('[data-testid="remote-list"]')!.className).not.toContain("opacity-55");
     await act(async () => { finish(); await new Promise((r) => setTimeout(r, 20)); });
     expect([...document.querySelectorAll('[role="status"]')].some((s) => s.textContent?.includes("Moving"))).toBe(false);
+    expect(document.querySelector(".rf-pending")).toBeNull();
   });
 
   it("with the Trash turned off, asks before deleting for good and then removes the file", async () => {

@@ -58,34 +58,37 @@ interface Props {
   onMarquee: (names: string[], additive: boolean, base: ReadonlySet<string>) => void;
   /** The names being dragged right now (all selected items travel together): they all dim. */
   dragNames?: string[] | null;
+  /** Items being deleted (shown fading out) and items that just arrived or were copied (a short glow). */
+  pending?: ReadonlySet<string>;
+  flash?: ReadonlySet<string>;
   empty: string;
 }
 
-function GridItem({ e, dir, on, dim, size, icon, onSelect, onOpen, onMenu }: {
-  e: RemoteEntry; dir: string; on: boolean; dim: boolean; size: GridSize; icon: number;
+function GridItem({ e, dir, on, dim, gone, fresh, size, icon, onSelect, onOpen, onMenu }: {
+  e: RemoteEntry; dir: string; on: boolean; dim: boolean; gone: boolean; fresh: boolean; size: GridSize; icon: number;
   onSelect: Props["onSelect"]; onOpen: Props["onOpen"]; onMenu: Props["onMenu"];
 }) {
   const dnd = useEntryDnd(e, dir);
   const compact = size === "xsmall" || size === "small";
   return (
-    <div ref={dnd.setRef} role="row" aria-selected={on} tabIndex={-1} data-name={e.name} {...dnd.listeners}
+    <div ref={dnd.setRef} role="row" aria-selected={on} aria-busy={gone || undefined} tabIndex={-1} data-name={e.name} {...dnd.listeners}
          onClick={(ev) => { ev.stopPropagation(); onSelect(e.name, ev.shiftKey ? "range" : ev.ctrlKey || ev.metaKey ? "toggle" : "single"); }}
          onDoubleClick={() => onOpen(e)}
          onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); onMenu(e, ev.clientX, ev.clientY); }}
-         className={`flex flex-col items-center gap-1 px-1.5 py-2 rounded-md text-center cursor-default select-none ${dnd.dragging || dim ? "opacity-40" : ""} ${dnd.over
+         className={`flex flex-col items-center gap-1 px-1.5 py-2 rounded-md text-center cursor-default select-none ${gone ? "rf-pending" : fresh ? "rf-flash" : ""} ${dnd.dragging || dim ? "opacity-40" : ""} ${dnd.over
            ? "bg-[var(--color-primary)]/20 ring-2 ring-[var(--color-primary)]"
            : on ? "bg-[var(--color-primary)]/15 ring-1 ring-[var(--color-primary)]/40" : "hover:bg-[var(--color-bg-tertiary)]"}`}>
       <span role="gridcell" className={e.kind === "dir" ? "text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}>
         <Glyph e={e} size={icon} />
       </span>
-      <span className={`w-full break-words text-[var(--color-text)] line-clamp-2 ${compact ? "text-[11px]" : "text-xs"}`}>{e.name}</span>
+      <span className={`rf-name w-full break-words text-[var(--color-text)] line-clamp-2 ${compact ? "text-[11px]" : "text-xs"}`}>{e.name}</span>
       {!compact && e.kind !== "dir" && <span className="text-[10px] tabular-nums text-[var(--color-text-muted)]">{formatBytes(e.size)}</span>}
     </div>
   );
 }
 
 /** The folder as a grid of icons (same selection, open and right-click behaviour as the list). */
-export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onSize, onSelect, onOpen, onMenu, onMarquee, dragNames, empty }: Props) {
+export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onSize, onSelect, onOpen, onMenu, onMarquee, dragNames, pending, flash, empty }: Props) {
   const icon = ICON_PX[size];
   const scroller = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
@@ -127,7 +130,7 @@ export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onS
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${GRID_ITEM_PX[size]}px, 1fr))` }}>
           {entries.map((e) => (
-            <GridItem key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} size={size} icon={icon} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />
+            <GridItem key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} gone={!!pending?.has(e.name)} fresh={!!flash?.has(e.name)} size={size} icon={icon} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />
           ))}
         </div>
         <div ref={band} aria-hidden className={MARQUEE_CLASS} style={{ display: "none" }} />

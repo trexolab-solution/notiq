@@ -34,6 +34,7 @@ import { ConnectFailed, ConnectingNote, ConnectionBanner } from "./panel/Connect
 import { remoteMenuItems } from "./panel/remoteMenu";
 import { useSftpSession } from "./panel/useSftpSession";
 import { useTransfers, type ConflictMemo } from "./panel/useTransfers";
+import { RemoteListSkeleton, useDelayed } from "./RemoteSkeleton";
 import type { MoveChoice, Prompt } from "./panel/types";
 import { LockCurtain } from "../vault/LockCurtain";
 import { useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
@@ -122,6 +123,11 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const [trashTick, setTrashTick] = useState(0);
   /** The items being dragged (to move them into a folder). */
   const [dragNames, setDragNames] = useState<string[] | null>(null);
+  /** Items being deleted right now (they fade out with a red wash), and items that just arrived or were copied (a glow). */
+  const [pendingDel, setPendingDel] = useState<ReadonlySet<string>>(() => new Set());
+  const [flash, setFlash] = useState<ReadonlySet<string>>(() => new Set());
+  const flashTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const rootEl = useRef<HTMLDivElement>(null);
@@ -162,6 +168,27 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const pickedFiles = picked.filter((e) => e.kind !== "other");
   const ready = phase === "ready";
   const trashOn = getFilesPrefs().useTrash;
+
+  /** Makes `names` glow for a moment (and, with `pick`, selects them), scrolling the first into view. */
+  const flashItems = (names: string[], pick = true) => {
+    if (!names.length) return;
+    window.clearTimeout(flashTimer.current);
+    setFlash(new Set(names));
+    if (pick) { setSelected(new Set(names)); anchor.current = names[0]; }
+    requestAnimationFrame(() => {
+      const row = rootEl.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(names[0])}"]`);
+      row?.scrollIntoView?.({ block: "nearest" });
+    });
+    flashTimer.current = window.setTimeout(() => setFlash(new Set()), 1700);
+  };
+  const showSkeleton = useDelayed(loading && !working);
+  /** Copies a path; when it is an item of this folder, that item glows so it is clear what was copied. */
+  const copyText = (text: string) => {
+    const r = copy(text);
+    const name = text.slice(text.lastIndexOf("/") + 1);
+    if (name && text === joinRemote(pathRef.current, name)) flashItems([name], false);
+    return r;
+  };
 
   /** Rubber-band selection: replaces the selection, or adds to what was selected when the drag began. */
   const marquee = (names: string[], additive: boolean, base: ReadonlySet<string>) => {
@@ -215,7 +242,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       const name = getFileName(local);
       await runTransfer("up", name, (id, ow, merge) => sftpUpload(session, id, local, joinRemote(dir, name), ow, merge), { memo, remaining: paths.length - i - 1 });
     }
-    if (session === sid.current && pathRef.current === dir) void load(dir, session);
+    if (session === sid.current && pathRef.current === dir) {
+      const names = paths.map(getFileName);
+      void load(dir, session).then(() => { if (session === sid.current && pathRef.current === dir) flashItems(names); });
+    }
   };
 
   const chooseUploadFolder = async () => {
@@ -363,7 +393,11 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     const os = await osFiles();
     if (lockedRef.current) return;
     if (os.length && os.join("\n") !== clip?.osSig) { void upload(os, dest); return; }
-    if (clip && clip.dir !== dest) { const c = clip; setClip(null); void moveTo(c.names, c.dir, dest); return; }
+    if (clip && clip.dir !== dest) {
+      const c = clip; setClip(null);
+      void moveTo(c.names, c.dir, dest).then(() => { if (pathRef.current === dest) flashItems(c.names); });
+      return;
+    }
     // Something with no file on disk (a screenshot, an image copied from a page): saved to a temp file, then uploaded.
     if (!clip && pasted.length) {
       try {
@@ -414,6 +448,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     return sftpTrashList(sid.current).then((l) => setTrashCount(l.length)).catch(() => { toast.warning("Couldn't check the trash. Try again.", { id: "sftp-trash-failed" }); });
   };
   const trashEntries = (list: RemoteEntry[]) => {
+    if (acting.current) return;
+    setPendingDel(new Set(list.map((e) => e.name)));
     void act(async () => {
       for (const e of list) {
         try { await sftpTrash(sid.current, joinRemote(path, e.name)); }
@@ -422,11 +458,14 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
           throw err;
         }
       }
-    }, `Moved ${label(list)} to the Trash`, `Moving ${label(list)} to the Trash…`).then(() => refreshTrash());
+    }, `Moved ${label(list)} to the Trash`, `Moving ${label(list)} to the Trash…`).then(() => { setPendingDel(new Set()); void refreshTrash(); });
   };
   const removeEntries = (list: RemoteEntry[]) => {
     setDeleting(null);
-    void act(async () => { for (const e of list) await sftpRemove(sid.current, joinRemote(path, e.name)); }, `Deleted ${label(list)} permanently`, `Deleting ${label(list)}…`);
+    if (acting.current) return;
+    setPendingDel(new Set(list.map((e) => e.name)));
+    void act(async () => { for (const e of list) await sftpRemove(sid.current, joinRemote(path, e.name)); }, `Deleted ${label(list)} permanently`, `Deleting ${label(list)}…`)
+      .then(() => setPendingDel(new Set()));
   };
 
   const dropping = useDropTarget({ id: `remote-files-${target.path}-${target.auth}`, element: () => rootEl.current, enabled: ready && active && !locked, onDrop: (p) => void upload(p) });
@@ -467,7 +506,12 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                    onUnlock={onUnlock ?? (() => void useVaultStore.getState().ensureUnlocked())}>
       <div ref={rootEl} className="relative flex flex-col h-full min-h-0 bg-[var(--color-bg)] outline-none" tabIndex={-1}
            data-remote-drop="" data-testid="remote-files" aria-label={`Files on ${title}`} onKeyDown={onKey} onPaste={onPasteEvent}>
-            {phase === "connecting" && <ConnectingNote server={target.title} />}
+            {phase === "connecting" && (
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className="px-3 py-2 border-b border-[var(--color-border)]"><ConnectingNote server={target.title} /></div>
+                <RemoteListSkeleton view={view === "grid" ? "grid" : "list"} size={gridSize} />
+              </div>
+            )}
             {phase === "failed" && <ConnectFailed failure={failure} onRetry={(trust) => void connect(trust)} />}
             {ready && (
               <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragNames(null)}>
@@ -489,12 +533,12 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                                       onOpenTerminal={onOpenTerminal && (() => onOpenTerminal({ path: target.path, auth: target.auth, title }))} />
 
                 {/* While an action runs the list is dimmed (still scrollable); a second action is ignored until it ends. */}
-                <div className={`flex flex-col flex-1 min-h-0 transition-opacity duration-150 ${working ? "opacity-55" : ""}`} aria-busy={!!working} data-testid="remote-list">
-                {view === "grid" ? (
-                  <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames}
+                <div className={`flex flex-col flex-1 min-h-0 transition-opacity duration-150 ${working && !pendingDel.size ? "opacity-55" : ""}`} aria-busy={!!working} data-testid="remote-list">
+                {showSkeleton ? <RemoteListSkeleton view={view === "grid" ? "grid" : "list"} size={gridSize} /> : view === "grid" ? (
+                  <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                   onSelect={(n, m) => (n === "" ? setSelected(new Set()) : select(n, m))} empty={emptyText} />
                 ) : (
-                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames}
+                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                    empty={emptyText} />
                 )}
                 </div>
@@ -531,7 +575,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
 
       {!locked && <>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={remoteMenuItems(menu.entry, {
-        path, selected, picked, trashOn, chooseUpload, chooseUploadFolder, setPrompt, paste, load, copy, setShowTrash, openEntry, download, cut,
+        path, selected, picked, trashOn, chooseUpload, chooseUploadFolder, setPrompt, paste, load, copy: copyText, setShowTrash, openEntry, download, cut,
         askDelete, askDeleteForever, showProperties: (items) => setPrompt({ kind: "props", items }),
         tools, compress: (list) => setPrompt({ kind: "compress", items: list }), extractHere: (e) => void extract(e, "here"), extractToFolder: (e) => void extract(e, "folder"),
       })} onClose={() => setMenu(null)} label={menu.entry ? `Actions for ${menu.entry.name}` : "Folder actions"} />}
