@@ -54,6 +54,44 @@ beforeEach(() => { host = document.createElement("div"); document.body.appendChi
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 
 describe("RemoteFileViewer", () => {
+  it("notices when the open file changes on the server, and reloads it or keeps the edits", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let serverTime = 1;
+      await open("/home/me/notes.txt");
+      const base = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+        if (cmd === "sftp_props") return [{ path: "/home/me/notes.txt", kind: "file", mtime: serverTime }];
+        if (cmd === "sftp_read") return { data: b64(serverTime > 1 ? "new from server" : files["/home/me/notes.txt"]), mtime: serverTime, size: 10 };
+        return base(cmd, args);
+      });
+      await act(async () => { vi.advanceTimersByTime(5000); }); await flush();
+      expect(q("[data-changed-banner]")).toBeNull();                 // unchanged: nothing to say
+
+      serverTime = 7;
+      await act(async () => { vi.advanceTimersByTime(5000); }); await flush();
+      expect(q("[data-changed-banner]")!.textContent).toContain("changed on the server");
+      expect(button("Keep mine")).toBeUndefined();                     // nothing typed here: just reload
+      await click(button("Reload"));
+      await flush();
+      expect(q("[data-changed-banner]")).toBeNull();
+      expect((q("[data-testid=editor]") as HTMLTextAreaElement).value).toBe("new from server");
+
+      // With unsaved edits, the edits can be kept.
+      const ed = q("[data-testid=editor]") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ed, "mine");
+        ed.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      serverTime = 9;
+      await act(async () => { vi.advanceTimersByTime(5000); }); await flush();
+      expect(q("[data-changed-banner]")!.textContent).toContain("while you were editing");
+      await click(button("Keep mine"));
+      expect(q("[data-changed-banner]")).toBeNull();
+      expect((q("[data-testid=editor]") as HTMLTextAreaElement).value).toBe("mine");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a Markdown file opens as a page, with Edit and Preview", async () => {
     await open("/home/me/README.md");
     expect(q("[data-testid=markdown-view] h1")!.textContent).toBe("Hello");

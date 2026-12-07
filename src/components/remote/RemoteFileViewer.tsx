@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
 import { DialogButton } from "../ui/Dialog";
 import { RowIconButton } from "../vault/ListEditor";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -13,12 +13,14 @@ import { formatBytes } from "../../lib/vaultBackup";
 import { getLanguageFromPath } from "../../lib/language";
 import { isLightTheme } from "../../lib/themes";
 import {
-  bytesFromBase64, decodeText, imageMime, isPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_TEXT_BYTES, sftpErrorMessage, sftpRead, sftpWrite,
+  bytesFromBase64, decodeText, imageMime, isPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_TEXT_BYTES, sftpErrorMessage, sftpProps, sftpRead, sftpWrite,
   SFTP_CHANGED, SFTP_TOO_BIG, type RemoteFileData,
 } from "../../lib/sftp";
 
 // Monaco is big; it loads the first time a text file is opened.
 const Editor = lazy(() => import("@monaco-editor/react"));
+/** How often an open text file is checked for changes on the server. */
+export const CHANGE_POLL_MS = 5000;
 
 type Loaded =
   | { kind: "loading" }
@@ -74,6 +76,8 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   const urlRef = useRef<string | null>(null);
 
   const dirty = loaded.kind === "text" && draft !== saved;
+  /** The file's modified time on the server when it was seen to change since it was opened (or saved here). */
+  const [changedAt, setChangedAt] = useState<number | null>(null);
   const mime = useMemo(() => imageMime(name), [name]);
   const pdf = useMemo(() => isPdf(name), [name]);
   /** The most the file may be to open here, by what it is. */
@@ -116,6 +120,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
       const text = decodeText(bytes);
       if (text === null) { setLoaded({ kind: "unsupported", why: "This is a binary file, so it can't be shown as text. Download it to open it." }); return; }
       mtime.current = r.mtime;
+      setChangedAt(null);
       setDraft(text); setSaved(text);
       setLoaded({ kind: "text", text, mtime: r.mtime });
     } catch (e) {
@@ -130,6 +135,29 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
     void load();
     return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
   }, [load]);
+
+  // While a text file is open, notice when it changes on the server (someone else, a deploy, a log rotation): every
+  // few seconds while the window is in view, and at once when it comes back. Only the file's details are read.
+  const isText = loaded.kind === "text";
+  useEffect(() => {
+    if (!isText || locked) return;
+    let busy = false;
+    const check = async () => {
+      if (busy || document.visibilityState !== "visible" || mtime.current == null) return;
+      busy = true;
+      try {
+        const [p] = await sftpProps(session, [path]);
+        const was = mtime.current;
+        if (p && p.mtime != null && was != null && p.mtime !== was) setChangedAt(p.mtime);
+      } catch { /* gone or unreadable: saving will say so */ }
+      finally { busy = false; }
+    };
+    const t = setInterval(() => { void check(); }, CHANGE_POLL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
+  }, [isText, locked, session, path]);
 
   // Read the neighbouring pictures ahead, so ← / → shows them at once.
   const loadedKind = loaded.kind;
@@ -154,6 +182,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
     setSaving(true);
     try {
       mtime.current = await sftpWrite(session, path, draft, mtime.current, force);
+      setChangedAt(null);
       setSaved(draft);
       setJustSaved(true);
       onSaved();
@@ -219,6 +248,21 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         )}
       </div>
 
+      {changedAt !== null && loaded.kind === "text" && (
+        <div role="alert" data-changed-banner=""
+             className={`flex flex-wrap items-center gap-2 px-3 py-2 text-[13px] border-b ${dirty
+               ? "bg-[var(--color-warning,#d97706)]/12 border-[var(--color-warning,#d97706)]/40"
+               : "bg-[var(--color-primary)]/10 border-[var(--color-primary)]/30"}`}>
+          <AlertTriangle size={14} className={dirty ? "text-[var(--color-warning,#d97706)]" : "text-[var(--color-primary)]"} aria-hidden />
+          <span className="flex-1 min-w-0">
+            {dirty
+              ? <>This file was changed on the server while you were editing it. Reload to see that version (your changes here are lost), or keep yours: saving will ask before replacing it.</>
+              : <>This file was changed on the server. Reload to see the new version.</>}
+          </span>
+          {dirty && <DialogButton onClick={() => setChangedAt(null)}>Keep mine</DialogButton>}
+          <DialogButton variant={dirty ? "secondary" : "primary"} onClick={() => void load(true)}>{dirty ? "Reload, discard mine" : "Reload"}</DialogButton>
+        </div>
+      )}
       <div className="flex-1 min-h-0 relative">
         {loaded.kind === "loading" && <p className="m-auto absolute inset-0 grid place-items-center text-sm text-[var(--color-text-muted)]" role="status">Opening {name}…</p>}
         {loaded.kind === "image" && (
