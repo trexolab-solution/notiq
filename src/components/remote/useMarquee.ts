@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 /** The rubber band being drawn, in the scroller's content coordinates (it scrolls with the rows). */
 export interface MarqueeBox { x: number; y: number; w: number; h: number }
@@ -8,6 +8,15 @@ const THRESHOLD = 4;
 /** Within this distance (px) of the top / bottom edge the list scrolls while the band is dragged. */
 const EDGE = 28;
 const SCROLL_STEP = 14;
+
+/**
+ * Where the scroller's content (and so the band, which is absolutely positioned in it) begins on screen: the top-left
+ * of its padding box, scrolled. `getBoundingClientRect` is the border box, so a border would shift every hit-test.
+ */
+export function contentOrigin(el: HTMLElement): { x: number; y: number } {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + el.clientLeft - el.scrollLeft, y: r.top + el.clientTop - el.scrollTop };
+}
 
 /** The rows or tiles (`[data-name]`) a band, given in client coordinates, touches. */
 export function namesUnder(scroller: HTMLElement, left: number, top: number, width: number, height: number): string[] {
@@ -29,10 +38,10 @@ export function namesUnder(scroller: HTMLElement, left: number, top: number, wid
  */
 export function useMarquee(
   scroller: RefObject<HTMLElement | null>,
+  band: RefObject<HTMLElement | null>,
   getSelected: () => ReadonlySet<string>,
   onChange: (names: string[], additive: boolean, base: ReadonlySet<string>) => void,
-): MarqueeBox | null {
-  const [box, setBox] = useState<MarqueeBox | null>(null);
+): void {
   const change = useRef(onChange);
   change.current = onChange;
   const selected = useRef(getSelected);
@@ -44,20 +53,26 @@ export function useMarquee(
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || (e.target as HTMLElement).closest("[data-name], button, a, input, textarea")) return;
       const r0 = el.getBoundingClientRect();
-      if (e.clientX >= r0.left + el.clientWidth || e.clientY >= r0.top + el.clientHeight) return; // the scrollbar
+      if (e.clientX >= r0.left + el.clientLeft + el.clientWidth || e.clientY >= r0.top + el.clientTop + el.clientHeight) return; // the scrollbar
       const additive = e.ctrlKey || e.metaKey || e.shiftKey;
       const base = new Set(selected.current());
-      const startX = e.clientX - r0.left + el.scrollLeft;
-      const startY = e.clientY - r0.top + el.scrollTop;
-      let px = e.clientX, py = e.clientY, active = false, raf = 0;
+      const o0 = contentOrigin(el);
+      const startX = e.clientX - o0.x;
+      const startY = e.clientY - o0.y;
+      let px = e.clientX, py = e.clientY, active = false, raf = 0, last: string | null = null;
 
       const apply = () => {
-        const r = el.getBoundingClientRect();
-        const cx = Math.max(0, Math.min(el.scrollWidth, px - r.left + el.scrollLeft));
-        const cy = Math.max(0, Math.min(el.scrollHeight, py - r.top + el.scrollTop));
+        const o = contentOrigin(el);
+        const cx = Math.max(0, Math.min(el.scrollWidth, px - o.x));
+        const cy = Math.max(0, Math.min(el.scrollHeight, py - o.y));
         const x = Math.min(startX, cx), y = Math.min(startY, cy), w = Math.abs(cx - startX), h = Math.abs(cy - startY);
-        setBox({ x, y, w, h });
-        change.current(namesUnder(el, r.left - el.scrollLeft + x, r.top - el.scrollTop + y, w, h), additive, base);
+        draw(band.current, { x, y, w, h });
+        const names = namesUnder(el, o.x + x, o.y + y, w, h);
+        // Only a changed selection re-renders the list: one render per pointer move would make it trail the band.
+        const key = names.join("\n");
+        if (key === last) return;
+        last = key;
+        change.current(names, additive, base);
       };
       const tick = () => {
         const r = el.getBoundingClientRect();
@@ -73,6 +88,7 @@ export function useMarquee(
           document.body.style.userSelect = "none";
           raf = requestAnimationFrame(tick);
         }
+        if (active) apply(); // at once, not on the next frame: the selection keeps up with the band
       };
       const up = () => {
         window.removeEventListener("pointermove", move);
@@ -80,7 +96,7 @@ export function useMarquee(
         window.removeEventListener("pointercancel", up);
         cancelAnimationFrame(raf);
         document.body.style.userSelect = "";
-        setBox(null);
+        draw(band.current, null);
         if (!active && !additive) change.current([], false, base); // a plain click on empty space clears
       };
       window.addEventListener("pointermove", move);
@@ -89,10 +105,18 @@ export function useMarquee(
     };
     el.addEventListener("pointerdown", down);
     return () => el.removeEventListener("pointerdown", down);
-  }, [scroller]);
-
-  return box;
+  }, [scroller, band]);
 }
 
-/** The band as an element for the scroller (which must be `position: relative`). */
-export const marqueeStyle = (b: MarqueeBox) => ({ left: b.x, top: b.y, width: b.w, height: b.h });
+/**
+ * Moves (or hides) the band element directly, without React: a re-render of every row on each frame of the drag
+ * made the selection trail the band, so an item seemed to need covering almost whole before it was picked.
+ */
+function draw(el: HTMLElement | null, b: MarqueeBox | null) {
+  if (!el) return;
+  if (!b) { el.style.display = "none"; return; }
+  Object.assign(el.style, { display: "block", left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+}
+
+/** Classes for the band element: put it, initially hidden, inside the scroller (which must be `position: relative`). */
+export const MARQUEE_CLASS = "absolute z-10 pointer-events-none rounded-[2px] border border-[var(--color-primary)]/70 bg-[var(--color-primary)]/15";

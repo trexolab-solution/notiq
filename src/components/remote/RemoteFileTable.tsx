@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, File, FileSymlink, Folder, FolderSymlink } from
 import { formatBytes } from "../../lib/vaultBackup";
 import { formatModified, modeString, type RemoteEntry, type SortKey, type SortState } from "../../lib/sftp";
 import { useEntryDnd } from "./useEntryDnd";
-import { marqueeStyle, useMarquee, type MarqueeBox } from "./useMarquee";
+import { MARQUEE_CLASS, useMarquee, type MarqueeBox } from "./useMarquee";
 
 export type { MarqueeBox };
 
@@ -83,7 +83,8 @@ export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect
   const scroller = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const band = useMarquee(scroller, () => selectedRef.current, onMarquee);
+  const band = useRef<HTMLDivElement>(null);
+  useMarquee(scroller, band, () => selectedRef.current, onMarquee);
   return (
     <div role="grid" aria-label="Remote files" aria-multiselectable className="flex flex-col min-h-0 flex-1">
       <div role="row" className={`rf-cols rf-head grid ${COLUMNS} items-center h-7 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]`}>
@@ -95,7 +96,7 @@ export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect
       <div ref={scroller} className="rf-scroll relative flex-1 min-h-0 overflow-y-auto" data-remote-rows="" onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}>
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}
         {entries.map((e) => <Row key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />)}
-        {band && <div aria-hidden className="absolute z-10 pointer-events-none rounded-[2px] border border-[var(--color-primary)]/70 bg-[var(--color-primary)]/15" style={marqueeStyle(band)} />}
+        <div ref={band} aria-hidden className={MARQUEE_CLASS} style={{ display: "none" }} />
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { imageMime, type RemoteEntry, type SortKey, type SortState } from "../..
 import { GRID_ITEM_PX, type GridSize } from "../../lib/filesPrefs";
 import { useEntryDnd } from "./useEntryDnd";
 import { GridSizeControl, stepSize } from "./ViewSwitcher";
-import { marqueeStyle, useMarquee } from "./useMarquee";
+import { MARQUEE_CLASS, useMarquee } from "./useMarquee";
 
 export type FileIcon = "folder" | "image" | "text" | "code" | "archive" | "audio" | "video" | "file";
 
@@ -90,7 +90,8 @@ export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onS
   const scroller = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const band = useMarquee(scroller, () => selectedRef.current, onMarquee);
+  const band = useRef<HTMLDivElement>(null);
+  useMarquee(scroller, band, () => selectedRef.current, onMarquee);
   const zoom = useRef((_dir: 1 | -1) => {});
   zoom.current = (dir) => onSize(stepSize(size, dir));
   // A native, non-passive listener: React's onWheel can't stop the page itself from zooming.
@@ -122,15 +123,14 @@ export function RemoteFileGrid({ entries, dir, selected, sort, onSort, size, onS
         <GridSizeControl size={size} onSize={onSize} />
       </div>
       <div ref={scroller} className="rf-scroll rf-tiles relative flex-1 min-h-0 overflow-y-auto py-3" data-remote-rows="" data-remote-grid=""
-           onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}
-           onClick={(ev) => { if (ev.target === ev.currentTarget) onSelect("", "single"); }}>
+           onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}>
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${GRID_ITEM_PX[size]}px, 1fr))` }}>
           {entries.map((e) => (
             <GridItem key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} size={size} icon={icon} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />
           ))}
         </div>
-        {band && <div aria-hidden className="absolute z-10 pointer-events-none rounded-[2px] border border-[var(--color-primary)]/70 bg-[var(--color-primary)]/15" style={marqueeStyle(band)} />}
+        <div ref={band} aria-hidden className={MARQUEE_CLASS} style={{ display: "none" }} />
       </div>
     </div>
   );
