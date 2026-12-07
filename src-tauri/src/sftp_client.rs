@@ -25,6 +25,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::remote_archive::{self as archive, Format, Kind, Tools};
 use crate::ssh_client::{establish, unattended, Conn, Connect, KnownHosts, Sink, UnknownHost};
 
+#[path = "sftp_zip.rs"]
+mod zip_download;
+
 const CHUNK: usize = 128 * 1024;
 /// Deepest folder `remove` will walk into (a symlink loop can't make it run forever; links aren't followed anyway).
 const MAX_DEPTH: u32 = 64;
@@ -1165,6 +1168,17 @@ mod commands {
         }).await
     }
 
+    /// Downloads `names` from the folder `dir` (folders with everything in them) as one ZIP file at `local`. Cancel
+    /// with `sftp_cancel`; a cancelled or failed download leaves no file behind.
+    #[tauri::command]
+    pub async fn sftp_download_zip(id: u32, transfer_id: u32, dir: String, names: Vec<String>, local: String, overwrite: bool, app: AppHandle,
+                                   state: State<'_, SftpState>) -> Result<u64, String> {
+        let s = state.session(id)?;
+        transfer(transfer_id, &app, &state, |cancel, progress| async move {
+            s.download_zip(&dir, &names, Path::new(&local), overwrite, &*progress, &cancel).await
+        }).await
+    }
+
     /// Uploads a file, or a whole folder (`merge`: `skip` / `replace` when the folder already exists on the server).
     #[tauri::command]
     pub async fn sftp_upload(id: u32, transfer_id: u32, local: String, remote: String, overwrite: bool, merge: Option<String>, app: AppHandle,
@@ -1682,6 +1696,45 @@ mod tests {
         let again = s.download("/big.bin", &out, false, &no_progress(), &AtomicBool::new(false)).await;
         assert_eq!(again.unwrap_err(), EXISTS);
         assert!(s.download("/big.bin", &out, true, &no_progress(), &AtomicBool::new(false)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn downloads_several_items_and_folders_as_one_zip() {
+        let f = start(true).await;
+        let big: Vec<u8> = (0..400_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::create_dir_all(f.root.join("proj/sub")).unwrap();
+        std::fs::create_dir_all(f.root.join("proj/empty")).unwrap();
+        std::fs::write(f.root.join("proj/sub/a.txt"), "aaa").unwrap();
+        std::fs::write(f.root.join("proj/big.bin"), &big).unwrap();
+        std::fs::write(f.root.join("note.md"), "# hi").unwrap();
+        std::fs::write(f.root.join("skip.txt"), "not picked").unwrap();
+        let s = session(&f).await;
+        let out = temp_root("zip").join("items.zip");
+        let seen = StdMutex::new(Vec::new());
+        let progress = |d: u64, t: u64| seen.lock().unwrap().push((d, t));
+        let names = vec!["proj".to_string(), "note.md".to_string()];
+        let n = s.download_zip("/", &names, &out, false, &progress, &AtomicBool::new(false)).await.unwrap();
+        let total = (big.len() + 3 + 4) as u64;
+        assert_eq!(n, total);
+        assert_eq!(seen.lock().unwrap().last(), Some(&(total, total)));
+        assert!(!out.with_file_name("items.zip.notiq-part").exists());
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut got: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
+        got.sort();
+        assert_eq!(got, vec!["note.md", "proj/", "proj/big.bin", "proj/empty/", "proj/sub/", "proj/sub/a.txt"]);
+        let mut read = |name: &str| { let mut v = Vec::new(); std::io::Read::read_to_end(&mut z.by_name(name).unwrap(), &mut v).unwrap(); v };
+        assert_eq!(read("proj/big.bin"), big);
+        assert_eq!(read("proj/sub/a.txt"), b"aaa");
+        // An archive already there is only replaced when asked.
+        assert_eq!(s.download_zip("/", &names, &out, false, &no_progress(), &AtomicBool::new(false)).await.unwrap_err(), EXISTS);
+        assert!(s.download_zip("/", &["note.md".into()], &out, true, &no_progress(), &AtomicBool::new(false)).await.is_ok());
+        assert_eq!(zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap().len(), 1);
+        // A cancelled one leaves nothing behind, and a missing item is an error.
+        let out2 = out.with_file_name("cancelled.zip");
+        assert_eq!(s.download_zip("/", &names, &out2, false, &no_progress(), &AtomicBool::new(true)).await.unwrap_err(), CANCELLED);
+        assert!(!out2.exists() && !out2.with_file_name("cancelled.zip.notiq-part").exists());
+        assert!(s.download_zip("/", &["gone".into()], &out2, false, &no_progress(), &AtomicBool::new(false)).await.is_err());
+        assert!(!out2.exists() && !out2.with_file_name("cancelled.zip.notiq-part").exists());
     }
 
     #[tokio::test]

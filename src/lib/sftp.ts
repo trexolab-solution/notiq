@@ -110,6 +110,14 @@ export const sftpCancel = (transfer: number) => invoke<void>("sftp_cancel", { tr
 export type MergeMode = "skip" | "replace";
 export const sftpDownload = (id: number, transferId: number, remote: string, local: string, overwrite: boolean, merge?: MergeMode) =>
   invoke<number>("sftp_download", { id, transferId, remote, local, overwrite, merge: merge ?? null });
+/** Downloads `names` from the folder `dir` (folders with all they hold) as one ZIP file at `local`. */
+export const sftpDownloadZip = (id: number, transferId: number, dir: string, names: string[], local: string, overwrite: boolean) =>
+  invoke<number>("sftp_download_zip", { id, transferId, dir, names, local, overwrite });
+/** The suggested name of a ZIP of several items downloaded from `dir`: the folder's name and how many there are. */
+export const zipDownloadName = (dir: string, count: number) => {
+  const base = dir.replace(/\/+$/, "").split("/").pop() || "root";
+  return `${base} (${count} items).zip`;
+};
 export const sftpUpload = (id: number, transferId: number, local: string, remote: string, overwrite: boolean, merge?: MergeMode) =>
   invoke<number>("sftp_upload", { id, transferId, local, remote, overwrite, merge: merge ?? null });
 /** What to do when something already has the target's name. Resolves to the path the item ended up at. */

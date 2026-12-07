@@ -21,7 +21,7 @@ import { getFilesPrefs, setFilesPrefs, type FilesView, type GridSize } from "../
 import { getFileName, joinPath } from "../../lib/pathUtils";
 import type { SshTarget } from "../../lib/sshConnect";
 import {
-  archiveStem, archiveTarget, type ArchiveTools, clipboardFiles, clipboardStash, defaultArchiveName, joinRemote, parentRemote, sftpArchiveTools, sftpCancel, sftpCompress, sftpDownload, sftpErrorMessage, sftpExtract,
+  archiveStem, archiveTarget, type ArchiveTools, clipboardFiles, clipboardStash, defaultArchiveName, joinRemote, parentRemote, sftpArchiveTools, sftpCancel, sftpCompress, sftpDownload, sftpDownloadZip, zipDownloadName, sftpErrorMessage, sftpExtract,
   sftpChmod, sftpMkdir, sftpMove, sftpRemove, sftpRename, sftpTrash, sftpTrashList, sftpUpload, sftpWrite, sortEntries, visibleEntries, isConnectionError, SFTP_EXISTS, SFTP_TRASH_FAILED,
   type RemoteEntry, type SortKey, type SortState,
 } from "../../lib/sftp";
@@ -232,26 +232,31 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     } catch (e) { toast.error(sftpErrorMessage(e)); }
   };
 
-  /** Downloads files and folders: one file asks where to save it; anything else asks for the folder to save into. */
+  /** Downloads: one file asks where to save it, one folder the folder to save it in, and several items go into one ZIP. */
   const download = async (items: RemoteEntry[]) => {
     const list = items.filter((e) => e.kind !== "other");
     if (!ready || list.length === 0) return;
     const session = sid.current, dir = pathRef.current;
     try {
-      let locals: { entry: RemoteEntry; local: string }[];
-      if (list.length === 1 && list[0].kind === "file") {
-        const dest = await pickSave({ title: "Save file", defaultPath: list[0].name });
+      if (list.length > 1) {
+        const dest = await pickSave({ title: `Save ${list.length} items as a ZIP file`, defaultPath: zipDownloadName(dir, list.length), filters: [{ name: "ZIP archive", extensions: ["zip"] }] });
         if (!dest || lockedRef.current) return;
-        locals = [{ entry: list[0], local: dest }];
+        const names = list.map((e) => e.name);
+        await runTransfer("down", dest.split(/[\\/]/).pop() || "ZIP", (id, ow) => sftpDownloadZip(session, id, dir, names, dest, ow));
+        return;
+      }
+      const [entry] = list;
+      let local: string;
+      if (entry.kind === "file") {
+        const dest = await pickSave({ title: "Save file", defaultPath: entry.name });
+        if (!dest || lockedRef.current) return;
+        local = dest;
       } else {
-        const folder = await pickFiles({ directory: true, multiple: false, title: list.length === 1 ? `Save \u201c${list[0].name}\u201d in\u2026` : `Save ${list.length} items in\u2026` });
+        const folder = await pickFiles({ directory: true, multiple: false, title: `Save “${entry.name}” in…` });
         if (typeof folder !== "string" || lockedRef.current) return;
-        locals = list.map((entry) => ({ entry, local: joinPath(folder, entry.name) }));
+        local = joinPath(folder, entry.name);
       }
-      const memo: ConflictMemo = {};
-      for (const [i, { entry, local }] of locals.entries()) {
-        await runTransfer("down", entry.name, (id, ow, merge) => sftpDownload(session, id, joinRemote(dir, entry.name), local, ow, merge), { memo, remaining: locals.length - i - 1 });
-      }
+      await runTransfer("down", entry.name, (id, ow, merge) => sftpDownload(session, id, joinRemote(dir, entry.name), local, ow, merge), { memo: {}, remaining: 0 });
     } catch (e) { toast.error(sftpErrorMessage(e)); }
   };
 

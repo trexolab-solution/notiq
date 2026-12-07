@@ -48,7 +48,7 @@ russh = { version = "0.65", default-features = false, features = ["flate2", "rin
 dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
 hyper = { version = "1", features = ["server", "http1"] }
 # Several shared files as one download (already in the tree through the updater). Stored only, no compressors.
-zip = { version = "9", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"

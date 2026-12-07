@@ -872,6 +872,7 @@ pub fn run() {
         sftp_client::sftp_remove,
         sftp_client::sftp_cancel,
         sftp_client::sftp_download,
+        sftp_client::sftp_download_zip,
         sftp_client::sftp_upload,
         sftp_client::sftp_read,
         sftp_client::sftp_trash,

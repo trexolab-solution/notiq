@@ -507,35 +507,30 @@ describe("RemoteFilesPanel", () => {
     expect(calls.map((c) => c.merge)).toEqual([null, "skip"]);
   });
 
-  it("asks once for a whole download when “do this for all” is ticked, and asks each time when it is not", async () => {
-    for (const remember of [true, false]) {
-      fakeServer();
-      const base = invoke.getMockImplementation()!;
-      invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
-        if (cmd === "sftp_download" && !args.overwrite) throw "already_exists";
-        return base(cmd, args);
-      });
-      pickOpen.mockResolvedValue("C:/out");
-      await show();
-      await click(rows()[0]);
-      await act(async () => { rows()[1].dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
-      await click(button("Download"));
-      await settle();
-      let asked = 0;
-      while (document.body.textContent?.includes("already exists in this folder") && asked < 4) {
-        asked++;
-        if (remember && asked === 1) await click(document.querySelector<HTMLElement>("[role='checkbox'], input[type='checkbox']")!);
-        await click(dialogButton("Replace"));
-        await settle();
-      }
-      expect(asked).toBe(remember ? 1 : 2);
-      const overwritten = invoke.mock.calls.filter((c) => c[0] === "sftp_download" && (c[1] as Record<string, unknown>).overwrite);
-      expect(overwritten).toHaveLength(2);
-      await act(async () => root.unmount());
-      document.body.innerHTML = "";
-      invoke.mockClear();
-      host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
-    }
+  it("downloads several items as one ZIP file, and asks before replacing one already there", async () => {
+    fakeServer();
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "sftp_download_zip" && !args.overwrite) throw "already_exists";
+      if (cmd === "sftp_download_zip") return 10;
+      return base(cmd, args);
+    });
+    pickSave.mockResolvedValue("C:/out/items.zip");
+    await show();
+    await click(rows()[0]);
+    await act(async () => { rows()[1].dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+    await click(button("Download"));
+    await settle();
+    expect(pickOpen).not.toHaveBeenCalled();
+    expect(pickSave).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "alice (2 items).zip" }));
+    expect(document.body.textContent).toContain("already exists");
+    await click(dialogButton("Replace"));
+    await settle();
+    const calls = invoke.mock.calls.filter((c) => c[0] === "sftp_download_zip").map((c) => c[1] as Record<string, unknown>);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ dir: "/home/alice", local: "C:/out/items.zip", overwrite: true });
+    expect((calls[1].names as string[]).length).toBe(2);
+    expect(invoke.mock.calls.some((c) => c[0] === "sftp_download")).toBe(false);
   });
 
   it("uploads a chosen folder", async () => {

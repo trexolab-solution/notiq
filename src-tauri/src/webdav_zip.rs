@@ -137,7 +137,7 @@ fn add(root: &Path, path: PathBuf, name: String, meta: &std::fs::Metadata, depth
 }
 
 /// The ZIP form of a file time (UTC); times outside what ZIP can say are left at its zero.
-fn zip_time(time: SystemTime) -> DateTime {
+pub(crate) fn zip_time(time: SystemTime) -> DateTime {
     let seconds = time.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (days, rest) = ((seconds / 86_400) as i64, seconds % 86_400);
     // Days since 1970-01-01 to year, month, day (Howard Hinnant's civil_from_days).
