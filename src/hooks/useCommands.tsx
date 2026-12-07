@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import {
   FileText as FileIcon, FilePlus, FolderOpen, Save, Settings as SettingsIcon,
   Network as NetworkIcon, Palette, MessageSquare as ChatIcon, SquarePen, PenLine, SpellCheck, Heading,
-  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen, Puzzle,
+  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen, Puzzle, Gauge,
 } from "lucide-react";
 import type { Command } from "../components/ui/CommandPalette";
 import { guideDialog } from "../lib/guideDialog";
@@ -21,6 +21,7 @@ import { requestSyncSetup, syncSettingsRow } from "../lib/syncSurfaces";
 import { useSyncStore } from "../lib/vaultSync";
 import { runSyncNow } from "../components/layout/SyncPopover";
 import { quickToggleShare, useShareStore } from "../lib/webdavShare";
+import { serverDashboard } from "../lib/serverDashboard";
 
 interface UseCommandsDeps {
   tabs: Tab[];
@@ -96,6 +97,8 @@ export function useCommands(deps: UseCommandsDeps): () => Command[] {
         run: () => openSettings("share", "share.enabled") }] : []),
       { id: "vault:browser-extension", label: "Set up browser extension", group: "Vault", hint: "autofill chrome edge brave firefox passwords install", icon: <Puzzle size={14} />,
         run: () => extensionGuide.open() },
+      { id: "vault:server-dashboard", label: "Server dashboard", group: "Vault", hint: "ssh servers status cpu memory ram disk uptime monitor online", icon: <Gauge size={14} />,
+        run: () => serverDashboard.open() },
       { id: "help:guide", label: "Open the Guide", group: "Actions", hint: "help tutorial how to get started editor vault sync ssh terminal tunnel phone", icon: <BookOpen size={14} />,
         run: () => guideDialog.open() },
       { id: "act:settings", label: "Open Settings", group: "Actions", icon: <SettingsIcon size={14} />, trailing: "Ctrl+,", run: onOpenSettings },

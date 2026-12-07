@@ -1,7 +1,8 @@
 import {
   ArrowDownAZ, ChevronsDownUp, ChevronsUpDown, Clock, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Pencil, Star,
-  SquareArrowOutUpRight, SquareTerminal, StarOff, Tags, Trash2, Globe, History, TrendingUp, Lock, UserRound, Share2,
+  SquareArrowOutUpRight, SquareTerminal, StarOff, Tags, Trash2, Globe, History, TrendingUp, Lock, UserRound, Share2, Gauge,
 } from "lucide-react";
+import { serverDashboard } from "../../../lib/serverDashboard";
 import { getFilesPlace } from "../../../lib/vaultPrefs";
 import type { ContextMenuItem } from "../../ui/ContextMenu";
 import { NEW_ENTRY_OPTIONS, type NewEntryKind } from "../../../lib/vaultCreate";
@@ -95,7 +96,8 @@ export function buildMenu(node: TreeNode | null, sort: SortMode, h: MenuHandlers
       ? [{ type: "item" as const, label: "Open in terminal", icon: icon(<SquareTerminal size={14} />), onClick: () => h.openTerminal(node) },
         { type: "item" as const, label: "Open file manager", icon: icon(<FolderOpen size={14} />), onClick: () => h.openFiles(node) },
         { type: "item" as const, label: getFilesPlace() === "tab" ? "Open file manager in new window" : "Open file manager in a tab",
-          icon: icon(<SquareArrowOutUpRight size={14} />), onClick: () => h.openFilesElsewhere(node) }]
+          icon: icon(<SquareArrowOutUpRight size={14} />), onClick: () => h.openFilesElsewhere(node) },
+        { type: "item" as const, label: "Server dashboard", icon: icon(<Gauge size={14} />), onClick: () => serverDashboard.open() }]
       : []),
     { type: "item", label: "Rename", shortcut: "F2", icon: icon(<Pencil size={14} />), onClick: () => h.rename(node) },
     { type: "item", label: "Edit tags…", icon: icon(<Tags size={14} />), onClick: () => h.tags(node) },

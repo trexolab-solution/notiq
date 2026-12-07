@@ -11,6 +11,7 @@ import { GuideDialog } from "../ui/GuideDialog";
 import { UpdateNotice } from "../ui/UpdateNotice";
 import { ExtensionNudge } from "../ui/ExtensionNudge";
 import { ExtensionGuideDialog } from "../ui/ExtensionGuideDialog";
+import { ServerDashboard } from "../vault/ServerDashboard";
 import { SshLinkHost } from "../terminal/SshLinkHost";
 import { FileSelectionModal } from "../ui/FileSelectionModal";
 import { ToastProvider } from "../ui/Toast";
@@ -160,6 +161,7 @@ export function AppOverlays({
       <ExtensionNudge />
       <ExtensionGuideDialog />
       <SshLinkHost />
+      <ServerDashboard />
       <UpdateDialog />
       <WhatsNewDialog />
       <GuideDialog />
