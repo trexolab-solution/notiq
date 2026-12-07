@@ -325,7 +325,7 @@ describe("SshEntryEditor", () => {
 describe("SshEntryEditor layout", () => {
   for (const from of ["narrow from the start", "narrowed from very wide"] as const) {
     it(`${from}: leaving the overview section keeps its connection and stops the frequent reading`, async () => {
-      let width = from === "narrow from the start" ? 1000 : 1400;
+      let width = from === "narrow from the start" ? 800 : 1400;
       const watchers: (() => void)[] = [];
       vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { watchers.push(cb); } observe() {} disconnect() {} unobserve() {} });
       vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
@@ -336,13 +336,13 @@ describe("SshEntryEditor layout", () => {
       const calls = (cmd: string) => invoke.mock.calls.filter((c) => c[0] === cmd).length;
       const section = (name: string) => [...q("[data-section-nav]")!.querySelectorAll("button")].find((b) => b.textContent === name)!;
       await render();
-      if (width === 1000) await click(section("Server overview"));
+      if (width === 800) await click(section("Server overview"));
       else { /* docked: already in view */ }
       await act(async () => { await vi.advanceTimersByTimeAsync(700); }); // it connects by itself
       expect(calls("server_overview_open")).toBe(1);
       if (width === 1400) {
-        // Narrowing leaves the form on another section, so the overview is no longer in view.
-        width = 1000;
+        // Narrowing to one column leaves the form on another section, so the overview is no longer in view.
+        width = 800;
         await act(async () => { watchers.forEach((w) => w()); });
         await flush();
       } else {
@@ -357,21 +357,29 @@ describe("SshEntryEditor layout", () => {
     });
   }
 
-  it("very wide: the server overview stays in the right column, beside any section, and survives a resize", async () => {
+  it("wide: the server overview stays in the right column, beside any section, and survives a resize", async () => {
     let width = 1400;
     const watchers: (() => void)[] = [];
     vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { watchers.push(cb); } observe() {} disconnect() {} unobserve() {} });
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     await render();
     const overview = () => q("[data-overview-skeleton], [data-overview-idle]")!.parentElement!;
-    const rail = () => [...q("[data-section-nav=rail]")!.querySelectorAll("button")].map((b) => b.textContent);
+    const rail = () => [...q("[data-section-nav]")!.querySelectorAll("button")].map((b) => b.textContent);
     expect(q("aside [data-dock]")!.contains(overview())).toBe(true);
     expect(rail()).not.toContain("Server overview");
     expect(overview().closest("[hidden]")).toBeNull();
     const node = overview();
 
-    // Narrower: it becomes a section again, as the same element (not mounted anew).
+    // Still in the right column when the window is narrower, with that column narrower too.
     width = 1000;
+    await act(async () => { watchers.forEach((w) => w()); });
+    await flush();
+    expect(q("aside [data-dock]")!.contains(node)).toBe(true);
+    expect(q("aside")!.className).toContain("w-72");
+    expect(rail()).not.toContain("Server overview");
+
+    // One column: it becomes a section again, as the same element (not mounted anew).
+    width = 800;
     await act(async () => { watchers.forEach((w) => w()); });
     await flush();
     expect(rail()).toContain("Server overview");
@@ -405,7 +413,8 @@ describe("SshEntryEditor layout", () => {
     expect(side.textContent).toContain("ssh root@srv.example.com");
     expect(q("[data-form-bar]")).toBeNull();
     expect(document.querySelectorAll('button[aria-label="Open in terminal"]')).toHaveLength(1);
-    expect([...q("[data-section-nav=rail]")!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Connection", "Sign in", "Server overview", "Custom fields", "Advanced", "Attachments"]);
+    expect([...q("[data-section-nav=rail]")!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Connection", "Sign in", "Custom fields", "Advanced", "Attachments"]);
+    expect(side.querySelector("[data-dock]")!.textContent).not.toBe(""); // the server overview, beside the form
     expect(q("[data-section-nav=tabs]")).toBeNull();
     expect(q("[data-panel=connection] [data-status]")!.textContent).toBe("Ready to connect");
   });

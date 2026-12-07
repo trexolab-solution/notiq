@@ -357,13 +357,13 @@ export interface FormPanel extends NavItem {
   /** The section's content: one or more `Section` cards. */
   content: React.ReactNode;
   /**
-   * When the form is very wide, this panel leaves the sections and stays in the column on the right, in view
-   * beside whichever section is open. Narrower, it is a section like the others.
+   * While the form has its column on the right, this panel leaves the sections and stays there, in view beside
+   * whichever section is open. Narrower (one column, sections as tabs), it is a section like the others.
    */
   dock?: boolean;
 }
 
-/** From this width there is room for a docked panel beside the form. */
+/** From this width the column on the right (with a docked panel in it) gets its full width. */
 export const DOCK_WIDTH = 1100;
 
 /**
@@ -382,7 +382,10 @@ export function SectionedForm({ header, panels, side, footer }: {
 }) {
   const [shellRef, wide] = useWide(900);
   const docked = panels.find((p) => p.dock);
-  const roomy = useIsAtLeast(shellRef, DOCK_WIDTH) && !!docked;
+  // The docked panel sits in the right column whenever there is one: hiding it among the sections as soon as the
+  // window narrowed a little made it look gone. The column is narrower until there is room for its full width.
+  const spacious = useIsAtLeast(shellRef, DOCK_WIDTH);
+  const roomy = wide && !!docked;
   /** Where the docked panel goes now: the column on the right, or its place among the sections. */
   const [sideSlot, setSideSlot] = useState<HTMLElement | null>(null);
   const [sectionSlot, setSectionSlot] = useState<HTMLElement | null>(null);
@@ -410,7 +413,7 @@ export function SectionedForm({ header, panels, side, footer }: {
   const sideBox = side?.(wide) ?? null;
   return (
     <div ref={shellRef} className="min-h-full">
-      <div className={wide ? `${roomy ? "max-w-[96rem]" : "max-w-6xl"} mx-auto px-6 py-8 flex flex-col gap-6 text-[var(--color-text)]` : `${formColumn} min-h-full`}>
+      <div className={wide ? `${roomy && spacious ? "max-w-[96rem]" : "max-w-6xl"} mx-auto px-6 py-8 flex flex-col gap-6 text-[var(--color-text)]` : `${formColumn} min-h-full`}>
         {header}
         {!wide && <SectionNav items={nav} value={current} onChange={setPicked} vertical={false} />}
         <div className={wide ? `flex items-start ${roomy ? "gap-6" : "gap-8"}` : "contents"}>
@@ -429,7 +432,7 @@ export function SectionedForm({ header, panels, side, footer }: {
           </div>
           {roomy ? (
             // Scrolls on its own when it is taller than the window, so it stays beside the form.
-            <aside aria-label="Summary" className="sticky top-16 w-[24rem] shrink-0 flex flex-col gap-4 max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <aside aria-label="Summary" className={`sticky top-16 ${spacious ? "w-[24rem]" : "w-72"} shrink-0 flex flex-col gap-4 max-h-[calc(100vh-6rem)] overflow-y-auto`}>
               {sideBox}
               <div ref={setSideSlot} data-dock="" />
             </aside>
