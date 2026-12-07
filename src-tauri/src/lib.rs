@@ -21,6 +21,7 @@ mod ssh_keygen; // 0.9.9 generate an SSH key in the entry form
 mod ssh_config_file; // the user's SSH config: the blocks Notiq adds when asked
 pub mod ssh_terminal; // use a vault SSH entry from your own terminal
 #[cfg(desktop)]
+mod local_list; // this PC beside the server in the file manager
 mod sftp_client; // 0.10.0 remote file manager over SFTP (built in)
 #[cfg(desktop)]
 mod server_overview; // server overview (CPU, memory, disks) in the SSH entry form
@@ -873,6 +874,9 @@ pub fn run() {
         sftp_client::sftp_cancel,
         sftp_client::sftp_download,
         sftp_client::sftp_download_zip,
+        local_list::local_list,
+        local_list::local_roots,
+        local_list::local_home,
         sftp_client::sftp_upload,
         sftp_client::sftp_read,
         sftp_client::sftp_trash,

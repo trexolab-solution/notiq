@@ -35,6 +35,9 @@ import { remoteMenuItems } from "./panel/remoteMenu";
 import { useSftpSession } from "./panel/useSftpSession";
 import { useTransfers, type ConflictMemo } from "./panel/useTransfers";
 import { RemoteListSkeleton, useDelayed } from "./RemoteSkeleton";
+import { LocalPane } from "./LocalPane";
+import { formatBytes } from "../../lib/vaultBackup";
+import { joinLocal, planSync, remoteLister, type SyncPlan } from "../../lib/localFiles";
 import type { MoveChoice, Prompt } from "./panel/types";
 import { LockCurtain } from "../vault/LockCurtain";
 import { useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
@@ -123,6 +126,11 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const [trashTick, setTrashTick] = useState(0);
   /** The items being dragged (to move them into a folder). */
   const [dragNames, setDragNames] = useState<string[] | null>(null);
+  /** This PC beside the server, and what a "Sync to server" would upload (asked before it starts). */
+  const [dual, setDualState] = useState(() => getFilesPrefs().dualPane);
+  const setDual = (v: boolean) => { setDualState(v); setFilesPrefs({ dualPane: v }); };
+  const [localTick, setLocalTick] = useState(0);
+  const [syncPlan, setSyncPlan] = useState<(SyncPlan & { from: string; to: string }) | null>(null);
   /** Items being deleted right now (they fade out with a red wash), and items that just arrived or were copied (a glow). */
   const [pendingDel, setPendingDel] = useState<ReadonlySet<string>>(() => new Set());
   const [flash, setFlash] = useState<ReadonlySet<string>>(() => new Set());
@@ -263,11 +271,20 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   };
 
   /** Downloads: one file asks where to save it, one folder the folder to save it in, and several items go into one ZIP. */
-  const download = async (items: RemoteEntry[]) => {
+  const download = async (items: RemoteEntry[], into?: string) => {
     const list = items.filter((e) => e.kind !== "other");
     if (!ready || list.length === 0) return;
     const session = sid.current, dir = pathRef.current;
     try {
+      if (into) {
+        // Into this PC's open folder (the two-pane view): each item as itself, asking once per batch about names already there.
+        const memo: ConflictMemo = {};
+        for (const [i, entry] of list.entries()) {
+          await runTransfer("down", entry.name, (id, ow, merge) => sftpDownload(session, id, joinRemote(dir, entry.name), joinLocal(into, entry.name), ow, merge), { memo, remaining: list.length - i - 1 });
+        }
+        setLocalTick((n) => n + 1);
+        return;
+      }
       if (list.length > 1) {
         const dest = await pickSave({ title: `Save ${list.length} items as a ZIP file`, defaultPath: zipDownloadName(dir, list.length), filters: [{ name: "ZIP archive", extensions: ["zip"] }] });
         if (!dest || lockedRef.current) return;
@@ -409,6 +426,31 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     }
     toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy files in File Explorer, copy an image, or cut items here first.");
   };
+  /** "Sync to server": compare this PC's folder with the open one, then ask before uploading what is new or changed. */
+  const startSync = async (localDir: string) => {
+    const to = pathRef.current, session = sid.current;
+    try {
+      setWorking("Comparing the folders…");
+      const plan = await planSync(localDir, to, { includeHidden: showHidden, listRemote: remoteLister(session) });
+      if (session !== sid.current) return;
+      if (!plan.items.length) { toast.success(`Already in sync: nothing new or changed in ${localDir}.`); return; }
+      setSyncPlan({ ...plan, from: localDir, to });
+    } catch (e) { toast.error(sftpErrorMessage(e)); }
+    finally { setWorking(""); }
+  };
+  const runSync = async (plan: SyncPlan & { to: string }) => {
+    setSyncPlan(null);
+    const session = sid.current;
+    const uploaded: string[] = [];
+    for (const it of plan.items) {
+      if (session !== sid.current || lockedRef.current) return;
+      const ok = await runTransfer("up", it.rel, (id) => sftpUpload(session, id, it.local, it.remote, it.kind === "changed-file", it.kind === "new-dir" ? "skip" : undefined))
+        .then(() => true, () => false);
+      if (ok && !it.rel.includes("/")) uploaded.push(it.rel);
+    }
+    if (session === sid.current && pathRef.current === plan.to) void load(plan.to, session).then(() => flashItems(uploaded));
+  };
+
   // Ctrl+V: the web view hands over what was copied (images and files). A key handler can't see it, so this is a paste event.
   const onPasteEvent = (e: React.ClipboardEvent) => {
     if (viewing) return;
@@ -514,6 +556,20 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
             )}
             {phase === "failed" && <ConnectFailed failure={failure} onRetry={(trust) => void connect(trust)} />}
             {ready && (
+              <div className="flex flex-1 min-h-0">
+              {dual && (
+                <div className="flex w-[42%] min-w-[16rem] max-w-[40rem] shrink-0 flex-col border-r border-[var(--color-border)]">
+                  <LocalPane showHidden={showHidden} sort={sort} refreshKey={localTick}
+                             onUpload={(paths) => void upload(paths)}
+                             onDropUpload={(paths, folder) => {
+                               const f = folder ? shown.find((e) => e.name === folder && e.kind === "dir") : undefined;
+                               void upload(paths, f ? joinRemote(pathRef.current, f.name) : undefined);
+                             }}
+                             canDownload={pickedFiles.length > 0} onDownloadHere={(d) => void download(pickedFiles, d)}
+                             onSync={(d) => void startSync(d)} />
+                </div>
+              )}
+              <div className="flex flex-col flex-1 min-w-0 min-h-0" data-remote-side="">
               <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragNames(null)}>
                 <ConnectionBanner link={link} onReconnect={() => void reconnect()} />
                 <RemotePathBar nav={nav} path={path} loading={loading || !!working} editingPath={editingPath} onEditingPath={setEditingPath}
@@ -529,7 +585,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                                       onRename={() => setPrompt({ kind: "rename", entry: picked[0] })}
                                       onPermissions={() => setPrompt({ kind: "perms", entry: picked[0] })}
                                       onDelete={() => askDelete(picked)} onToggleHidden={() => setShowHidden((v) => !v)}
-                                      onView={setView} onPopOut={onPopOut}
+                                      onView={setView} onPopOut={onPopOut} dual={dual} onToggleDual={() => setDual(!dual)}
                                       onOpenTerminal={onOpenTerminal && (() => onOpenTerminal({ path: target.path, auth: target.auth, title }))} />
 
                 {/* While an action runs the list is dimmed (still scrollable); a second action is ignored until it ends. */}
@@ -553,6 +609,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                   )}
                 </DragOverlay>
               </DndContext>
+              </div>
+              </div>
             )}
             <RemoteTransfers items={transfers}
                              onCancel={(id) => void sftpCancel(id)}
@@ -604,6 +662,12 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
         <ConfirmDialog title={deleteTitle(deleting)} message={deleteMessage(deleting, title)}
                        detail={`Location: ${path}`} icon="danger" danger confirmLabel="Delete permanently"
                        onConfirm={() => removeEntries(deleting)} onCancel={() => setDeleting(null)} />
+      )}
+      {syncPlan && (
+        <ConfirmDialog title="Sync to server?"
+                       message={`Upload ${syncPlan.items.length === 1 ? "1 item" : `${syncPlan.items.length} items`} (${formatBytes(syncPlan.bytes)}) from ${syncPlan.from} to ${syncPlan.to}. Nothing on the server is deleted.${syncPlan.same ? ` ${syncPlan.same} unchanged ${syncPlan.same === 1 ? "file is" : "files are"} skipped.` : ""}${syncPlan.truncated ? " The folder is very large: only the first 5,000 files were compared." : ""}`}
+                       detail={syncPlan.items.slice(0, 40).map((i) => `${i.kind === "changed-file" ? "Changed" : "New"}: ${i.rel}${i.kind === "new-dir" ? "/" : ""}`).join("\n") + (syncPlan.items.length > 40 ? `\n…and ${syncPlan.items.length - 40} more` : "")}
+                       confirmLabel="Upload" onConfirm={() => void runSync(syncPlan)} onCancel={() => setSyncPlan(null)} />
       )}
       {replace && <ReplaceDialog replace={replace} onDone={() => setReplace(null)} />}
       {moveConflict && <MoveConflictDialog moveConflict={moveConflict} applyAll={applyAll} onDone={() => setMoveConflict(null)} />}

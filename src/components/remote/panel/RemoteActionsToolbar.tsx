@@ -1,4 +1,4 @@
-import { ClipboardPaste, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, SquareTerminal, Trash2, Upload } from "lucide-react";
+import { ClipboardPaste, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, SquareTerminal, Trash2, Upload, Columns2 } from "lucide-react";
 import { RowIconButton } from "../../vault/ListEditor";
 import { ViewSwitcher } from "../ViewSwitcher";
 import type { FilesView } from "../../../lib/filesPrefs";
@@ -7,7 +7,7 @@ import type { RemoteEntry } from "../../../lib/sftp";
 /** The "File actions" toolbar: upload / download, new, cut / paste, rename / permissions / delete, and view options. */
 export function RemoteActionsToolbar({
   picked, pickedFiles, trashOn, showHidden, view, onUpload, onUploadFolder, onDownload, onNewFolder, onNewFile,
-  onCut, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut, onOpenTerminal,
+  onCut, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut, onOpenTerminal, dual, onToggleDual,
 }: {
   picked: RemoteEntry[];
   pickedFiles: RemoteEntry[];
@@ -28,6 +28,9 @@ export function RemoteActionsToolbar({
   onView: (v: FilesView) => void;
   onPopOut?: () => void;
   onOpenTerminal?: () => void;
+  /** This PC beside the server (two panes). */
+  dual?: boolean;
+  onToggleDual?: () => void;
 }) {
   return (
     <div className="rf-gutter flex flex-wrap items-center gap-0.5 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
@@ -60,6 +63,8 @@ export function RemoteActionsToolbar({
         </>}
         <RowIconButton label={showHidden ? "Hide dot files" : "Show dot files"} icon={showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
                        pressed={showHidden} onClick={onToggleHidden} />
+        {onToggleDual && <RowIconButton label={dual ? "Hide this PC" : "Show this PC beside the server"} tooltip={dual ? "Hide this PC" : "This PC beside the server: upload, download and sync between them"}
+                                        icon={<Columns2 size={15} />} pressed={!!dual} onClick={onToggleDual} />}
         <ViewSwitcher view={view} onView={onView} />
         {onPopOut && <RowIconButton label="Open in new window" icon={<SquareArrowOutUpRight size={15} />} onClick={onPopOut} />}
       </div>

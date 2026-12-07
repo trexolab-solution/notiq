@@ -51,6 +51,8 @@ function fakeServer() {
       case "sftp_read": return { data: btoa("hello"), mtime: 1_700_000_000 };
       case "sftp_write": return 1_700_000_001;
       case "sftp_remove": return undefined;
+      case "local_list": return { path: "C:/work", parent: "C:/", entries: [{ name: "site", kind: "dir", size: 0, mtime: 1, hidden: false }, { name: "a.txt", kind: "file", size: 3, mtime: 1, hidden: false }] };
+      case "local_roots": return ["C:/"];
       default: return undefined;
     }
   });
@@ -118,6 +120,29 @@ describe("RemoteFilesPanel", () => {
     expect(invoke).toHaveBeenCalledWith("sftp_trash", expect.objectContaining({ path: "/home/alice/notes.txt" }));
     expect(invoke).not.toHaveBeenCalledWith("sftp_remove", expect.anything());
     expect(document.body.textContent).not.toContain("permanently");
+  });
+
+  it("shows this PC beside the server: upload from it, and download the server's selection into it", async () => {
+    fakeServer();
+    await show();
+    expect(document.querySelector("[data-local-pane]")).toBeNull();
+    await click(button("Show this PC beside the server"));
+    await settle();
+    const pane = document.querySelector<HTMLElement>("[data-local-pane]")!;
+    expect(pane.textContent).toContain("a.txt");
+    expect(JSON.parse(localStorage.getItem("pref:filesPrefs") ?? "{}").dualPane).toBe(true);
+    // Upload what is picked here.
+    await click(pane.querySelector<HTMLElement>('[data-local-name="a.txt"]')!);
+    await click(button("Upload the selected items to the server's open folder"));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("sftp_upload", expect.objectContaining({ local: "C:/work/a.txt", remote: "/home/alice/a.txt" }));
+    // Download the server's selection into this PC's folder: no dialog, each item as itself.
+    await click(rows()[1]);
+    await click(button("Download the server's selected items into this folder"));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("sftp_download", expect.objectContaining({ remote: "/home/alice/notes.txt", local: "C:/work/notes.txt" }));
+    expect(pickSave).not.toHaveBeenCalled();
+    localStorage.removeItem("pref:filesPrefs");
   });
 
   it("shows a skeleton of the list while a slow folder loads, and none for a fast one", async () => {

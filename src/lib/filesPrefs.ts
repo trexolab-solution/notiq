@@ -31,10 +31,12 @@ export interface FilesPrefs {
   /** The text editor: wrap long lines, and its font size. */
   editorWrap: boolean;
   editorFontSize: number;
+  /** This PC's folders beside the server's (two panes). */
+  dualPane: boolean;
 }
 
 export const DEFAULT_FILES_PREFS: FilesPrefs = {
-  showHidden: false, view: "list", gridSize: "medium", sortKey: "name", sortDesc: false, openAction: "open", useTrash: true, confirmDelete: true, editorWrap: true, editorFontSize: 13,
+  showHidden: false, view: "list", gridSize: "medium", sortKey: "name", sortDesc: false, openAction: "open", useTrash: true, confirmDelete: true, editorWrap: true, editorFontSize: 13, dualPane: false,
 };
 
 export const EDITOR_FONT_MIN = 10;
@@ -60,6 +62,7 @@ export function sanitizeFilesPrefs(raw: unknown): FilesPrefs {
     confirmDelete: bool(o.confirmDelete, d.confirmDelete),
     editorWrap: bool(o.editorWrap, d.editorWrap),
     editorFontSize: size,
+    dualPane: bool(o.dualPane, d.dualPane),
   };
 }
 
