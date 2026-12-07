@@ -12,6 +12,7 @@ import { UpdateNotice } from "../ui/UpdateNotice";
 import { ExtensionNudge } from "../ui/ExtensionNudge";
 import { ExtensionGuideDialog } from "../ui/ExtensionGuideDialog";
 import { ServerDashboard } from "../vault/ServerDashboard";
+import { ExpiryReminder } from "../vault/ExpiryReminder";
 import { SshLinkHost } from "../terminal/SshLinkHost";
 import { FileSelectionModal } from "../ui/FileSelectionModal";
 import { ToastProvider } from "../ui/Toast";
@@ -162,6 +163,7 @@ export function AppOverlays({
       <ExtensionGuideDialog />
       <SshLinkHost />
       <ServerDashboard />
+      <ExpiryReminder />
       <UpdateDialog />
       <WhatsNewDialog />
       <GuideDialog />

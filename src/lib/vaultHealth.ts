@@ -3,7 +3,8 @@ import { ERR_LOCKED, vaultList, vaultReadFile } from "./vault";
 import { normRel, toFull } from "./vaultTree";
 import { hostOf, LOGIN_EXT, loginUrls, parseLogin, type LoginEntry } from "./loginEntry";
 import { COMMON_PASSWORDS } from "./commonPasswords";
-import { CERT_EXT, entryExpiry, type Expiry } from "./certEntry";
+import type { Expiry } from "./certEntry";
+import { expiryOf, isExpiringKind, type ExpiringKind } from "./entryExpiry";
 import { parseSecret } from "./secretEntry";
 
 /**
@@ -219,28 +220,28 @@ export function itemsWithIssue(report: HealthReport, issue: HealthIssue | null):
   return list.sort((a, b) => w(b) - w(a) || a.title.localeCompare(b.title));
 }
 
-// ─── Certificates ─────────────────────────────────────────────────────────────
+// ─── Expiring entries ─────────────────────────────────────────────────────────
 
-export interface CertAttention { rel: string; path: string; title: string; expiry: Expiry }
+export interface ExpiryAttention { rel: string; path: string; title: string; kind: ExpiringKind; expiry: Expiry }
 
 /**
- * Certificate entries that have expired or expire soon, the earliest first. Uses only what each entry already says
- * (the details read from its files): no file is opened. Stops with ERR_LOCKED once locked.
+ * Certificates, payment cards and licenses that have expired or expire soon, the earliest first. Uses only what each
+ * entry already says (a certificate's details read from its files): no file is opened. Stops with ERR_LOCKED once locked.
  */
-export async function certificatesNeedingAttention(isUnlocked: () => boolean, now = Date.now()): Promise<CertAttention[]> {
+export async function entriesNeedingAttention(isUnlocked: () => boolean, now = Date.now()): Promise<ExpiryAttention[]> {
   if (!isUnlocked()) throw ERR_LOCKED;
   const root = await ensureVaultDir();
-  const items = (await vaultList()).filter((i) => !i.dir && i.ext === CERT_EXT);
-  const found: CertAttention[] = [];
+  const items = (await vaultList()).filter((i) => !i.dir && !i.trashed_at && isExpiringKind(i.ext));
+  const found: ExpiryAttention[] = [];
   for (const it of items) {
     if (!isUnlocked()) throw ERR_LOCKED;
     const path = toFull(root, it.rel);
     try {
       const file = await vaultReadFile(path);
-      if (file.ext !== CERT_EXT) continue;
-      const entry = parseSecret(CERT_EXT, file.content);
-      const expiry = entryExpiry(entry, now);
-      if (expiry && expiry.state !== "ok") found.push({ rel: normRel(it.rel), path, title: entry.title || displayTitle(it.rel), expiry });
+      if (!isExpiringKind(file.ext)) continue;
+      const entry = parseSecret(file.ext, file.content);
+      const expiry = expiryOf(file.ext, entry, now);
+      if (expiry && expiry.state !== "ok") found.push({ rel: normRel(it.rel), path, title: entry.title || displayTitle(it.rel), kind: file.ext, expiry });
     } catch { /* an entry that can't be read has no date to warn about */ }
   }
   return found.sort((a, b) => a.expiry.atMs - b.expiry.atMs || a.title.localeCompare(b.title));

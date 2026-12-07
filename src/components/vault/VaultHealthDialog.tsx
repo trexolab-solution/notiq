@@ -6,7 +6,7 @@ import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { useVaultStore } from "../../store/vaultStore";
 import { vaultErrorMessage } from "../../lib/vault";
 import {
-  analyzeHealth, applyBreaches, certificatesNeedingAttention, type CertAttention, HEALTH_ISSUES, itemsWithIssue, OLD_AFTER_DAYS, readAllLogins, type HealthIssue, type HealthReport,
+  analyzeHealth, applyBreaches, entriesNeedingAttention, type ExpiryAttention, HEALTH_ISSUES, itemsWithIssue, OLD_AFTER_DAYS, readAllLogins, type HealthIssue, type HealthReport,
 } from "../../lib/vaultHealth";
 import { BreachCheckError, checkBreaches } from "../../lib/vaultBreach";
 import { getBreachCheck, setBreachCheck } from "../../lib/vaultPrefs";
@@ -14,6 +14,7 @@ import { Toggle } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
 import { openEntry } from "./sidebar/actions";
 import { ExpiryNotice } from "./CertDetailsPanel";
+import { EXPIRING_LABEL } from "../../lib/entryExpiry";
 import { requestEntryFocus } from "../../lib/entryFocus";
 import { toFull } from "../../lib/vaultTree";
 
@@ -42,7 +43,7 @@ export function VaultHealthDialog({ onClose }: { onClose: () => void }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HealthIssue | null>(null);
-  const [certs, setCerts] = useState<CertAttention[]>([]);
+  const [certs, setCerts] = useState<ExpiryAttention[]>([]);
   const run = useRef(0);
   const breachOnRef = useRef(breachOn);
   breachOnRef.current = breachOn;
@@ -56,7 +57,7 @@ export function VaultHealthDialog({ onClose }: { onClose: () => void }) {
         if (my === run.current) setProgress({ done, total });
       });
       const rep = await analyzeHealth(logins);
-      const expiring = await certificatesNeedingAttention(isUnlocked);
+      const expiring = await entriesNeedingAttention(isUnlocked);
       if (my !== run.current) return;
       setRoot(r); setBase(rep); setCerts(expiring); setBreaches(null); setProgress(null);
       if (breachOnRef.current) {
@@ -130,14 +131,14 @@ export function VaultHealthDialog({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
               {certs.length > 0 && (
-                <section aria-label="Certificates that need attention" className="shrink-0 rounded-lg border border-[var(--color-border)]">
-                  <h3 className="px-3 pt-2 text-xs font-medium">Certificates that need attention</h3>
+                <section aria-label="Expired or expiring soon" className="shrink-0 rounded-lg border border-[var(--color-border)]">
+                  <h3 className="px-3 pt-2 text-xs font-medium">Expired or expiring soon</h3>
                   <ul className="max-h-28 overflow-auto">
                     {certs.map((c) => (
                       <li key={c.rel}>
                         <button type="button" onClick={() => { void openEntry(root, c.rel); onClose(); }}
                                 className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--color-bg-tertiary)]">
-                          <span className="min-w-0 truncate font-medium">{c.title}</span>
+                          <span className="min-w-0 truncate"><span className="font-medium">{c.title}</span> <span className="text-[var(--color-text-muted)]">· {EXPIRING_LABEL[c.kind]}</span></span>
                           <ExpiryNotice expiry={c.expiry} />
                         </button>
                       </li>
