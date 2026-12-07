@@ -4,7 +4,7 @@
  * any other text only in the editor. The preview follows what is typed, saved or not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const invoke = vi.fn(async (_c: string, _a?: unknown): Promise<unknown> => null);
@@ -151,5 +151,77 @@ describe("RemoteFileViewer", () => {
     await act(async () => { (q("[role=region]") as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true })); });
     await flush();
     expect(invoke).toHaveBeenCalledWith("sftp_write", expect.objectContaining({ path: "/home/me/README.md", text: "# New\n" }));
+  });
+
+  describe("gallery navigation", () => {
+    const names = ["README.md", "data.csv", "notes.txt"];
+    const Host = ({ start }: { start: string }) => {
+      const [name, setName] = useState(start);
+      return <RemoteFileViewer session={1} path={`/home/me/${name}`} name={name} siblings={names} onNavigate={setName}
+                               onClose={onClose} onDownload={() => {}} onSaved={() => {}} />;
+    };
+    const mount = async (start: string) => {
+      invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+        if (cmd === "sftp_read") return { data: b64(files[(args as { path: string }).path] ?? ""), mtime: 1, size: 10 };
+        return null;
+      });
+      await act(async () => { root.render(<Host start={start} />); });
+      await flush(); await flush();
+    };
+    const key = async (k: string, opts: KeyboardEventInit = {}, target?: Element) => {
+      await act(async () => { (target ?? (q("[role=region]") as HTMLElement)).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...opts })); });
+      await flush(); await flush();
+    };
+    const title = () => q("[role=region]")!.getAttribute("aria-label");
+
+    it("shows the position and steps with the buttons and the arrow keys", async () => {
+      await mount("README.md");
+      expect(document.body.textContent).toContain("1 / 3");
+      await click(document.querySelector("[aria-label='Next file']")!);
+      expect(title()).toBe("Viewing data.csv");
+      expect(document.body.textContent).toContain("2 / 3");
+      await key("ArrowRight");
+      expect(title()).toBe("Viewing notes.txt");
+      await key("Home");
+      expect(title()).toBe("Viewing README.md");
+      await key("End");
+      expect(title()).toBe("Viewing notes.txt");
+      await key("ArrowLeft");
+      expect(title()).toBe("Viewing data.csv");
+    });
+
+    it("plain arrows do not step while the editor is focused; Alt+arrow does", async () => {
+      await mount("notes.txt");
+      const ed = q("[data-testid=editor]")!;
+      await key("ArrowLeft", {}, ed);
+      expect(title()).toBe("Viewing notes.txt");
+      await key("ArrowLeft", { altKey: true }, ed);
+      expect(title()).toBe("Viewing data.csv");
+    });
+
+    it("asks before leaving unsaved edits, and stays if kept", async () => {
+      await mount("notes.txt");
+      await act(async () => {
+        const t = q("[data-testid=editor]") as HTMLTextAreaElement;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(t, "changed");
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await key("ArrowRight");
+      expect(title()).toBe("Viewing notes.txt");
+      await click(document.querySelector("[aria-label='Next file']")!);
+      expect(document.body.textContent).toContain("Discard unsaved changes?");
+      expect(title()).toBe("Viewing notes.txt");
+      await click(button("Keep editing"));
+      expect(title()).toBe("Viewing notes.txt");
+      await click(document.querySelector("[aria-label='Next file']")!);
+      await click(button("Discard changes"));
+      expect(title()).toBe("Viewing README.md");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("has no navigation for a lone file", async () => {
+      await open("/home/me/notes.txt");
+      expect(document.querySelector("[aria-label='Next file']")).toBeNull();
+    });
   });
 });

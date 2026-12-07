@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
 import { DialogButton } from "../ui/Dialog";
 import { RowIconButton } from "../vault/ListEditor";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -14,7 +14,7 @@ import { getLanguageFromPath } from "../../lib/language";
 import { isLightTheme } from "../../lib/themes";
 import {
   bytesFromBase64, decodeText, imageMime, isPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_TEXT_BYTES, sftpErrorMessage, sftpRead, sftpWrite,
-  SFTP_CHANGED, SFTP_TOO_BIG,
+  SFTP_CHANGED, SFTP_TOO_BIG, type RemoteFileData,
 } from "../../lib/sftp";
 
 // Monaco is big; it loads the first time a text file is opened.
@@ -39,14 +39,24 @@ interface Props {
   onSaved: () => void;
   /** The vault is locked: the viewer's own questions wait (they would show above the lock curtain). */
   locked?: boolean;
+  /** The names of the files in this folder, in the order the folder shows them (folders left out); enables previous / next. */
+  siblings?: string[];
+  /** Open another file of the folder (called after any unsaved-changes question was answered). */
+  onNavigate?: (name: string) => void;
 }
+
+/** The preloaded neighbours kept at a time. */
+const CACHE_MAX = 4;
+/** Where the focus is typing or choosing: the arrow keys belong to it, not to the gallery. */
+const ownsArrows = (t: EventTarget | null) =>
+  t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable=true], [role=radio], .monaco-editor");
 
 /**
  * Opens a remote file inside the file manager: pictures and PDFs are shown, text is edited in the editor and saved straight
  * back to the server. A Markdown file also opens as a page (Edit / Preview) and a CSV or TSV file as a table (Text /
  * Table); the preview follows what is typed, saved or not. Anything else (binary, too big) says so and offers the download.
  */
-export function RemoteFileViewer({ session, path, name, onClose, onDownload, onSaved, locked = false }: Props) {
+export function RemoteFileViewer({ session, path, name, onClose, onDownload, onSaved, locked = false, siblings, onNavigate }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState("");
@@ -54,6 +64,12 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   /** True from a successful save until the next edit, for the "All changes saved" status. */
   const [justSaved, setJustSaved] = useState(false);
   const [confirm, setConfirm] = useState<"discard" | "overwrite" | null>(null);
+  /** Where to go once "Discard changes" is confirmed: back to the folder (null) or to another file. */
+  const pendingNav = useRef<string | null>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
+  const seq = useRef(0);
+  /** Files read ahead (the neighbours of the open one), by path, so stepping to a picture is instant. */
+  const cache = useRef(new Map<string, Promise<RemoteFileData>>());
   const mtime = useRef<number | null>(null);
   const urlRef = useRef<string | null>(null);
 
@@ -68,11 +84,21 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   const previewing = kind != null && view === "preview";
   const prefs = useMemo(() => getFilesPrefs(), []);
 
-  const load = useCallback(async () => {
+  const idx = siblings ? siblings.indexOf(name) : -1;
+  const count = siblings?.length ?? 0;
+  const canNav = !!onNavigate && idx >= 0 && count > 1;
+  const dirOf = path.slice(0, path.length - name.length);
+
+  const load = useCallback(async (fresh = false) => {
+    const mine = ++seq.current;
     setLoaded({ kind: "loading" });
+    setView("preview"); setJustSaved(false);
     if (urlRef.current) { URL.revokeObjectURL(urlRef.current); urlRef.current = null; }
     try {
-      const r = await sftpRead(session, path, limit);
+      const hit = fresh ? undefined : cache.current.get(path);
+      cache.current.delete(path);
+      const r = await (hit ?? sftpRead(session, path, limit));
+      if (mine !== seq.current) return;
       const bytes = bytesFromBase64(r.data);
       if (pdf) {
         // The system's own PDF viewer shows it (pages, zoom, search, print), from a blob address made here.
@@ -93,6 +119,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
       setDraft(text); setSaved(text);
       setLoaded({ kind: "text", text, mtime: r.mtime });
     } catch (e) {
+      if (mine !== seq.current) return;
       const m = sftpErrorMessage(e);
       setLoaded({ kind: "unsupported", why: m === SFTP_TOO_BIG
         ? `This file is too large to open here (the limit is ${formatBytes(limit)}). Download it instead.` : m });
@@ -103,6 +130,24 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
     void load();
     return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
   }, [load]);
+
+  // Read the neighbouring pictures ahead, so ← / → shows them at once.
+  const loadedKind = loaded.kind;
+  useEffect(() => {
+    if (!canNav || loadedKind !== "image") return;
+    for (const d of [1, -1]) {
+      const n = siblings![(idx + d + count) % count];
+      const p = dirOf + n;
+      if (n === name || cache.current.has(p) || !imageMime(n)) continue;
+      const pr = sftpRead(session, p, MAX_IMAGE_BYTES);
+      pr.catch(() => cache.current.delete(p));
+      cache.current.set(p, pr);
+      while (cache.current.size > CACHE_MAX) cache.current.delete(cache.current.keys().next().value!);
+    }
+  }, [canNav, loadedKind, idx, count, siblings, dirOf, name, session]);
+
+  // A new file takes the focus, so the keys keep working after a step (and the editor, if it opens, can take it from here).
+  useEffect(() => { regionRef.current?.focus({ preventScroll: true }); }, [path]);
 
   const save = useCallback(async (force = false) => {
     if (loaded.kind !== "text" || saving) return;
@@ -118,23 +163,45 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
     } finally { setSaving(false); }
   }, [loaded.kind, saving, session, path, draft, name, onSaved]);
 
-  const close = () => { if (dirty) setConfirm("discard"); else onClose(); };
+  const close = () => { if (dirty) { pendingNav.current = null; setConfirm("discard"); } else onClose(); };
+  /** Step to the previous / next file (wrapping round), or jump to the first / last; unsaved edits are asked about first. */
+  const go = (to: "prev" | "next" | "first" | "last") => {
+    if (!canNav) return;
+    const i = to === "first" ? 0 : to === "last" ? count - 1 : (idx + (to === "next" ? 1 : -1) + count) % count;
+    const n = siblings![i];
+    if (n === name) return;
+    if (dirty) { pendingNav.current = n; setConfirm("discard"); } else onNavigate!(n);
+  };
 
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
     else if (e.key === "Escape" && !confirm) { e.stopPropagation(); close(); }
+    else if (!confirm && canNav && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const to = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" }[e.key] as "prev" | "next" | "first" | "last" | undefined;
+      if (!to) return;
+      // Plain keys stay with a text field, the editor and unsaved work; Alt + ← / → always steps (after the question).
+      const alt = e.altKey && (to === "prev" || to === "next");
+      if (e.altKey ? !alt : (dirty || ownsArrows(e.target))) return;
+      e.preventDefault(); e.stopPropagation(); go(to);
+    }
   };
 
   const light = (() => { try { return isLightTheme(localStorage.getItem("pref:theme") ?? ""); } catch { return false; } })();
 
   return (
-    <div className="absolute inset-0 z-10 flex flex-col bg-[var(--color-bg)]" role="region" aria-label={`Viewing ${name}`} onKeyDown={onKey}>
+    <div ref={regionRef} tabIndex={-1} role="region" aria-label={`Viewing ${name}`} onKeyDown={onKey}
+         className="absolute inset-0 z-10 flex flex-col bg-[var(--color-bg)] outline-none">
       <div className="rf-gutter flex items-center gap-1 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
         <RowIconButton label="Back" tooltip="Back to the folder (Esc)" icon={<ArrowLeft size={15} />} onClick={close} />
         <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
-        <span className="flex-1 min-w-0 truncate text-sm font-medium">
+        {canNav && <>
+          <RowIconButton label="Previous file" tooltip="Previous file (\u2190)" icon={<ChevronLeft size={15} />} onClick={() => go("prev")} />
+          <RowIconButton label="Next file" tooltip="Next file (\u2192)" icon={<ChevronRight size={15} />} onClick={() => go("next")} />
+        </>}
+        <span className="flex-1 min-w-0 truncate text-sm font-medium" title={name}>
           {name}
         </span>
+        {canNav && <span className="shrink-0 text-xs tabular-nums text-[var(--color-text-muted)]" aria-label={`File ${idx + 1} of ${count}`}>{idx + 1} / {count}</span>}
         {loaded.kind === "text" && kind && (
           <SegmentedControl<"edit" | "preview"> aria-label={kind === "markdown" ? "Markdown view" : "CSV view"} value={view} onChange={setView}
             options={kind === "markdown" ? [{ value: "edit", label: "Edit" }, { value: "preview", label: "Preview" }] : [{ value: "edit", label: "Text" }, { value: "preview", label: "Table" }]} />
@@ -144,7 +211,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
             {saving ? "Saving…" : dirty ? "Unsaved changes" : justSaved ? "All changes saved" : ""}
           </span>
         )}
-        <RowIconButton label="Reload" tooltip="Reload from the server" icon={<RefreshCw size={15} />} disabled={dirty} onClick={() => void load()} />
+        <RowIconButton label="Reload" tooltip="Reload from the server" icon={<RefreshCw size={15} />} disabled={dirty} onClick={() => void load(true)} />
         <RowIconButton label="Download" icon={<Download size={15} />} onClick={onDownload} />
         {loaded.kind === "text" && (
           <RowIconButton label="Save" tooltip={saving ? "Saving…" : "Save to the server (Ctrl+S)"} icon={<Save size={15} />} disabled={!dirty || saving}
@@ -156,7 +223,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         {loaded.kind === "loading" && <p className="m-auto absolute inset-0 grid place-items-center text-sm text-[var(--color-text-muted)]" role="status">Opening {name}…</p>}
         {loaded.kind === "image" && (
           <div className="absolute inset-0 overflow-auto grid place-items-center p-4 bg-[var(--color-bg-secondary)]">
-            <img src={loaded.url} alt={name} className="max-w-full max-h-full object-contain" draggable={false} />
+            <img key={path} src={loaded.url} alt={name} className="max-w-full max-h-full object-contain" draggable={false} />
           </div>
         )}
         {loaded.kind === "pdf" && (
@@ -185,7 +252,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
       {confirm === "discard" && !locked && (
         <ConfirmDialog title="Discard unsaved changes?" message={`Your changes to \u201c${name}\u201d haven't been saved to the server and will be lost.`}
                        confirmLabel="Discard changes" cancelLabel="Keep editing" danger
-                       onConfirm={() => { setConfirm(null); setDraft(saved); onClose(); }} onCancel={() => setConfirm(null)} />
+                       onConfirm={() => { const n = pendingNav.current; pendingNav.current = null; setConfirm(null); setDraft(saved); if (n) onNavigate?.(n); else onClose(); }} onCancel={() => { pendingNav.current = null; setConfirm(null); }} />
       )}
       {confirm === "overwrite" && !locked && (
         <ConfirmDialog title="This file changed on the server" message={`\u201c${name}\u201d was modified on the server after you opened it. If you save now, those newer changes are overwritten by your version.`}

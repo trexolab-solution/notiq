@@ -512,6 +512,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
             {viewing && (
               <RemoteFileViewer locked={locked} session={sid.current} path={joinRemote(viewing.dir, viewing.entry.name)} name={viewing.entry.name}
                                 onClose={() => setViewing(null)} onDownload={() => void download([viewing.entry])}
+                                siblings={viewing.dir === path ? shown.filter((e) => e.kind === "file").map((e) => e.name) : undefined}
+                                onNavigate={(n) => { const e = shown.find((x) => x.name === n); if (e) setViewing({ entry: e, dir: viewing.dir }); }}
                                 onSaved={() => void load(pathRef.current)} />
             )}
             {dropping && <DropHighlight icon={<Upload size={16} />}>Drop files or folders to upload to {path}</DropHighlight>}
