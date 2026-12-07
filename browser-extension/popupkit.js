@@ -162,8 +162,44 @@
     }
   }
 
-  // ---------- the bottom tab bar (Logins / Generator / Settings) ----------
-  const TABS = Object.freeze(["main", "gen", "settings"]);
+  // ---------- the Codes tab: the current 2-step code of every login with one ----------
+  // The app computes each code and sends only it (with how long it has left); the secret never leaves the app. The tab
+  // is off until the user turns it on in Settings, because unlike the Logins list it reaches every login, not one site's.
+  const MAX_CODES = 100;
+  const okStr = (v, n) => typeof v === "string" && v.length <= n;
+  // The rows of a `totp_codes` reply that are well formed (anything else is dropped); null when it isn't a list.
+  function validCodes(list) {
+    if (!Array.isArray(list)) return null;
+    const out = [];
+    for (const c of list.slice(0, MAX_CODES)) {
+      if (!c || typeof c !== "object") continue;
+      if (!okStr(c.account, MAX.account) || !c.account || !okStr(c.title, MAX.title) || !okStr(c.username || "", MAX.username)) continue;
+      if (typeof c.code !== "string" || !/^\d{6,8}$/.test(c.code)) continue;
+      const period = Number.isInteger(c.period) && c.period >= 10 && c.period <= 300 ? c.period : 30;
+      if (!Number.isInteger(c.remaining) || c.remaining < 0 || c.remaining > period) continue;
+      const hosts = Array.isArray(c.hosts) ? c.hosts.filter((h) => okStr(h, 253) && h).slice(0, 5) : [];
+      out.push({ account: c.account, title: c.title, username: c.username || "", hosts, code: c.code, remaining: c.remaining, period });
+    }
+    return out;
+  }
+  // "123456" → "123 456" (and 8 digits as "1234 5678"), easier to read off and type.
+  function groupCode(code) {
+    const s = String(code || "");
+    const at = s.length === 8 ? 4 : Math.ceil(s.length / 2);
+    return s.length >= 6 ? `${s.slice(0, at)} ${s.slice(at)}` : s;
+  }
+  // Is `host` (the page) one of the row's sites, or a subdomain of one?
+  const onSite = (c, host) => !!host && c.hosts.some((h) => host === h || host.endsWith("." + h));
+  // Rows matching `query` (title, username or site), the current site's first, then by title.
+  function filterCodes(codes, query, host) {
+    const q = String(query || "").trim().toLowerCase().slice(0, MAX.query);
+    const hit = (c) => !q || c.title.toLowerCase().includes(q) || c.username.toLowerCase().includes(q) || c.hosts.some((h) => h.includes(q));
+    return codes.filter(hit).map((c) => ({ ...c, here: onSite(c, host) }))
+      .sort((a, b) => (b.here - a.here) || a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+  }
+
+  // ---------- the bottom tab bar (Logins / Codes / Generator / Settings) ----------
+  const TABS = Object.freeze(["main", "codes", "gen", "settings"]);
   // Screens that slide in over a tab (with a back button) and the tab they belong to.
   const SUB_VIEWS = Object.freeze({ never: "settings", hidden: "settings", trusted: "settings" });
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -206,7 +242,7 @@
   }
 
   const api = Object.freeze({ MAX, COPY_WHAT, validAccounts, filterAccounts, rowText, labels, copiedText, listText, actionText, nextRow,
-    initial, statusLabel, mainPanel, TABS, SUB_VIEWS, tabOf, nextTab, slideDir, siteSummary });
+    initial, statusLabel, mainPanel, TABS, SUB_VIEWS, tabOf, nextTab, slideDir, siteSummary, validCodes, groupCode, filterCodes });
   try {
     Object.defineProperty(g, "NotiqPopup", { value: api, writable: false, configurable: false, enumerable: false });
   } catch { /* already defined */ }

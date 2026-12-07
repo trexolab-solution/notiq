@@ -781,7 +781,21 @@ async function popupPrivate() {
   return { ok: true, blocked: await blockedTab(tab) };
 }
 
-const POPUP_HANDLERS = { list: popupList, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
+// The Codes tab: the current 2-step code of every login that has one. Only while the user has turned the tab on;
+// computed by the app, which never sends the secret. Not about the page, but a private window where autofill is off
+// is refused like every other popup request.
+async function popupCodes() {
+  const { codesOn } = await chrome.storage.local.get("codesOn");
+  if (codesOn !== true) return { error: "codes_off" };
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab && (await blockedTab(tab))) return { ...INCOGNITO_OFF };
+  const page = tab && tab.url ? pageInfo(tab.url) : null;
+  const res = await ask({ op: "totp_codes", ...(tab ? inc(tab) : {}) });
+  if (!res || res.error || res.ok !== true || !Array.isArray(res.codes)) return { error: errorOf(res) };
+  return { ok: true, codes: res.codes.slice(0, 100), host: page && !page.error ? page.host : "" };
+}
+
+const POPUP_HANDLERS = { list: popupList, codes: popupCodes, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
 
 // ---------- theme from the Notiq app ----------
 // {op:"theme"} -> {ok:true, theme} | {ok:true, theme:null}. Never launches the app.

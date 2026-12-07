@@ -55,7 +55,7 @@ function icon(name) {
 // ---------- views: three tabs (Logins / Generator / Settings) + the settings' site lists ----------
 // The bottom tab bar is an ARIA tablist (roving tabindex; ←/→/Home/End move and select). The site lists slide in
 // over Settings with a back button, and Esc goes back from them. showView() is also driven by the e2e tests.
-const VIEWS = { main: $("viewMain"), settings: $("viewSettings"), never: $("viewNever"), hidden: $("viewHidden"), trusted: $("viewTrusted"), gen: $("viewGen") };
+const VIEWS = { main: $("viewMain"), settings: $("viewSettings"), never: $("viewNever"), hidden: $("viewHidden"), trusted: $("viewTrusted"), gen: $("viewGen"), codes: $("viewCodes") };
 const PARENT = { never: "settings", hidden: "settings", trusted: "settings" };
 const TABS = [...document.querySelectorAll('#tabbar [role="tab"]')];
 const viewsBox = $("views");

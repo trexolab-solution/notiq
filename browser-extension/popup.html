@@ -97,7 +97,7 @@
   .view.anim-fwd { animation: in-fwd .24s var(--ease); }
   .view.anim-back { animation: in-back .24s var(--ease); }
 
-  .tabbar { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px 8px 8px;
+  .tabbar { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px 8px;
     background: var(--bar); border-top: 1px solid var(--line); }
   .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 4px;
     border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer;
@@ -337,6 +337,49 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
   }
+  /* ---------- Codes tab ---------- */
+  #codeFilter { display: block; width: 100%; height: 44px; padding: 0 14px 0 42px; border-radius: 999px; font-size: 14px; color: var(--nq-text);
+    background: var(--card); border: 1px solid var(--line); }
+  #codeFilter::placeholder { color: var(--muted); }
+  #codeFilter:focus, #codeFilter:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; border-color: transparent; }
+  .search:has(#codeFilter[hidden]) { display: none; }
+  #codeList { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .code-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: var(--r-lg); text-align: left;
+    background: var(--card); border: 1px solid var(--line); color: var(--nq-text); cursor: pointer; transition: border-color .15s, background-color .15s; }
+  .code-row:hover { border-color: var(--nq-border); }
+  .code-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+  .code-row .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .code-row .t, .code-row .u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .code-row .t { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .code-row .u { font-size: 13px; color: var(--muted); }
+  .code-row .u:empty { display: none; }
+  .code-row .here { flex: none; font-size: 13px; line-height: 1.2; font-weight: 600; letter-spacing: .02em; padding: 1px 6px; border-radius: 999px; color: var(--accent-ink); background: var(--tint); }
+  .code-row .val { font: 600 19px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: var(--accent-ink); }
+  .code-row[data-low="true"] .val { color: #d93025; }
+  .code-row .ring { flex: none; width: 34px; height: 34px; position: relative; }
+  .code-row .ring svg { width: 34px; height: 34px; transform: rotate(-90deg); }
+  .code-row .ring circle { fill: none; stroke-width: 3; }
+  .code-row .ring .bg { stroke: var(--line); }
+  .code-row .ring .fg { stroke: var(--accent-ink); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+  .code-row[data-low="true"] .ring .fg { stroke: #d93025; }
+  .code-row .ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .code-row.done { border-color: var(--accent-ink); background: var(--tint); }
+  @media (prefers-reduced-motion: reduce) { .code-row .ring .fg { transition: none; } }
+  .codes-on { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 22px 18px; border-radius: var(--r-lg);
+    background: var(--card); border: 1px solid var(--line); }
+  .codes-on h2 { margin: 4px 0 0; font-size: 15px; }
+  .codes-on p { margin: 0; font-size: 13px; color: var(--muted); }
+  .codes-on ul { margin: 4px 0 6px; padding: 0; list-style: none; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+  .codes-on li::before { content: "✓"; color: var(--accent-ink); font-weight: 700; margin-right: 8px; }
+  .codes-on .e-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--tint); color: var(--accent-ink); }
+  .codes-on .e-ico svg { width: 22px; height: 22px; }
+  .empty[data-kind="loading"] #codesState { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .empty[data-kind="loading"] #codesAction, .empty[data-kind="nomatch"] .e-ico, .empty:not([data-kind="loading"]) .skel { display: none; }
+  #codesEmpty .btn { margin-top: 12px; }
+  .view-head .n { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #codesMsg { margin: 8px 4px 0; font-size: 13px; min-height: 18px; }
+  #codesMsg.ok { color: var(--accent-ink); } #codesMsg.err { color: #d93025; }
+  .row select { flex: none; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--nq-text); font-size: 13px; }
 </style>
 
 <div class="app">
@@ -413,6 +456,35 @@
       </p>
     </main>
 
+    <!-- ===================== Codes: 2-step codes of every login ===================== -->
+    <div class="view" id="viewCodes" role="tabpanel" aria-labelledby="tabCodes" hidden>
+      <div class="view-head"><h1 id="codesTitle" tabindex="-1">2-step codes</h1><span class="n" id="codesCount"></span></div>
+      <div class="codes-on" id="codesOff" hidden>
+        <div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
+        <h2>Your 2-step codes, one click away</h2>
+        <p>See the current code of every login that has 2-step verification, without opening Notiq.</p>
+        <ul>
+          <li>Codes are made by the Notiq app; the secret never leaves it</li>
+          <li>Only while your vault is unlocked</li>
+          <li>Click a code to copy it</li>
+        </ul>
+        <button type="button" class="btn" id="codesEnable"><span>Show my codes here</span></button>
+      </div>
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="codeFilter" placeholder="Search codes" aria-label="Search 2-step codes" aria-controls="codeList" autocomplete="off" spellcheck="false" hidden>
+      </div>
+      <ul id="codeList" aria-labelledby="codesTitle"></ul>
+      <div class="empty" id="codesEmpty" data-kind="loading" hidden>
+        <div class="skel" aria-hidden="true"><i></i><span><i></i><i></i></span></div>
+        <div class="skel" aria-hidden="true"><i></i><span><i></i><i></i></span></div>
+        <div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
+        <p id="codesState" role="status" aria-live="polite">Loading your codes…</p>
+        <button type="button" class="btn" id="codesAction" hidden><span id="codesActionText">Unlock</span></button>
+      </div>
+      <p id="codesMsg" role="status" aria-live="polite"></p>
+    </div>
+
     <!-- ===================== Generator ===================== -->
     <div class="view" id="viewGen" role="tabpanel" aria-labelledby="openGen" hidden>
       <div class="view-head"><h1 id="genTitle" tabindex="-1">Password generator</h1></div>
@@ -471,6 +543,14 @@
           <label class="row"><span class="txt"><span class="ttl">Offer to save new logins</span><span class="sub">After you sign in with a login Notiq doesn't have</span></span><input type="checkbox" role="switch" id="offerSave"></label>
         </div>
       </section>
+      <section aria-labelledby="gCodes">
+        <h2 class="group" id="gCodes">2-step codes</h2>
+        <div class="card">
+          <label class="row"><span class="txt"><span class="ttl">Show 2-step codes in the extension</span><span class="sub">The Codes tab lists the current code of every login with one</span></span><input type="checkbox" role="switch" id="codesOn"></label>
+          <label class="row"><span class="txt"><span class="ttl">Open the popup on</span><span class="sub">Pick Codes if you mostly use it for 2-step codes</span></span>
+            <select id="startTab" aria-label="Open the popup on"><option value="main">Logins</option><option value="codes">Codes</option></select></label>
+        </div>
+      </section>
       <section aria-labelledby="gSites">
         <h2 class="group" id="gSites">Sites</h2>
         <div class="card">
@@ -527,6 +607,10 @@
       <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3"/><path d="M16.5 6.5l3 3"/><path d="M14 9l2 2"/></svg></span>
       <span>Logins</span>
     </button>
+    <button type="button" class="tab" role="tab" id="tabCodes" data-tab="codes" aria-controls="viewCodes" aria-selected="false" tabindex="-1">
+      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></span>
+      <span>Codes</span>
+    </button>
     <button type="button" class="tab" role="tab" id="openGen" data-tab="gen" aria-controls="viewGen" aria-selected="false" tabindex="-1">
       <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l11-11"/><path d="M14 10l-2-2 3-3 2 2z"/><path d="M19 3v4"/><path d="M17 5h4"/><path d="M8 3v2"/><path d="M7 4h2"/><path d="M20 14v3"/><path d="M18.5 15.5h3"/></svg></span>
       <span>Generator</span>
@@ -544,4 +628,5 @@
 <script src="popup-passkeys.js"></script>
 <script src="generator.js"></script>
 <script src="popup-generator.js"></script>
+<script src="popup-codes.js"></script>
 </html>

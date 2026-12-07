@@ -288,9 +288,29 @@ test("row click fills the listed account through the normal fill (app approval) 
   assert.equal(sw.injected[0][1].password, "Home-Pw-9");
 });
 
+// ---------- popupkit.js: the Codes tab ----------
+test("popupkit: codes are validated, grouped and sorted with the current site first", () => {
+  const row = (o) => ({ account: "L/a.nqv", title: "A", username: "me", hosts: ["example.com"], code: "123456", remaining: 12, period: 30, ...o });
+  assert.equal(NP.validCodes("x"), null);
+  const ok = NP.validCodes([
+    row({}), row({ code: "12a456" }), row({ code: "1234" }), row({ remaining: 31 }), row({ account: "" }), null,
+    row({ account: "L/b.nqv", title: "bank", hosts: ["bank.example.org", 5], secret: "S" }),
+  ]);
+  assert.equal(ok.length, 2);
+  assert.deepEqual([...ok[1].hosts], ["bank.example.org"]);
+  assert.equal("secret" in ok[1], false);
+  assert.equal(NP.groupCode("123456"), "123 456");
+  assert.equal(NP.groupCode("12345678"), "1234 5678");
+  const list = NP.validCodes([row({ title: "Zed", account: "z" }), row({ title: "alpha", account: "a", hosts: ["other.net"] }), row({ title: "Mail", account: "m", hosts: ["mail.example.com"] })]);
+  // "Zed" is for example.com, so it belongs to a subdomain of it too.
+  assert.deepEqual([...NP.filterCodes(list, "", "login.mail.example.com").map((c) => c.title)], ["Mail", "Zed", "alpha"]);
+  assert.deepEqual([...NP.filterCodes(list, "OTHER", "").map((c) => c.title)], ["alpha"]);
+  assert.deepEqual([...NP.filterCodes(list, "", "").map((c) => c.here)], [false, false, false]);
+});
+
 // ---------- popupkit.js: the bottom tab bar ----------
 test("popupkit: tabs and the screens that belong to them", () => {
-  assert.deepEqual([...NP.TABS], ["main", "gen", "settings"]);
+  assert.deepEqual([...NP.TABS], ["main", "codes", "gen", "settings"]);
   assert.ok(Object.isFrozen(NP.TABS) && Object.isFrozen(NP.SUB_VIEWS));
   for (const t of NP.TABS) assert.equal(NP.tabOf(t), t);
   for (const s of ["never", "hidden", "trusted"]) assert.equal(NP.tabOf(s), "settings");

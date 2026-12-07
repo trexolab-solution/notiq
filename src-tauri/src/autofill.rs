@@ -45,6 +45,9 @@
 //!     the APP copies the value (kept out of clipboard history, cleared after the user's setting); the value never
 //!     reaches the extension. Password / code: approved like a fill (prompt, or the site's trust window).
 //!   * `{op:"open", host, account}` → `{ok:true}`: brings Notiq forward and opens that entry.
+//!   * `{op:"totp_codes"}` → `{ok:true, codes:[{account,title,username,hosts,code,remaining,period}]}` | `{error}`:
+//!     the CURRENT 2FA code of every login that has a 2FA secret (the "Codes" tab). The app computes the codes; the
+//!     secret never leaves it. See "Popup ops" below for the gating.
 //!   * `{op:"unlock"}` → `{ok:true}` | `{error:"locked"|"timeout"|…}`: shows the prompt window with the unlock form
 //!     (master password or Windows Hello) and answers once the vault is open; `{ok:true}` at once if it already is.
 //! * Password-reuse warning: `{op:"reuse_salt"}` → `{ok:true, salt}` and `{op:"reuse_check", host, salt, tag}` →
@@ -773,6 +776,11 @@ fn handle(app: &AppHandle, req: Value) -> Value {
 // * `copy` of a password or 2FA code is approved exactly like a fill (the prompt, which may ask to unlock, or the
 //   site's 5-minute trust window). Copying the username (already shown in the list) needs an unlocked vault but
 //   no Allow. The prompt window copies the value itself; the reply is reduced here to `{ok, copied, clearAfter}`.
+// * `totp_codes` (the popup's Codes tab) needs an unlocked vault and shows no prompt, like `list`, but unlike `list` it
+//   reaches every login with a 2FA secret, not just the active site's. Only the code (valid for at most 30 s),
+//   the entry's title, username and site names are returned, never a secret, password or note; it is rate-limited,
+//   answered by the app itself (no UI round trip), and the extension asks only while its popup is open and the
+//   user has turned the Codes tab on. A locked vault answers `locked` without listing anything.
 // * `open` only shows Notiq and opens the entry there (nothing is returned); a locked vault asks to unlock first.
 
 /// Emitted to the prompt window: `{id, host, username, password, current?}` → reply `{ok, action, choices}`.
@@ -787,6 +795,57 @@ const OPEN_ENTRY_EVENT: &str = "quick-search:open";
 const UNLOCK_EVENT: &str = "autofill:unlock";
 /// Most logins one `list` reply may carry (a site with more is unusual; the popup filters them).
 pub const MAX_LIST: usize = 50;
+
+/// Most entries one `totp_codes` reply may carry.
+pub const MAX_CODES: usize = 100;
+/// At most this many `totp_codes` replies per window (the popup asks once per 30 s step, plus once when it opens).
+const CODES_RATE_WINDOW_MS: u64 = 60_000;
+const CODES_RATE_MAX: usize = 30;
+
+fn codes_rate_log() -> &'static Mutex<std::collections::VecDeque<u64>> {
+    static L: OnceLock<Mutex<std::collections::VecDeque<u64>>> = OnceLock::new();
+    L.get_or_init(Default::default)
+}
+
+/// `totp_codes` reply from the live vault entries: one row per login with a usable 2FA secret, sorted by title,
+/// at most [`MAX_CODES`]. Rows hold the account id, title (else the file name), username, up to 5 site names,
+/// the current code, the seconds it has left and the period. Never the secret or any other field.
+pub fn codes_reply<'a>(entries: impl Iterator<Item = &'a crate::vault_db::Entry>, now_ms: u64) -> Value {
+    #[derive(serde::Deserialize, Default)]
+    struct Head {
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        username: String,
+    }
+    let cap = |s: &str, n: usize| clean(s).chars().take(n).collect::<String>().trim().to_string();
+    let mut rows: Vec<(String, Value)> = entries
+        .filter(|e| e.is_live() && !e.dir && e.ext == "login")
+        .filter_map(|e| {
+            let now = crate::vault_totp::totp_now(&e.ext, &e.content, now_ms)?;
+            let account = validate_account(Some(&json!(e.path.replace('\\', "/")))).ok().flatten()?;
+            let head: Head = serde_json::from_str(&e.content).unwrap_or_default();
+            let stem = account.rsplit('/').next().unwrap_or(&account);
+            let stem = stem.get(..stem.len().saturating_sub(4)).unwrap_or(stem);
+            let title = Some(cap(&head.title, 200)).filter(|t| !t.is_empty()).unwrap_or_else(|| cap(stem, 200));
+            let (_, urls) = crate::quick_search::index_fields(&e.ext, &e.content);
+            let mut hosts: Vec<String> = vec![];
+            for h in urls.iter().map(|u| crate::quick_search::host_of(u)) {
+                if valid_host(&h) && !hosts.contains(&h) && hosts.len() < 5 {
+                    hosts.push(h);
+                }
+            }
+            let row = json!({
+                "account": account, "title": title, "username": cap(&head.username, 512), "hosts": hosts,
+                "code": now.code, "remaining": now.remaining, "period": now.period,
+            });
+            Some((title.to_lowercase(), row))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows.truncate(MAX_CODES);
+    json!({ "ok": true, "codes": rows.into_iter().map(|r| r.1).collect::<Vec<_>>() })
+}
 
 /// What a `copy` may copy.
 pub fn validate_copy_what(v: Option<&Value>) -> Result<&'static str, &'static str> {
@@ -884,7 +943,7 @@ pub fn sanitize_copy_reply(reply: &Value, what: &str) -> Value {
 
 /// The popup ops; `None` for every other op.
 fn handle_popup(app: &AppHandle, op: &str, req: &Value) -> Option<Value> {
-    if !matches!(op, "list" | "copy" | "open" | "unlock") {
+    if !matches!(op, "list" | "copy" | "open" | "unlock" | "totp_codes") {
         return None;
     }
     touch_extension();
@@ -895,6 +954,26 @@ fn handle_popup(app: &AppHandle, op: &str, req: &Value) -> Option<Value> {
             return Some(json!({ "ok": true }));
         }
         return Some(sanitize_unlock_reply(&await_ui(app, UNLOCK_EVENT, json!({}), false)));
+    }
+    if op == "totp_codes" {
+        // Answered here, no window; not about any site, so not recorded as a request.
+        let vault = app.state::<crate::vault::VaultState>();
+        if !vault.is_unlocked() {
+            return Some(json!({ "error": "locked" }));
+        }
+        let now = crate::vault_db::now_ms();
+        if !crate::autofill_reuse::rate_ok(
+            &mut codes_rate_log().lock().unwrap_or_else(|e| e.into_inner()),
+            now,
+            CODES_RATE_WINDOW_MS,
+            CODES_RATE_MAX,
+        ) {
+            return Some(json!({ "error": "rate_limited" }));
+        }
+        return Some(match vault.with_db_quiet(|db, _, _, _| Ok((codes_reply(db.entries.values(), now), false))) {
+            Ok(r) => r,
+            Err(_) => json!({ "error": "locked" }),
+        });
     }
     let (host, reply) = match op {
         "list" => match validate_list(req) {
@@ -2374,7 +2453,7 @@ mod tests {
     #[test]
     fn incognito_requests_are_refused_while_the_setting_is_off() {
         let off = json!({"error":"incognito_off"});
-        for op in ["fill", "save", "save_check", "fill_card", "fill_identity", "identities", "list", "copy", "open", "unlock",
+        for op in ["fill", "save", "save_check", "fill_card", "fill_identity", "identities", "list", "copy", "open", "unlock", "totp_codes",
                    "reuse_salt", "reuse_check", "passkey_create", "passkey_get", "launch"] {
             let req = json!({"op": op, "host":"example.com", "incognito": true});
             assert_eq!(incognito_gate(&req, false), Some(off.clone()), "{op}");
@@ -2487,8 +2566,58 @@ mod popup_tests {
     }
 
     #[test]
+    fn codes_reply_has_codes_but_no_secrets() {
+        const SECRET: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        let entry = |path: &str, ext: &str, content: String, extra: Value| -> crate::vault_db::Entry {
+            let mut v = json!({ "id": path, "path": path, "ext": ext, "content": content, "updated": 1 });
+            if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+                o.extend(e.clone());
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        let login = |t: &str, extra: &str| {
+            format!(r#"{{"v":1,"kind":"login","title":"{t}","url":"https://Mail.Example.com/x","urls":["example.org"],"username":"me","password":"hunter2","notes":"private","totp":"{SECRET}"{extra}}}"#)
+        };
+        let entries = vec![
+            entry("Logins/Zed.nqv", "login", login("Zed", ""), json!({})),
+            entry("Logins/Alpha.nqv", "login", login("", ""), json!({})), // no title: file name
+            entry("Logins/NoSecret.nqv", "login", r#"{"title":"N","password":"x"}"#.into(), json!({})),
+            entry("Logins/BadSecret.nqv", "login", r#"{"title":"B","totp":"!!"}"#.into(), json!({})),
+            entry("Notes/n.nqv", "md", login("Note", ""), json!({})),
+            entry("Logins/Trash.nqv", "login", login("Trash", ""), json!({ "trashed_at": 5 })),
+            entry("../evil.nqv", "login", login("Evil", ""), json!({})),
+        ];
+        let r = codes_reply(entries.iter(), 59_000);
+        let codes = r["codes"].as_array().unwrap();
+        let titles: Vec<_> = codes.iter().map(|c| c["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Alpha", "Zed"]);
+        assert_eq!(codes[1]["account"], "Logins/Zed.nqv");
+        assert_eq!(codes[1]["code"], "287082");
+        assert_eq!(codes[1]["remaining"], 1);
+        assert_eq!(codes[1]["period"], 30);
+        assert_eq!(codes[1]["username"], "me");
+        assert_eq!(codes[1]["hosts"], json!(["mail.example.com", "example.org"]));
+        let text = r.to_string();
+        for leak in [SECRET, "hunter2", "private"] {
+            assert!(!text.contains(leak), "leaked {leak}");
+        }
+        // The next step has another code.
+        assert_ne!(codes_reply(entries.iter(), 60_000)["codes"][1]["code"], "287082");
+        assert_eq!(codes_reply(std::iter::empty(), 0), json!({ "ok": true, "codes": [] }));
+    }
+
+    #[test]
+    fn codes_reply_is_capped() {
+        let content = r#"{"title":"T","totp":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}"#;
+        let entries: Vec<crate::vault_db::Entry> = (0..MAX_CODES + 20)
+            .map(|i| serde_json::from_value(json!({ "id": i.to_string(), "path": format!("L/{i:03}.nqv"), "ext": "login", "content": content, "updated": 1 })).unwrap())
+            .collect();
+        assert_eq!(codes_reply(entries.iter(), 0)["codes"].as_array().unwrap().len(), MAX_CODES);
+    }
+
+    #[test]
     fn popup_ops_never_start_the_app() {
-        for op in ["list", "copy", "open", "unlock"] {
+        for op in ["list", "copy", "open", "unlock", "totp_codes"] {
             assert!(!may_launch(op), "{op}");
         }
     }

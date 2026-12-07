@@ -12,7 +12,7 @@ import vm from "node:vm";
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HTML = readFileSync(join(dir, "popup.html"), "utf8");
 const CSS = (HTML.match(/<style>([\s\S]*?)<\/style>/) || ["", ""])[1];
-const SCRIPTS = ["popup.js", "popup-generator.js", "popup-passkeys.js"].map((f) => [f, readFileSync(join(dir, f), "utf8")]);
+const SCRIPTS = ["popup.js", "popup-generator.js", "popup-passkeys.js", "popup-codes.js"].map((f) => [f, readFileSync(join(dir, f), "utf8")]);
 const kitCtx = vm.createContext({});
 vm.runInContext(readFileSync(join(dir, "popupkit.js"), "utf8"), kitCtx);
 const NP = kitCtx.NotiqPopup;
@@ -46,9 +46,9 @@ test("popup.html: the bottom tab bar is a tablist with one selected tab (roving 
   assert.ok(list.attrs["aria-label"]);
   const tabs = TAGS.filter((t) => t.attrs.role === "tab");
   assert.deepEqual(tabs.map((t) => t.attrs["data-tab"]), [...NP.TABS]);
-  assert.deepEqual(tabs.map((t) => t.attrs.id), ["tabLogins", "openGen", "openSettings"]);
-  assert.deepEqual(tabs.map((t) => t.attrs["aria-selected"]), ["true", "false", "false"]);
-  assert.deepEqual(tabs.map((t) => t.attrs.tabindex), ["0", "-1", "-1"]);
+  assert.deepEqual(tabs.map((t) => t.attrs.id), ["tabLogins", "tabCodes", "openGen", "openSettings"]);
+  assert.deepEqual(tabs.map((t) => t.attrs["aria-selected"]), ["true", "false", "false", "false"]);
+  assert.deepEqual(tabs.map((t) => t.attrs.tabindex), ["0", "-1", "-1", "-1"]);
   for (const t of tabs) {
     assert.equal(t.tag, "button");
     assert.equal(t.attrs.type, "button");
