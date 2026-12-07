@@ -10,6 +10,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { TerminalInstance, type InstanceHandle } from "./TerminalInstance";
 import { SshConnectDialog } from "./SshConnectDialog";
 import { SnippetsMenu } from "./SnippetsMenu";
+import { onTerminalInput, takePendingTerminalInput, type TerminalInput } from "../../lib/sshLinks";
 import { onSshRequest, takePendingSsh } from "../../lib/sshTerminalRequest";
 import type { SshTarget } from "../../lib/sshConnect";
 import type { TerminalLayout } from "../../types";
@@ -27,6 +28,7 @@ interface Pane {
   title: string;
   size:  number;   // proportion of the tab (sums to 1.0 across panes in a tab)
   ssh?:  SshTarget; // set when this pane is an SSH session to a vault entry
+  initial?: TerminalInput; // typed once the new session is ready
 }
 
 interface TabGroup {
@@ -232,11 +234,36 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
     useEffect(() => {
       if (!isOpen || tabs.length > 0) return;
       const early = takePendingSsh();
-      if (early) handleNewSshTab(early); else handleNewTab();
+      const input = early ? null : takePendingTerminalInput(); // a command from a note: typed into the new shell
+      if (early) handleNewSshTab(early);
+      else if (input) {
+        const paneId = nextIdRef.current++;
+        const tabId  = nextIdRef.current++;
+        setTabs([{ id: tabId, panes: [{ id: paneId, title: "Shell", size: 1, initial: input }], activePaneId: paneId }]);
+        setActiveTabId(tabId);
+      } else handleNewTab();
     }, [isOpen, tabs.length, handleNewTab, handleNewSshTab]);
 
     // "Open in terminal" from a saved SSH entry while the panel exists.
     useEffect(() => onSshRequest((target) => { takePendingSsh(); handleNewSshTab(target); }), [handleNewSshTab]);
+
+    // A command from a note: typed into the active pane, or into a new shell when there is none.
+    const activePaneRef = useRef(activePane);
+    activePaneRef.current = activePane;
+    const deliverInput = useCallback((input: TerminalInput) => {
+      const pane = activePaneRef.current;
+      const handle = pane ? instanceRefs.current.get(pane.id) : undefined;
+      if (handle) { handle.send(input.command, input.run); return; }
+      const paneId = nextIdRef.current++;
+      const tabId  = nextIdRef.current++;
+      setTabs((prev) => [...prev, { id: tabId, panes: [{ id: paneId, title: "Shell", size: 1, initial: input }], activePaneId: paneId }]);
+      setActiveTabId(tabId);
+    }, []);
+    useEffect(() => onTerminalInput(() => {
+      if (!activePaneRef.current) return; // no session yet: the first-open above takes it
+      const p = takePendingTerminalInput();
+      if (p) deliverInput(p);
+    }), [deliverInput]);
 
     // Re-fit + focus when active tab or layout changes.
     useEffect(() => {
@@ -345,6 +372,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
                       }}
                       sessionId={p.id}
                       ssh={p.ssh}
+                      initialInput={p.initial}
                       isActive={t.id === activeTabId}
                       isOpen={isOpen}
                       onShellName={handleShellName}

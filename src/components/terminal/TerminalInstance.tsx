@@ -34,6 +34,8 @@ interface Props {
   onFocus?:    (id: number) => void;
   /** Open an SSH session to a saved vault entry instead of the local shell (also used when restarting). */
   ssh?:        SshTarget;
+  /** Typed once the new session has settled at its first prompt (a command from a note or a snippet). */
+  initialInput?: { command: string; run: boolean };
 }
 
 interface TermCtxMenuState {
@@ -42,7 +44,7 @@ interface TermCtxMenuState {
 }
 
 export const TerminalInstance = forwardRef<InstanceHandle, Props>(
-  function TerminalInstance({ sessionId, isActive, isOpen, onShellName, onExit, onFocus, ssh }, ref) {
+  function TerminalInstance({ sessionId, isActive, isOpen, onShellName, onExit, onFocus, ssh, initialInput }, ref) {
     const themeId             = useAppStore((s) => s.themeId);
     const terminalFontSize    = useAppStore((s) => s.terminalFontSize);
     const terminalCursorStyle = useAppStore((s) => s.terminalCursorStyle);
@@ -58,6 +60,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     const onFocusRef     = useRef<((id: number) => void) | undefined>(onFocus);
     onFocusRef.current   = onFocus;
     const sshRef         = useRef(ssh);
+    const initialRef     = useRef(initialInput);
     sshRef.current       = ssh;
 
     const [ctxMenu, setCtxMenu] = useState<TermCtxMenuState | null>(null);
@@ -145,11 +148,12 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
 
       // ── Stream PTY output (filtered by session ID) ─────────────────────
       let cancelled = false;
+      let lastDataAt = 0;
       let unlistenData: (() => void) | undefined;
       let unlistenExit: (() => void) | undefined;
 
       const dataReady = listen<{ id: number; data: string }>("terminal-data", (ev) => {
-        if (ev.payload.id === sessionId && !wipedRef.current) termRef.current?.write(ev.payload.data);
+        if (ev.payload.id === sessionId && !wipedRef.current) { lastDataAt = Date.now(); termRef.current?.write(ev.payload.data); }
       }).then((fn) => { if (cancelled) fn(); else unlistenData = fn; });
 
       // ── Shell exit notification ────────────────────────────────────────
@@ -186,7 +190,23 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         invoke<string>("terminal_create", {
           id: sessionId, cols: term.cols, rows: term.rows,
           sshPath: sshRef.current?.path, sshAuth: sshRef.current?.auth,
-        }).then((name) => { if (name) onShellName(sessionId, name); })
+        }).then((name) => {
+          if (name) onShellName(sessionId, name);
+          // A command to type once the shell (or the server's login) has drawn its prompt and gone quiet.
+          const first = initialRef.current;
+          initialRef.current = undefined;
+          if (!first) return;
+          const started = Date.now();
+          const wait = setInterval(() => {
+            if (cancelled || shellExitedRef.current) { clearInterval(wait); return; }
+            const now = Date.now();
+            if (lastDataAt && now - lastDataAt > 400) {
+              clearInterval(wait);
+              if (first.run) invoke("terminal_write", { id: sessionId, data: snippetInput(first.command, true) }).catch(console.error);
+              else termRef.current?.paste(snippetInput(first.command, false));
+            } else if (now - started > 20_000) clearInterval(wait);
+          }, 100);
+        })
           .catch((e) => {
             console.error(e);
             term.writeln(`[31m${String(e)}[0m`);

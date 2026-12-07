@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef } f
 import { isContentTab } from "../../lib/tabKinds";
 import { Tooltip } from "../ui/Tooltip";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeHighlight from "rehype-highlight";
@@ -23,6 +23,7 @@ import type { Tab } from "../../types";
 import { isVaultPath } from "../../lib/vault";
 import { isVaultImageSrc, parseVaultImageRef, VAULT_ATTACHMENT_ID_RE } from "../../lib/vaultImages";
 import { VaultImage } from "./VaultImage";
+import { isShellLang, requestSshLink, requestTerminalInput, runnableText, sshLinkName } from "../../lib/sshLinks";
 
 // ── KaTeX CSS (loaded once) ────────────────────────────────────────────────────
 import "katex/dist/katex.min.css";
@@ -40,6 +41,8 @@ const sanitizeSchema: typeof defaultSchema = {
       ...(defaultSchema.protocols?.src ?? []),
       "data", "blob", "asset",
     ],
+    // note:// (wiki links) and ssh:// (a saved server) are handled by the preview itself.
+    href: [...(defaultSchema.protocols?.href ?? []), "note", "ssh"],
   },
   tagNames: [
     ...(defaultSchema.tagNames ?? []),
@@ -138,6 +141,9 @@ function MermaidBlock({ code }: { code: string }) {
   return <div ref={ref} className="mermaid-container" />;
 }
 
+// note:// and ssh:// links would be emptied by react-markdown's default (it keeps only web protocols).
+const keepAppLinks = (url: string) => (/^(note|ssh):/i.test(url) ? url : defaultUrlTransform(url));
+
 // ── Code block with copy button + language badge ─────────────────────────────
 function CodeBlock({
   node: _node,
@@ -159,6 +165,20 @@ function CodeBlock({
     <div className="code-block-wrapper">
       {lang && <span className="code-lang-badge">{lang}</span>}
       <pre ref={preRef} {...props}>{children}</pre>
+      {isShellLang(lang) && (
+        <Tooltip content="Run in the terminal (Shift+click: type it without running)">
+          <button
+            className="code-copy-btn code-run-btn"
+            aria-label="Run in the terminal"
+            onClick={(e) => {
+              const text = runnableText(preRef.current?.querySelector("code")?.innerText ?? "", lang);
+              if (text.trim()) requestTerminalInput({ command: text, run: !e.shiftKey });
+            }}
+          >
+            {"▶ Run"}
+          </button>
+        </Tooltip>
+      )}
       <Tooltip content="Copy code" disabled={copied}>
         <button
           className="code-copy-btn"
@@ -341,6 +361,17 @@ export const MarkdownPreview = React.memo(
           const isExternal = /^https?:\/\//i.test(decoded);
           const isFragment = decoded.startsWith("#");
           const isWiki     = decoded.startsWith("note://");
+          const server     = sshLinkName(decoded);
+          if (server) {
+            return (
+              <Tooltip content={`Open ${server} in the terminal`}>
+                <a {...props} href={href} className="prose-note-link prose-ssh-link"
+                   onClick={(e) => { e.preventDefault(); requestSshLink(server); }}>
+                  {children}
+                </a>
+              </Tooltip>
+            );
+          }
 
           // Resolve the matching tab for internal links
           let noteTab: (typeof tabs)[number] | undefined;
@@ -493,6 +524,7 @@ export const MarkdownPreview = React.memo(
               remarkPlugins={remarkPlugins}
               rehypePlugins={rehypePlugins}
               components={components}
+              urlTransform={keepAppLinks}
             >
               {content || ""}
             </ReactMarkdown>
