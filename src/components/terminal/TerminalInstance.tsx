@@ -8,6 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useAppStore } from "../../store";
 import { toast } from "../../lib/toast";
+import { snippetInput } from "../../lib/snippets";
 import { THEMES } from "../../lib/themes";
 import type { ThemeId } from "../../types";
 import { ContextMenu } from "../ui/ContextMenu";
@@ -20,6 +21,8 @@ import { unlockFromCurtain } from "../../lib/unlockFromCurtain";
 export interface InstanceHandle {
   fit():   void;
   focus(): void;
+  /** Types a saved command: `run` enters every line; otherwise it is pasted at the prompt (bracketed when the shell asks). */
+  send(command: string, run: boolean): void;
 }
 
 interface Props {
@@ -78,7 +81,8 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       const name = await invoke<string>("terminal_create", {
         id: sessionId, cols: t.cols, rows: t.rows,
         sshPath: sshRef.current?.path, sshAuth: sshRef.current?.auth,
-      }).catch((e) => { t.writeln(`
+      }).catch((e) => { t.writeln(`
+
 [31m${String(e)}[0m`); shellExitedRef.current = true; return ""; });
       if (name) onShellName(sessionId, name);
       t.focus();
@@ -87,6 +91,13 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     useImperativeHandle(ref, () => ({
       fit()   { fitAddonRef.current?.fit();  },
       focus() { termRef.current?.focus();    },
+      send(command, run) {
+        const t = termRef.current;
+        if (!t) return;
+        if (run) invoke("terminal_write", { id: sessionId, data: snippetInput(command, true) }).catch(console.error);
+        else t.paste(snippetInput(command, false));
+        t.focus();
+      },
     }));
 
     // Focus when this session becomes active

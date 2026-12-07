@@ -45,6 +45,8 @@ export const SECRET_KINDS: Record<string, KindDef> = {
       { key: "auth", label: "Sign-in method", type: "text" },
       { key: "jump", label: "Jump host", type: "text", placeholder: "user@bastion.example.com" },
       { key: "fingerprint", label: "Host key fingerprint", type: "text", placeholder: "SHA256:…" },
+      // Saved commands for this server: JSON [{id,name,command}] (lib/snippets), shown in the terminal's Snippets menu.
+      { key: "snippets", label: "Snippets", type: "multiline", internal: true },
       { key: "notes", label: "Notes", type: "multiline" },
     ],
   },

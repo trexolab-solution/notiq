@@ -4,11 +4,12 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  PanelBottom, PanelRight, Plus, Server, SplitSquareHorizontal, SplitSquareVertical, X,
+  PanelBottom, PanelRight, Plus, ScrollText, Server, SplitSquareHorizontal, SplitSquareVertical, X,
 } from "lucide-react";
 import { Tooltip } from "../ui/Tooltip";
 import { TerminalInstance, type InstanceHandle } from "./TerminalInstance";
 import { SshConnectDialog } from "./SshConnectDialog";
+import { SnippetsMenu } from "./SnippetsMenu";
 import { onSshRequest, takePendingSsh } from "../../lib/sshTerminalRequest";
 import type { SshTarget } from "../../lib/sshConnect";
 import type { TerminalLayout } from "../../types";
@@ -48,11 +49,13 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
     const [tabs,        setTabs]        = useState<TabGroup[]>([]);
     const [activeTabId, setActiveTabId] = useState<number | null>(null);
     const [sshPicker, setSshPicker] = useState(false);
+    const [snippetsOpen, setSnippetsOpen] = useState(false);
     const nextIdRef    = useRef(1);
     const instanceRefs = useRef<Map<number, InstanceHandle>>(new Map());
     const bodyRef      = useRef<HTMLDivElement>(null);
 
     const activeTab = activeTabId !== null ? tabs.find((t) => t.id === activeTabId) ?? null : null;
+    const activePane = activeTab ? activeTab.panes.find((p) => p.id === activeTab.activePaneId) ?? activeTab.panes[0] ?? null : null;
 
     // Split direction is perpendicular to the main terminal layout.
     // Horizontal panel (bottom) → split panes side-by-side (row).
@@ -245,7 +248,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
     }, [activeTab, isOpen, layout]);
 
     return (
-      <div className="terminal-panel">
+      <div className="terminal-panel" style={{ position: "relative" }}>
 
         {/* ── Header: tabs + split / new / close ─────────────────────────── */}
         <div className="terminal-header">
@@ -292,6 +295,12 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
                 {layout === "horizontal"
                   ? <PanelRight  size={13} aria-hidden="true" />
                   : <PanelBottom size={13} aria-hidden="true" />}
+              </button>
+            </Tooltip>
+            <Tooltip content="Snippets: saved commands">
+              <button className="terminal-icon-btn" onClick={() => setSnippetsOpen((v) => !v)} aria-label="Snippets" aria-expanded={snippetsOpen} data-snippets-toggle=""
+                      disabled={!activeTab}>
+                <ScrollText size={13} aria-hidden="true" />
               </button>
             </Tooltip>
             <Tooltip content="Connect to a saved server (SSH)">
@@ -364,6 +373,13 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
           ))}
         </div>
 
+        {snippetsOpen && activePane && (
+          <SnippetsMenu
+            server={activePane.ssh ? { path: activePane.ssh.path, title: activePane.ssh.title } : undefined}
+            onSend={(command, run) => instanceRefs.current.get(activePane.id)?.send(command, run)}
+            onClose={() => setSnippetsOpen(false)}
+          />
+        )}
         {sshPicker && <SshConnectDialog onConnect={handleNewSshTab} onClose={() => setSshPicker(false)} />}
       </div>
     );

@@ -15,6 +15,8 @@ import { CopyIconButton } from "./CopyIconButton";
 import { CustomFieldsEditor } from "./CustomFieldsEditor";
 import { AttachmentsPanel } from "./AttachmentsPanel";
 import { ServerOverview } from "./ServerOverview";
+import { SnippetListEditor } from "../terminal/SnippetListEditor";
+import { parseSnippets, serializeSnippets } from "../../lib/snippets";
 import { SshTerminalCard } from "./SshTerminalCard";
 import { EntryHeader, EntryLayout, FieldRow as Row, fieldLabel, RevealButton, SaveHint, Section, SectionedForm, Segmented, StatusBadge, SubGroup, textArea } from "./EntryParts";
 import { reinsert, RowIconButton, useAnnouncer, useListFocus, useUndoToast } from "./ListEditor";
@@ -117,6 +119,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
   useFocusNameOnCreate(tab.filePath, "ssh-title", () => setEntryEditing(tab.id, true));
   const readOnly = !useEntryEditing(tab);
   const f = entry.fields;
+  const snippets = parseSnippets(f.snippets);
   const files = useMemo(() => parseKeyFiles(f.keyFiles), [f.keyFiles]);
 
   const [showPass, setShowPass] = useState(false);
@@ -570,6 +573,11 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
           </>) },
           { id: "overview", label: "Server overview", dock: true,
             content: <ServerOverview tab={tab} name={entry.title.trim()} fields={f} pref={pref} /> },
+          { id: "snippets", label: "Snippets", badge: snippets.length, content: (
+        <Section title="Snippets" hint="Commands you run often on this server: pick one from the Snippets menu of its terminal">
+          <SnippetListEditor value={snippets} readOnly={readOnly} empty="No snippets for this server yet. Add commands you run often, like a restart or a log tail."
+                             onChange={(next) => setField("snippets", serializeSnippets(next))} />
+        </Section>) },
           { id: "fields", label: "Custom fields", badge: entry.custom.length,
             content: <CustomFieldsEditor value={entry.custom} onChange={(custom) => save({ ...currentEntry(tab), custom })} /> },
           { id: "advanced", label: "Advanced", content: (<>
