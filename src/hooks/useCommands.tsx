@@ -2,10 +2,11 @@ import { useCallback } from "react";
 import {
   FileText as FileIcon, FilePlus, FolderOpen, Save, Settings as SettingsIcon,
   Network as NetworkIcon, Palette, MessageSquare as ChatIcon, SquarePen, PenLine, SpellCheck, Heading,
-  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen,
+  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen, Puzzle,
 } from "lucide-react";
 import type { Command } from "../components/ui/CommandPalette";
 import { guideDialog } from "../lib/guideDialog";
+import { extensionGuide } from "../lib/extensionGuide";
 import { useAppStore } from "../store";
 import { useVaultStore } from "../store/vaultStore";
 import { createVaultEntry, NEW_ENTRY_OPTIONS } from "../lib/vaultCreate";
@@ -93,6 +94,8 @@ export function useCommands(deps: UseCommandsDeps): () => Command[] {
         run: () => { void quickToggleShare(openSettings); } },
       ...(useShareStore.getState().info ? [{ id: "share:qr", label: "WebDAV: Show QR code", group: "Actions", icon: <NetworkIcon size={14} />,
         run: () => openSettings("share", "share.enabled") }] : []),
+      { id: "vault:browser-extension", label: "Set up browser extension", group: "Vault", hint: "autofill chrome edge brave firefox passwords install", icon: <Puzzle size={14} />,
+        run: () => extensionGuide.open() },
       { id: "help:guide", label: "Open the Guide", group: "Actions", hint: "help tutorial how to get started editor vault sync ssh terminal tunnel phone", icon: <BookOpen size={14} />,
         run: () => guideDialog.open() },
       { id: "act:settings", label: "Open Settings", group: "Actions", icon: <SettingsIcon size={14} />, trailing: "Ctrl+,", run: onOpenSettings },

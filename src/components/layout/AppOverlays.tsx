@@ -9,6 +9,8 @@ import { UpdateDialog } from "../ui/UpdateDialog";
 import { WhatsNewDialog } from "../ui/WhatsNewDialog";
 import { GuideDialog } from "../ui/GuideDialog";
 import { UpdateNotice } from "../ui/UpdateNotice";
+import { ExtensionNudge } from "../ui/ExtensionNudge";
+import { ExtensionGuideDialog } from "../ui/ExtensionGuideDialog";
 import { FileSelectionModal } from "../ui/FileSelectionModal";
 import { ToastProvider } from "../ui/Toast";
 import { VaultDialog } from "../vault/VaultDialog";
@@ -154,6 +156,8 @@ export function AppOverlays({
       )}
 
       <UpdateNotice />
+      <ExtensionNudge />
+      <ExtensionGuideDialog />
       <UpdateDialog />
       <WhatsNewDialog />
       <GuideDialog />

@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Copy, FolderOpen, Globe, RefreshCw, Wrench } from "lucide-react";
+import { Copy, FolderOpen, Globe, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { SettingRow } from "../SettingRow";
 import { SettingsBlock } from "../SettingsGroup";
 import { Button } from "../Button";
 import { BusyIcon, InlineLoading, busyIconProps } from "../Loading";
 import { Tooltip } from "../Tooltip";
 import { toast } from "../../../lib/toast";
+import { extensionGuide } from "../../../lib/extensionGuide";
+import { resetExtensionNudge } from "../../../lib/extensionNudge";
 import { isTauri } from "../../../lib/tauriWindow";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import {
@@ -89,6 +91,11 @@ export const AutofillSection = React.memo(function AutofillSection() {
       >
         <div className="flex flex-col gap-2.5">
           <span className="setting-row-label">Install the browser extension</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button className="settings-btn" size="sm" variant="primary" icon={<Sparkles size={12} />}
+                    onClick={() => { resetExtensionNudge(); extensionGuide.open(); }}>Open the setup guide</Button>
+            <span className="text-xs text-[var(--settings-desc,var(--color-text-muted))]">A step-by-step walkthrough with pictures.</span>
+          </div>
           <ol className="list-decimal pl-5 text-[12.5px] leading-relaxed text-[var(--settings-desc,var(--color-text-muted))] flex flex-col gap-0.5">
             <li>Open your browser's extensions page (buttons below) and turn on <b className="text-[var(--color-text)]">Developer mode</b>.</li>
             <li>Click <b className="text-[var(--color-text)]">Load unpacked</b> and choose the folder shown here.</li>
