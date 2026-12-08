@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 
 import { isNewItem, NEW_ITEM_DIALOG } from "../../lib/newItem";
 import { ContextMenu } from "../ui/ContextMenu";
-import { CommandPalette, type Command } from "../ui/CommandPalette";
+import type { Command } from "../ui/CommandPalette";
 import { GlobalSearch } from "../ui/GlobalSearch";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { UpdateDialog } from "../ui/UpdateDialog";
@@ -12,6 +12,7 @@ import { UpdateNotice } from "../ui/UpdateNotice";
 import { ExtensionNudge } from "../ui/ExtensionNudge";
 import { ExtensionGuideDialog } from "../ui/ExtensionGuideDialog";
 import { ServerDashboard } from "../vault/ServerDashboard";
+import { QuickSwitcher } from "../ui/QuickSwitcher";
 import { ExpiryReminder } from "../vault/ExpiryReminder";
 import { TotpScanPrompt } from "../vault/TotpScanPrompt";
 import { SshLinkHost } from "../terminal/SshLinkHost";
@@ -105,7 +106,7 @@ export function AppOverlays({
       )}
 
       {showPalette && (
-        <CommandPalette commands={buildCommands()} queryCommands={queryCommands} onClose={() => setShowPalette(false)} />
+        <QuickSwitcher commands={buildCommands()} queryCommands={queryCommands} onClose={() => setShowPalette(false)} />
       )}
 
       {showSearch && (

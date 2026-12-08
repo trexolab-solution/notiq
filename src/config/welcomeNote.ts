@@ -74,7 +74,7 @@ ${shot("ssh", "An SSH server item with its command and Open in terminal button")
 | \`Ctrl+O\` | Open file(s) |
 | \`Ctrl+Shift+O\` | Open folder |
 | \`Ctrl+S\` | Save |
-| \`Ctrl+Shift+P\` | Command palette |
+| \`Ctrl+K\` / \`Ctrl+Shift+P\` | Quick switcher: notes, vault, servers, commands |
 | \`Ctrl+P\` | Export PDF |
 | \`Ctrl+,\` | Settings |
 

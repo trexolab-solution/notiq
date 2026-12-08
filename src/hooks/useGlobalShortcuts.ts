@@ -1,3 +1,4 @@
+import { isSwitcherKey } from "../lib/quickSwitch";
 import { useEffect, useRef } from "react";
 import { useAppStore } from "../store";
 import { exportToPDF } from "../lib/pdfExport";
@@ -52,6 +53,8 @@ export function useGlobalShortcuts(opts: Options) {
         void useAppStore.getState().lockVault().then((ok) => { if (ok) toast.info("Vault locked"); });
         return;
       }
+      // Ctrl+K → the quick switcher (the same palette), outside the editor and the terminal where Ctrl+K has a meaning
+      if (isSwitcherKey(e)) { e.preventDefault(); onOpenCommandPalette(); return; }
       // Ctrl+Shift+P → command palette (also prevents the native print dialog)
       if (e.ctrlKey && e.shiftKey && (e.key === "P" || e.key === "p")) { e.preventDefault(); onOpenCommandPalette(); return; }
       // Ctrl+Shift+F → search across all open notes

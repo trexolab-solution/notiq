@@ -80,7 +80,7 @@ export function CommandPalette({ commands, queryCommands, onClose }: Props) {
           ref={inputRef}
           aria-label="Search commands"
           className="cmdk__input"
-          placeholder={queryCommands ? "Search tabs, actions, settings…" : "Search tabs, actions, themes…"}
+          placeholder={queryCommands ? "Search notes, vault, servers, actions, settings…" : "Search tabs, actions, themes…"}
           value={query}
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
