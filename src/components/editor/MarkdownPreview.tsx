@@ -18,6 +18,7 @@ import { useScrollSync } from "../../hooks/useScrollSync";
 import { remarkWikiLinks } from "../../lib/remarkWikiLinks";
 import { remarkAlerts } from "../../lib/remarkAlerts";
 import { resolveNoteHref } from "../../lib/resolveNote";
+import { Backlinks } from "./Backlinks";
 import { dirname, isAbsolute, joinPath } from "../../lib/pathUtils";
 import type { Tab } from "../../types";
 import { isVaultPath } from "../../lib/vault";
@@ -528,6 +529,7 @@ export const MarkdownPreview = React.memo(
             >
               {content || ""}
             </ReactMarkdown>
+            <Backlinks tab={activeTab} />
           </div>
         </div>
       );
