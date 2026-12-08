@@ -23,15 +23,23 @@ const PAGE = `http://localhost:${PORT}/test-pages/login.html`;
 const EXT_VERSION = JSON.parse(readFileSync(join(EXT, "manifest.json"), "utf8")).version;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Playwright's Chromium (branded Chrome no longer loads unpacked extensions from the command line):
+// %LOCALAPPDATA%\ms-playwright on Windows, ~/.cache/ms-playwright on Linux (CI), ~/Library/Caches/ms-playwright on macOS.
 function findChrome() {
   if (process.env.NOTIQ_CHROME) return process.env.NOTIQ_CHROME;
-  const base = join(process.env.LOCALAPPDATA || "", "ms-playwright");
-  const dirs = existsSync(base) ? readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-  for (const d of dirs) for (const sub of ["chrome-win64", "chrome-win"]) {
-    const p = join(base, d, sub, "chrome.exe");
-    if (existsSync(p)) return p;
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  const bases = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(process.env.LOCALAPPDATA || "", "ms-playwright"),
+    join(home, ".cache", "ms-playwright"), join(home, "Library", "Caches", "ms-playwright")].filter(Boolean);
+  const exes = [["chrome-win64", "chrome.exe"], ["chrome-win", "chrome.exe"], ["chrome-linux64", "chrome"], ["chrome-linux", "chrome"],
+    ["chrome-mac", "Chromium.app/Contents/MacOS/Chromium"], ["chrome-mac-arm64", "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"]];
+  for (const base of bases) {
+    const dirs = existsSync(base) ? readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse() : [];
+    for (const d of dirs) for (const [sub, exe] of exes) {
+      const p = join(base, d, sub, exe);
+      if (existsSync(p)) return p;
+    }
   }
-  throw new Error("No Chromium found; set NOTIQ_CHROME");
+  throw new Error("No Chromium found; run `npx playwright install chromium` or set NOTIQ_CHROME");
 }
 
 // ---------- tiny CDP client ----------
@@ -217,7 +225,7 @@ async function waitFor(fn, ms = 4000) {
 }
 
 // ---------- run ----------
-const server = spawn("python", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1", "--directory", EXT], { stdio: "ignore" });
+const server = spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1", "--directory", EXT], { stdio: "ignore" });
 const profile = mkdtempSync(join(tmpdir(), "notiq-ext-e2e-"));
 const chrome = spawn(findChrome(), [
   `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, "--headless=new",
@@ -943,8 +951,8 @@ try {
   await sleep(300);
   const popInfo = await evalIn(pop2, `({ ver: document.getElementById("version").textContent, sw: [...document.querySelectorAll('input[type=checkbox]:not([id^=gen])')].map((i) => i.getAttribute("role") + ":" + i.id + ":" + i.checked),
     status: document.getElementById("status").dataset.state, bg: getComputedStyle(document.body).backgroundColor })`);
-  check("popup: version footer, role=switch toggles incl. 'Suggest on field focus', 'Hide Notiq on this site' and the experimental passkeys (on), status dot",
-    popInfo.ver === `Notiq Autofill v${EXT_VERSION}` && popInfo.sw.join() === "switch:siteHide:false,switch:showIcon:true,switch:suggestOnFocus:false,switch:offerSave:true,switch:passkeys:true" &&
+  check("popup: version footer, role=switch toggles incl. 'Suggest on field focus', 'Hide Notiq on this site', the Codes tab (off) and the experimental passkeys (on), status dot",
+    popInfo.ver === `Notiq Autofill v${EXT_VERSION}` && popInfo.sw.join() === "switch:siteHide:false,switch:showIcon:true,switch:suggestOnFocus:false,switch:offerSave:true,switch:codesOn:false,switch:passkeys:true" &&
     ["on", "off"].includes(popInfo.status) && popInfo.bg === "rgb(46, 52, 64)", JSON.stringify(popInfo));
   await evalIn(pop2, `document.getElementById("suggestOnFocus").click(), true`);
   check("popup toggle writes suggestOnFocus", await waitFor(async () => (await local()).suggestOnFocus === true, 1500));
@@ -1472,15 +1480,15 @@ try {
     await key("ArrowLeft");
     const tb4 = await tabInfo();
     check("popup tab bar: → / End / → (wraps) / ← move focus and select the tab; one tab in the Tab order; panels follow",
-      tb1.shown === "viewGen" && tb1.focus === "openGen" && tb1.sel === "false:-1,true:0,false:-1" &&
-      tb2.shown === "viewSettings" && tb2.focus === "openSettings" && tb3.shown === "viewMain" && tb3.focus === "tabLogins" && tb3.sel === "true:0,false:-1,false:-1" &&
+      tb1.shown === "viewCodes" && tb1.focus === "tabCodes" && tb1.sel === "false:-1,true:0,false:-1,false:-1" &&
+      tb2.shown === "viewSettings" && tb2.focus === "openSettings" && tb3.shown === "viewMain" && tb3.focus === "tabLogins" && tb3.sel === "true:0,false:-1,false:-1,false:-1" &&
       tb4.shown === "viewSettings", JSON.stringify([tb1, tb2, tb3, tb4]));
     await P3(`(() => { const r = document.querySelector('[data-view="never"]'); r.focus(); r.click(); return true; })()`);
     const sb1 = await tabInfo();
     await key("Escape");
     const sb2 = await tabInfo();
     check("popup settings list screen: heading focused, Settings tab stays selected (controls it), Esc goes back to the row that opened it",
-      sb1.shown === "viewNever" && sb1.focus === "neverTitle" && sb1.sel === "false:-1,false:-1,true:0" && sb1.ctl === "viewNever" &&
+      sb1.shown === "viewNever" && sb1.focus === "neverTitle" && sb1.sel === "false:-1,false:-1,false:-1,true:0" && sb1.ctl === "viewNever" &&
       sb2.shown === "viewSettings" && sb2.dv === "never" && sb2.ctl === "viewSettings", JSON.stringify([sb1, sb2]));
     await P3(`(document.getElementById("tabLogins").click(), true)`);
     check("popup: clicking a tab shows its panel", (await tabInfo()).shown === "viewMain");

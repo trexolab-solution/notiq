@@ -26,3 +26,22 @@ jobs:
         run: bun run test
       - name: Build
         run: bun run build
+
+  extension:
+    name: Browser extension (unit · e2e smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test browser-extension/test/*.test.mjs
+      # The e2e test loads the unpacked extension into a real Chromium and drives it over the DevTools protocol
+      # (the Notiq app is mocked inside the service worker). Branded Chrome no longer loads unpacked extensions
+      # from the command line, so it uses Playwright's Chromium.
+      - name: Install Chromium
+        run: npx --yes playwright@1.49.1 install --with-deps chromium
+      - name: End-to-end smoke test
+        run: node browser-extension/test/e2e-cdp.mjs
+        timeout-minutes: 10
