@@ -6,6 +6,7 @@ import { isVaultPath } from "../../lib/vault";
 import { Tooltip } from "../ui/Tooltip";
 import { NotificationBell } from "../ui/NotificationBell";
 import { SyncIndicator } from "./SyncIndicator";
+import { GetStarted } from "./GetStarted";
 import { ShareIndicator } from "./ShareIndicator";
 import { SyncPopoverHost, useSyncPopoverStore } from "./SyncPopover";
 import { useSyncStatus } from "../../lib/vaultSync";
@@ -81,6 +82,7 @@ export const StatusBar = React.memo(function StatusBar({
             <span>Terminal</span>
           </button>
         </Tooltip>
+        <GetStarted />
 
         {activeTab?.kind === "settings" || activeTab?.kind === "files" ? null : activeTab ? (
           <>

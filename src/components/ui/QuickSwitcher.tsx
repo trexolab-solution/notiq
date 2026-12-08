@@ -6,6 +6,7 @@ import { vaultList } from "../../lib/vault";
 import { ensureVaultDir } from "../../lib/vaultDir";
 import { openEntry } from "../vault/sidebar/actions";
 import { requestSshLink } from "../../lib/sshLinks";
+import { markSteps } from "../../lib/onboarding";
 import { matchItems, switchItems, type SwitchItem } from "../../lib/quickSwitch";
 
 const KIND_LABEL: Record<string, string> = {
@@ -32,6 +33,7 @@ export function QuickSwitcher({ commands, queryCommands, onClose }: {
 }) {
   const unlocked = useVaultStore((s) => s.unlocked);
   const [vault, setVault] = useState<{ root: string; items: SwitchItem[] } | null>(null);
+  useEffect(() => { markSteps(["switcher"]); }, []);
 
   useEffect(() => {
     if (!unlocked) { setVault(null); return; }

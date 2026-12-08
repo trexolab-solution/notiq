@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import {
   FileText as FileIcon, FilePlus, FolderOpen, Save, Settings as SettingsIcon,
   Network as NetworkIcon, Palette, MessageSquare as ChatIcon, SquarePen, PenLine, SpellCheck, Heading,
-  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen, Puzzle, Gauge, ShieldCheck,
+  Search as SearchIcon, Lock as LockIcon, Unlock as UnlockIcon, BookOpen, Puzzle, Gauge, ShieldCheck, Rocket,
 } from "lucide-react";
 import type { Command } from "../components/ui/CommandPalette";
 import { guideDialog } from "../lib/guideDialog";
@@ -102,6 +102,8 @@ export function useCommands(deps: UseCommandsDeps): () => Command[] {
         run: () => serverDashboard.open() },
       { id: "vault:health", label: "Vault health", group: "Vault", hint: "weak reused breached passwords expiring expired certificate card license renew", icon: <ShieldCheck size={14} />,
         run: () => { void useVaultStore.getState().ensureUnlocked().then((ok) => ok && healthDialog.open()); } },
+      { id: "help:get-started", label: "Getting started checklist", group: "Actions", hint: "onboarding first steps setup tour", icon: <Rocket size={14} />,
+        run: () => window.dispatchEvent(new Event("onboarding:open")) },
       { id: "help:guide", label: "Open the Guide", group: "Actions", hint: "help tutorial how to get started editor vault sync ssh terminal tunnel phone", icon: <BookOpen size={14} />,
         run: () => guideDialog.open() },
       { id: "act:settings", label: "Open Settings", group: "Actions", icon: <SettingsIcon size={14} />, trailing: "Ctrl+,", run: onOpenSettings },
