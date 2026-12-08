@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,19 +32,47 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "providers",
+    id: "dashboard",
     group: "new",
+    demo: "dashboard",
+    title: "All your servers at a glance",
+    body: "The server dashboard shows every saved server with its CPU, memory, fullest disk and uptime, live. Open it with Ctrl+K or by right-clicking an SSH entry.",
+  },
+  {
+    id: "dualpane",
+    group: "new",
+    demo: "dualpane",
+    title: "This PC beside the server",
+    body: "Open your own folders next to the server's in the file manager. Drag files across, and Sync uploads only what is new or changed. Nothing is deleted on the server.",
+  },
+  {
+    id: "qrscan",
+    group: "new",
+    demo: "qrscan",
+    title: "Scan a 2FA QR code from your browser",
+    body: "Click Scan QR in the extension's Codes tab while a site shows its setup code. Notiq asks which login to add it to; the secret never goes back to the browser.",
+  },
+  {
+    id: "switcher",
+    group: "new",
+    demo: "switcher",
+    title: "Find anything with Ctrl+K",
+    body: "One box for your notes, vault entries, servers and commands. Pick a server and its terminal opens.",
+  },
+  {
+    id: "backlinks",
+    group: "new",
+    demo: "backlinks",
+    title: "See which notes link here",
+    body: "Under every note, Linked from lists the notes that point to it with a wiki link or a Markdown link, with the line that mentions it.",
+  },
+  {
+    id: "providers",
+    group: "also",
     demo: "providers",
     title: "Use any AI provider",
     body: "Pick a provider with one tap, or add your own: Groq, Mistral, DeepSeek, LM Studio or any OpenAI-compatible service. NVIDIA NIM is built in. Keys stay in your system keyring.",
     action: { label: "AI settings", settings: "ai" },
-  },
-  {
-    id: "autocomplete",
-    group: "new",
-    demo: "autocomplete",
-    title: "Autocomplete that fits your file",
-    body: "Suggestions now know your file's language, skip the middle of a word, and no longer stop mid-thought. Whole diagrams are suggested only when you press Alt+\\.",
   },
   {
     id: "tunnels",

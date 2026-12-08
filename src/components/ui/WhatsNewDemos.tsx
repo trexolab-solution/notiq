@@ -316,10 +316,134 @@ function AutocompleteDemo() {
   );
 }
 
+/** Every saved server in one grid; the readings move, one server is busy. */
+function DashboardDemo() {
+  const s = useLoop(4, 1200);
+  const rows: Array<{ name: string; cpu: number[]; mem: number; disk: number; up: string }> = [
+    { name: "Demo web", cpu: [12, 18, 15, 22], mem: 41, disk: 63, up: "12 days" },
+    { name: "Demo db", cpu: [35, 48, 62, 91], mem: 72, disk: 94, up: "3 days" },
+    { name: "Demo cache", cpu: [4, 6, 5, 7], mem: 28, disk: 31, up: "40 days" },
+  ];
+  const tone = (v: number) => (v >= 90 ? "bad" : v >= 75 ? "warn" : "ok");
+  return (
+    <Window title="Server dashboard">
+      <div className="wn-dash">
+        {rows.map((r) => {
+          const cpu = r.cpu[s];
+          return (
+            <div key={r.name} className="wn-dash-card" data-tone={tone(Math.max(cpu, r.mem, r.disk))}>
+              <p><i aria-hidden /> <b>{r.name}</b></p>
+              {([["CPU", cpu], ["RAM", r.mem], ["Disk", r.disk]] as const).map(([k, v]) => (
+                <div key={k} className="wn-dash-meter"><span>{k}</span><em><s data-tone={tone(v)} style={{ width: `${v}%` }} /></em><span>{v}%</span></div>
+              ))}
+              <span className="wn-dim">Up {r.up}</span>
+            </div>
+          );
+        })}
+      </div>
+    </Window>
+  );
+}
+
+/** This PC beside the server: Sync uploads what is new or changed. */
+function DualPaneDemo() {
+  const s = useLoop(5, 1100);
+  const local = [["index.html", "changed"], ["app.css", "same"], ["logo.png", "new"]] as const;
+  return (
+    <Window title="Demo server · Files">
+      <div className="wn-dual">
+        <div>
+          <p className="wn-dual-head">This PC</p>
+          {local.map(([n, st]) => (
+            <p key={n} className="wn-dual-row" data-hot={on(s >= 1 && s < 4 && st !== "same")}>
+              <File size={11} aria-hidden /> {n}{s >= 1 && s < 4 && st !== "same" && <em>{st}</em>}
+            </p>
+          ))}
+          <p className="wn-dual-btn" data-hot={on(s === 2)}><RotateCw size={10} aria-hidden /> Sync to server</p>
+        </div>
+        <div>
+          <p className="wn-dual-head">/var/www</p>
+          {local.filter(([, st]) => st !== "new" || s >= 4).map(([n]) => (
+            <p key={n} className="wn-dual-row" data-done={on(s >= 4 && n !== "app.css")}>
+              <File size={11} aria-hidden /> {n}{s >= 4 && n !== "app.css" && <Check size={10} aria-hidden />}
+            </p>
+          ))}
+        </div>
+      </div>
+    </Window>
+  );
+}
+
+/** A QR code on a web page, scanned from the extension, saved to a login in Notiq. */
+function QrScanDemo() {
+  const s = useLoop(5, 1200);
+  const cells = "1110111010110101101110101011101101011101100110111011100101110101".split("");
+  return (
+    <Window title="example.com · Two-step setup">
+      <div className="wn-qr">
+        <div className="wn-qr-code" data-scan={on(s === 1 || s === 2)}>
+          {cells.map((c, i) => <i key={i} data-on={on(c === "1")} />)}
+        </div>
+        <div className="wn-qr-side">
+          <p className="wn-qr-btn" data-hot={on(s === 1)}><Puzzle size={11} aria-hidden /> Scan QR</p>
+          <p className="wn-fade wn-dim" data-on={on(s >= 2)}>Found Example · demo@example.com</p>
+          <div className="wn-card wn-fade" data-on={on(s >= 3)}>
+            <p className="wn-card-title"><ShieldCheck size={12} aria-hidden /> Add 2FA code?</p>
+            <p className="wn-dim">Example login</p>
+            <div className="wn-actions"><span className="wn-primary" data-done={on(s >= 4)}>{s >= 4 ? <><Check size={10} aria-hidden /> Added</> : "Add to login"}</span></div>
+          </div>
+        </div>
+      </div>
+    </Window>
+  );
+}
+
+/** Ctrl+K: one box for notes, vault entries, servers and commands. */
+function SwitcherDemo() {
+  const s = useLoop(5, 1000);
+  const typed = ["", "d", "de", "dem", "demo"][s];
+  const rows: Array<[string, string, React.ReactNode]> = [
+    ["Demo server", "Servers", <Play key="p" size={11} aria-hidden />],
+    ["Demo notes", "Vault · Note", <FileText key="f" size={11} aria-hidden />],
+    ["Demo login", "Vault · Login", <KeyRound key="k" size={11} aria-hidden />],
+  ];
+  return (
+    <Window title="Notiq">
+      <div className="wn-switch">
+        <p className="wn-switch-input"><span className="wn-primary-chip">Ctrl+K</span> {typed}<span className="wn-caret" data-on="" /></p>
+        {rows.map(([n, g, icon], i) => (
+          <p key={n} className="wn-switch-row wn-fade" data-on={on(s >= 2 + Math.min(i, 2) - (i ? 1 : 0))} data-active={on(i === 0 && s >= 2)}>
+            {icon} <b>{n}</b> <span className="wn-dim">{g}</span>
+          </p>
+        ))}
+      </div>
+    </Window>
+  );
+}
+
+/** Under a note, the notes that link to it. */
+function BacklinksDemo() {
+  const s = useLoop(4, 1300);
+  return (
+    <Window title="Release plan.md">
+      <div className="wn-term wn-back">
+        <p><b># Release plan</b></p>
+        <p className="wn-dim">Ship the dashboard, then the switcher.</p>
+        <div className="wn-back-box wn-fade" data-on={on(s >= 1)}>
+          <p className="wn-back-head">Linked from 2 notes</p>
+          <p className="wn-fade" data-on={on(s >= 2)}><b>Weekly notes</b> <span className="wn-dim">see Release plan for dates</span></p>
+          <p className="wn-fade" data-on={on(s >= 3)}><b>Ideas</b> <span className="wn-dim">after Release plan is done</span></p>
+        </div>
+      </div>
+    </Window>
+  );
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
+      {id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+        : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}
     </div>
