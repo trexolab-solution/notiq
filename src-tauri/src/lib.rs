@@ -49,6 +49,7 @@ mod quick_search;
 mod vault_scrub; // 0.14.1 clean old copies of destroyed items
 mod vault_share; // 0.14.1 share files
 mod window_log; // 0.14.1 window events kept in window.log
+mod error_log; // local error and crash log for "Report a bug" (never sent)
 // 0.9.0 vault sync: storage providers (P2) + orchestrator (P3)
 mod sync;
 #[cfg(desktop)]
@@ -829,6 +830,9 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        error_log::error_log_append,
+        error_log::error_log_read,
+        error_log::error_log_clear,
         show_main_window,
         quit_guard_ready,
         quit_cancelled,
@@ -1200,7 +1204,7 @@ pub fn run() {
             }
 
             #[cfg(desktop)]
-            if let Ok(dir) = app.path().app_data_dir() { window_log::init(dir); }
+            if let Ok(dir) = app.path().app_data_dir() { window_log::init(dir.clone()); error_log::init(dir); }
             autofill::start(app.handle());
             ssh_terminal::start(app.handle());
             vault::start_expiry_watch(app.handle()); // imported items that expire are destroyed while the vault is open

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./App.css"; // load CSS synchronously for all windows (main + sticky notes)
 import { QuickErrorBoundary, QuickLoading } from "./quick/QuickErrorBoundary";
 import { PromptErrorBoundary } from "./autofill/PromptErrorBoundary";
+import { installErrorCapture } from "./lib/errorLog";
 
 const hash = window.location.hash;
 const isStickyNote = hash.startsWith("#/sticky-note/");
@@ -10,6 +11,9 @@ const isStickyNotesList = hash === "#/sticky-notes-list";
 const isQuickSearch = hash === "#/quick-search"; // 0.7.0 quick search
 const isAutofillPrompt = hash === "#/autofill-prompt"; // browser-autofill approval window
 const isRemoteFiles = hash.startsWith("#/remote-files"); // a saved server's file manager in its own window
+
+// Every window's uncaught errors go to the local error log (Settings → About → Report a bug); nothing is sent.
+installErrorCapture(isStickyNote || isStickyNotesList ? "sticky" : isQuickSearch ? "quick-search" : isAutofillPrompt ? "autofill" : isRemoteFiles ? "files" : "main");
 
 if (isStickyNote) {
   // ── Sticky Note window ────────────────────────────────────────────────────

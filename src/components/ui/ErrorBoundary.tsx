@@ -1,3 +1,4 @@
+import { describeError, logError } from "../../lib/errorLog";
 import React from "react";
 
 interface Props {
@@ -21,6 +22,8 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error("ErrorBoundary caught:", error, info.componentStack);
+    const where = (info.componentStack ?? "").trim().split("\n").slice(0, 6).join("\n");
+    logError("render", `${describeError(error)}\n${where}`);
   }
 
   componentDidUpdate(prevProps: Props) {

@@ -3,6 +3,7 @@ import { ExternalLink, GitFork, Globe } from "lucide-react";
 import { APP_NAME, APP_VERSION } from "../../../config/app";
 import logoUrl from "../../../assets/logo.png";
 import { SettingRow } from "../SettingRow";
+import { BugReport } from "./BugReport";
 import { SettingsGroup, SettingsBlock } from "../SettingsGroup";
 import { ABOUT_INDEX, indexProps } from "./sectionIndexes";
 import type { SettingMeta } from "../../../lib/settingsIndex";
@@ -39,6 +40,12 @@ export const AboutSection = React.memo(function AboutSection() {
               </p>
             </div>
           </div>
+        </SettingsBlock>
+      </SettingsGroup>
+
+      <SettingsGroup id="about.bugs" title="Problems">
+        <SettingsBlock {...m("about.bugs.report")}>
+          <BugReport />
         </SettingsBlock>
       </SettingsGroup>
 
