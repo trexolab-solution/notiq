@@ -230,14 +230,19 @@ const profile = mkdtempSync(join(tmpdir(), "notiq-ext-e2e-"));
 const chrome = spawn(findChrome(), [
   `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, "--headless=new",
   `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
-  "--no-first-run", "--no-default-browser-check", "--window-size=1200,900", "about:blank",
-], { stdio: "ignore" });
+  "--no-first-run", "--no-default-browser-check", "--window-size=1200,900",
+  // Linux CI runners don't allow Chromium's sandbox (unprivileged user namespaces are off).
+  ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
+  "about:blank",
+], { stdio: ["ignore", "ignore", "pipe"] });
+let chromeErr = "";
+chrome.stderr.on("data", (d) => { chromeErr = (chromeErr + d).slice(-3000); });
 
 let exitCode = 1;
 try {
   let ver;
   for (let i = 0; i < 60 && !ver; i++) { await sleep(250); ver = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.json()).catch(() => null); }
-  if (!ver) throw new Error("Chromium did not start");
+  if (!ver) throw new Error(`Chromium did not start${chromeErr ? `:\n${chromeErr}` : ""}`);
   await connect(ver.webSocketDebuggerUrl);
 
   let swTarget;
