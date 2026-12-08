@@ -12,7 +12,7 @@
   const el = {
     off: $("codesOff"), enable: $("codesEnable"), filter: $("codeFilter"), list: $("codeList"), count: $("codesCount"),
     empty: $("codesEmpty"), state: $("codesState"), action: $("codesAction"), actionText: $("codesActionText"), msg: $("codesMsg"),
-    on: $("codesOn"), start: $("startTab"),
+    on: $("codesOn"), start: $("startTab"), scan: $("codeScan"),
   };
   const TEXT = {
     locked: "Your vault is locked. Unlock it to see your codes.",
@@ -179,6 +179,17 @@
   el.enable.addEventListener("click", () => { chrome.storage.local.set({ codesOn: true }); setEnabled(true); });
   el.on.addEventListener("change", () => { chrome.storage.local.set({ codesOn: el.on.checked }); setEnabled(el.on.checked); });
   el.start.addEventListener("change", () => chrome.storage.local.set({ startTab: el.start.value === "codes" ? "codes" : "main" }));
+  // "Scan QR": the app reads a 2-step QR code on the visible page and asks in Notiq where to save it.
+  if (el.scan) el.scan.addEventListener("click", () => {
+    el.scan.disabled = true;
+    say("Looking for a QR code on this page…");
+    chrome.runtime.sendMessage({ type: "scan" }, (res) => {
+      el.scan.disabled = false;
+      const r = NP.scanText(chrome.runtime.lastError ? null : res);
+      if (r.ok) { say(r.text, "ok"); return; }
+      say(r.text || TEXT[r.error] || TEXT.app_not_running, "err");
+    });
+  });
   el.filter.addEventListener("input", render);
   el.filter.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { const first = el.list.querySelector(".code-row"); if (first) { e.preventDefault(); first.click(); } }

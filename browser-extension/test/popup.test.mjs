@@ -354,3 +354,15 @@ test("popupkit: the site card's summary line", () => {
   assert.equal(NP.siteSummary(), "");
   assert.equal(NP.siteSummary({ count: "3" }), "");
 });
+
+test("scanText says what a QR scan found, never more than the issuer and account", () => {
+  const ok = NP.scanText({ ok: true, issuer: "GitHub", account: "alice", secret: "JBSWY3DP" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.text, "Found GitHub · alice. Choose where to save it in Notiq.");
+  assert.equal(NP.scanText({ ok: true, issuer: "", account: "" }).text, "Found a 2-step code. Choose where to save it in Notiq.");
+  assert.match(NP.scanText({ error: "no_qr" }).text, /No QR code found/);
+  assert.match(NP.scanText({ error: "migration" }).text, /several accounts/);
+  const other = NP.scanText({ error: "locked" });
+  assert.deepEqual([other.ok, other.error, other.text], [false, "locked", ""]);
+  assert.equal(NP.scanText(null).error, "");
+});

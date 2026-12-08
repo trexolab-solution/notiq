@@ -241,7 +241,25 @@
     return "";
   }
 
-  const api = Object.freeze({ MAX, COPY_WHAT, validAccounts, filterAccounts, rowText, labels, copiedText, listText, actionText, nextRow,
+  const SCAN_TEXT = {
+    no_qr: "No QR code found. Make sure the whole QR code is visible on the page, then try again.",
+    not_totp: "That QR code isn't a 2-step verification code.",
+    migration: "That's an export of several accounts. Scan each site's own QR code instead.",
+    bad_image: "Couldn't read this page. Try again.",
+    capture: "This page can't be scanned (the browser doesn't allow pictures of it).",
+    too_big: "The page is too large to scan. Zoom out a little, then try again.",
+  };
+  // What the popup says after a scan. Only the issuer and account come back (never the secret).
+  function scanText(res) {
+    if (res && res.ok === true) {
+      const name = [res.issuer, res.account].filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().slice(0, 100)).join(" · ");
+      return { ok: true, text: `Found${name ? ` ${name}` : " a 2-step code"}. Choose where to save it in Notiq.` };
+    }
+    const e = res && typeof res.error === "string" ? res.error : "";
+    return { ok: false, error: e, text: SCAN_TEXT[e] || "" };
+  }
+
+  const api = Object.freeze({ MAX, COPY_WHAT, scanText, validAccounts, filterAccounts, rowText, labels, copiedText, listText, actionText, nextRow,
     initial, statusLabel, mainPanel, TABS, SUB_VIEWS, tabOf, nextTab, slideDir, siteSummary, validCodes, groupCode, filterCodes });
   try {
     Object.defineProperty(g, "NotiqPopup", { value: api, writable: false, configurable: false, enumerable: false });

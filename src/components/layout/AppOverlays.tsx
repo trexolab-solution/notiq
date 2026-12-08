@@ -13,6 +13,7 @@ import { ExtensionNudge } from "../ui/ExtensionNudge";
 import { ExtensionGuideDialog } from "../ui/ExtensionGuideDialog";
 import { ServerDashboard } from "../vault/ServerDashboard";
 import { ExpiryReminder } from "../vault/ExpiryReminder";
+import { TotpScanPrompt } from "../vault/TotpScanPrompt";
 import { SshLinkHost } from "../terminal/SshLinkHost";
 import { FileSelectionModal } from "../ui/FileSelectionModal";
 import { ToastProvider } from "../ui/Toast";
@@ -172,6 +173,7 @@ export function AppOverlays({
       <QuitGuard />
       <AutofillPrompt />
       <AutofillSavePrompt />
+      <TotpScanPrompt />
       <VaultDestinationDialog />
       <LegacyVaultImport />
       <ShareStartDialog />

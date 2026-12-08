@@ -48,6 +48,8 @@
 //!   * `{op:"totp_codes"}` → `{ok:true, codes:[{account,title,username,hosts,code,remaining,period}]}` | `{error}`:
 //!     the CURRENT 2FA code of every login that has a 2FA secret (the "Codes" tab). The app computes the codes; the
 //!     secret never leaves it. See "Popup ops" below for the gating.
+//!   * `{op:"totp_scan", host, image}` → `{ok:true, issuer, account}` | `{error}`: a 2FA QR code found in a picture
+//!     of the tab goes to the main window, which asks where to save it; the secret never comes back. See autofill_scan.rs.
 //!   * `{op:"unlock"}` → `{ok:true}` | `{error:"locked"|"timeout"|…}`: shows the prompt window with the unlock form
 //!     (master password or Windows Hello) and answers once the vault is open; `{ok:true}` at once if it already is.
 //! * Password-reuse warning: `{op:"reuse_salt"}` → `{ok:true, salt}` and `{op:"reuse_check", host, salt, tag}` →
@@ -647,6 +649,21 @@ fn handle(app: &AppHandle, req: Value) -> Value {
     }
     if let Some(reply) = handle_popup(app, op, &req) {
         return reply;
+    }
+    // The popup's "Scan QR code": the link goes to the main window, which asks where to save it.
+    if op == "totp_scan" {
+        touch_extension();
+        let (reply, event) = crate::autofill_scan::scan(&req);
+        let Some(event) = event else { return reply };
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        return match app.emit_to("main", crate::autofill_scan::TOTP_ADD_EVENT, event) {
+            Ok(()) => reply,
+            Err(_) => json!({ "error": "failed" }),
+        };
     }
     // Password-reuse warning (`reuse_salt`, `reuse_check`): no window, never starts the app (see autofill_reuse.rs).
     if let Some(reply) = crate::autofill_reuse::handle_op(app, op, &req) {
@@ -1780,7 +1797,7 @@ fn forward(conn: &mut Option<Conn>, req: &Value) -> Value {
     if let Some(reply) = incognito_gate(req, incognito_from_disk()) {
         return reply;
     }
-    if op == "open" || op == "unlock" {
+    if op == "open" || op == "unlock" || op == "totp_scan" {
         allow_app_foreground();
     }
     for attempt in 0..2 {

@@ -795,7 +795,50 @@ async function popupCodes() {
   return { ok: true, codes: res.codes.slice(0, 100), host: page && !page.error ? page.host : "" };
 }
 
-const POPUP_HANDLERS = { list: popupList, codes: popupCodes, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
+// "Scan QR code" (Codes tab): a picture of the visible tab, made grey and smaller here, goes to the app, which finds a
+// 2-step QR code in it and asks the user where to save it. Only the issuer and account come back, never the secret.
+// The picture is never stored. Taken only when the user clicks the button in the popup (activeTab).
+const SCAN_MAX_SIDES = [1600, 1200, 900];
+const SCAN_MAX_BYTES = 900 * 1024;
+async function scanPicture(dataUrl) {
+  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  try {
+    for (const max of SCAN_MAX_SIDES) {
+      if (!(bitmap.width > 0 && bitmap.height > 0)) return null;
+      const k = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+      const size = { w: Math.max(1, Math.round(bitmap.width * k)), h: Math.max(1, Math.round(bitmap.height * k)) };
+      const canvas = new OffscreenCanvas(size.w, size.h);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0, size.w, size.h);
+      const img = ctx.getImageData(0, 0, size.w, size.h);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000; d[i] = d[i + 1] = d[i + 2] = y; d[i + 3] = 255; }
+      ctx.putImageData(img, 0, 0);
+      const buf = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+      const b64len = Math.ceil(buf.length / 3) * 4;
+      if (b64len > SCAN_MAX_BYTES) continue;
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return "data:image/png;base64," + btoa(bin);
+    }
+    return null;
+  } finally { bitmap.close(); }
+}
+async function popupScan() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return { error: "capture" };
+  if (await blockedTab(tab)) return { ...INCOGNITO_OFF };
+  const page = tab.url ? pageInfo(tab.url) : null;
+  let shot;
+  try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch { return { error: "capture" }; }
+  const image = await scanPicture(shot).catch(() => null);
+  if (!image) return { error: "too_big" };
+  const res = await ask({ op: "totp_scan", host: page && !page.error ? page.host : "", image, ...inc(tab) });
+  if (!res || res.error || res.ok !== true) return { error: errorOf(res) };
+  return { ok: true, issuer: typeof res.issuer === "string" ? res.issuer.slice(0, 100) : "", account: typeof res.account === "string" ? res.account.slice(0, 100) : "" };
+}
+
+const POPUP_HANDLERS = { scan: popupScan, list: popupList, codes: popupCodes, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
 
 // ---------- theme from the Notiq app ----------
 // {op:"theme"} -> {ok:true, theme} | {ok:true, theme:null}. Never launches the app.
