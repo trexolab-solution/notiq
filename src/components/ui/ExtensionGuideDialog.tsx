@@ -79,7 +79,7 @@ function BenefitsStep() {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
       <div className="sm:w-[46%] shrink-0"><AutofillIllustration /></div>
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div>
           <h3 className="text-[15px] font-semibold text-[var(--color-text)]">Fill passwords in your browser with one click</h3>
           <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--color-text-muted)]">
@@ -123,7 +123,7 @@ function InstallStep({ browser, onBrowser }: { browser: ExtensionBrowser; onBrow
       </div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="sm:w-[46%] shrink-0"><InstallIllustration firefox={firefox} /></div>
-        <ol className="flex flex-col gap-3 text-[12.5px] leading-snug text-[var(--color-text-muted)]">
+        <ol className="flex min-w-0 flex-1 flex-col gap-3 text-[12.5px] leading-snug text-[var(--color-text-muted)]">
           <Item n={1} title={`Open ${label}'s extensions page`}>
             <Act icon={<Globe size={12} />} onClick={() => void run(() => autofillOpenBrowserExtensions(browser))}>
               {firefox ? "Open the debugging page" : `Open ${label} extensions`}
@@ -144,7 +144,7 @@ function InstallStep({ browser, onBrowser }: { browser: ExtensionBrowser; onBrow
                   <span className="text-[var(--color-warning)]">The extension files were not found next to this install. Use the <code>…-chrome.zip</code> from the release page.</span>
                 ) : (
                   <>
-                    <code className="mb-1.5 block truncate rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[11px] text-[var(--color-text)]">{dir ?? "…"}</code>
+                    <code title={dir ?? undefined} className="mb-1.5 block break-all rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[11px] text-[var(--color-text)]">{dir ?? "…"}</code>
                     <span className="flex flex-wrap gap-2">
                       <Act icon={<Copy size={12} />} disabled={!dir} onClick={() => dir && void copy(dir)}>{copied ? "Copied" : "Copy path"}</Act>
                       <Act icon={<FolderOpen size={12} />} disabled={!dir} onClick={() => void run(autofillOpenExtensionDir)}>Open folder</Act>
