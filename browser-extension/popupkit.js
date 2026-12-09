@@ -162,12 +162,12 @@
     }
   }
 
-  // ---------- the Codes tab: the current 2-step code of every login with one ----------
-  // The app computes each code and sends only it (with how long it has left); the secret never leaves the app. The tab
-  // is off until the user turns it on in Settings, because unlike the Logins list it reaches every login, not one site's.
+  // ---------- the Codes tab: the extension's own 2-step codes (sites with no saved login) ----------
+  // Each is kept in the extension only as a sealed blob; the app opens it, makes the code and sends only that (with how
+  // long it has left). The tab is off until the user turns it on. The vault's own logins are not listed here.
   const MAX_CODES = 100;
   const okStr = (v, n) => typeof v === "string" && v.length <= n;
-  // The rows of a `totp_codes` reply that are well formed (anything else is dropped); null when it isn't a list.
+  // The rows of a codes reply that are well formed (anything else is dropped); null when it isn't a list.
   function validCodes(list) {
     if (!Array.isArray(list)) return null;
     const out = [];
@@ -248,11 +248,22 @@
     bad_image: "Couldn't read this page. Try again.",
     capture: "This page can't be scanned (the browser doesn't allow pictures of it).",
     too_big: "The page is too large to scan. Zoom out a little, then try again.",
+    locked: "Your vault is locked. Unlock it to add a code.",
+    too_many: "This extension already keeps as many codes as it can (50). Remove one first.",
+    login_exists: "This site already has a login in Notiq. Add the code to that login in Notiq instead.",
+    bad_seed: "That isn't a valid key. Copy it again from the site's setup page.",
+    unsupported: "This code uses settings Notiq doesn't support.",
+    rate_limited: "Too many requests. Wait a moment, then try again.",
+    unknown_op: "This needs a newer Notiq app. Update Notiq, then try again.",
+    app_not_running: "Notiq isn't running. Open the app on this computer, then try again.",
+    no_host: "Notiq isn't set up for this browser yet. Start the Notiq app once, then restart the browser.",
+    incognito_off: "Notiq is off in private windows. Turn it on in the extension's details to use it here.",
   };
   // What the popup says after a scan. Only the issuer and account come back (never the secret).
   function scanText(res) {
     if (res && res.ok === true) {
       const name = [res.issuer, res.account].filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().slice(0, 100)).join(" · ");
+      if (res.mode === "local") return { ok: true, local: true, text: `Added${name ? ` ${name}` : " a 2-step code"} to this extension.` };
       return { ok: true, text: `Found${name ? ` ${name}` : " a 2-step code"}. Choose where to save it in Notiq.` };
     }
     const e = res && typeof res.error === "string" ? res.error : "";

@@ -781,18 +781,76 @@ async function popupPrivate() {
   return { ok: true, blocked: await blockedTab(tab) };
 }
 
-// The Codes tab: the current 2-step code of every login that has one. Only while the user has turned the tab on;
-// computed by the app, which never sends the secret. Not about the page, but a private window where autofill is off
-// is refused like every other popup request.
+// The Codes tab: this extension's own 2-step codes, for sites with no saved login. Each is kept here only as a sealed
+// blob (chrome.storage.local `extTotp`): the app seals and opens it with a key from the vault, so it never leaves the
+// browser's storage, never goes into the vault or the sync, and only opens while the vault is unlocked. The codes of the
+// vault's logins are not listed here (autofill still fills them). Only while the user has turned the tab on; a private
+// window where autofill is off is refused like every other popup request.
+const EXT_KEY = "extTotp";
+const EXT_MAX = 50;
+const EXT_ID = /^[a-z0-9]{8,24}$/;
+async function extItems() {
+  const got = (await chrome.storage.local.get(EXT_KEY))[EXT_KEY];
+  return (Array.isArray(got) ? got : []).filter((x) => x && typeof x.id === "string" && EXT_ID.test(x.id) && typeof x.sealed === "string" && x.sealed.length <= 2048).slice(0, EXT_MAX);
+}
+async function extStore(sealed) {
+  const list = await extItems();
+  if (list.length >= EXT_MAX) return false;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join("");
+  list.push({ id, sealed });
+  await chrome.storage.local.set({ [EXT_KEY]: list });
+  return true;
+}
 async function popupCodes() {
   const { codesOn } = await chrome.storage.local.get("codesOn");
   if (codesOn !== true) return { error: "codes_off" };
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab && (await blockedTab(tab))) return { ...INCOGNITO_OFF };
   const page = tab && tab.url ? pageInfo(tab.url) : null;
-  const res = await ask({ op: "totp_codes", ...(tab ? inc(tab) : {}) });
+  const host = page && !page.error ? page.host : "";
+  const items = await extItems();
+  if (!items.length) return { ok: true, codes: [], bad: [], host };
+  const res = await ask({ op: "ext_totp_codes", items: items.map((x) => x.sealed), ...(tab ? inc(tab) : {}) });
   if (!res || res.error || res.ok !== true || !Array.isArray(res.codes)) return { error: errorOf(res) };
-  return { ok: true, codes: res.codes.slice(0, 100), host: page && !page.error ? page.host : "" };
+  const at = (i) => (Number.isInteger(i) && i >= 0 && i < items.length ? items[i].id : null);
+  const codes = res.codes.map((c) => (c && at(c.i) ? { account: at(c.i), title: c.title, username: c.account, hosts: [], code: c.code, remaining: c.remaining, period: c.period } : null)).filter(Boolean);
+  const bad = (Array.isArray(res.bad) ? res.bad : []).map(at).filter(Boolean);
+  return { ok: true, codes, bad, host };
+}
+
+// "Add with a key" (Codes tab): a typed seed, or an otpauth:// link pasted in its place. The app checks it, refuses a
+// site whose login is already in the vault, and seals it; only the sealed blob is kept.
+async function popupExtAdd(msg) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab && (await blockedTab(tab))) return { ...INCOGNITO_OFF };
+  const page = tab && tab.url ? pageInfo(tab.url) : null;
+  const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const key = text(msg.seed, 512).trim();
+  const req = { op: "ext_totp_add", host: page && !page.error ? page.host : "", name: text(msg.name, 200), ...(tab ? inc(tab) : {}) };
+  if (/^otpauth:\/\//i.test(key)) req.uri = key; else req.seed = key;
+  for (const k of ["digits", "period"]) if (Number.isInteger(msg[k])) req[k] = msg[k];
+  if (typeof msg.algo === "string") req.algo = msg.algo.slice(0, 16);
+  if ((await extItems()).length >= EXT_MAX) return { error: "too_many" };
+  const res = await ask(req);
+  if (!res || res.error || res.ok !== true || typeof res.sealed !== "string" || res.sealed.length > 2048) return { error: errorOf(res) };
+  if (!(await extStore(res.sealed))) return { error: "too_many" };
+  return { ok: true, title: text(res.title, 200) };
+}
+
+// "Show key": the app opens one sealed code and sends its seed back, only while the vault is unlocked.
+async function popupExtSeed(msg) {
+  const item = (await extItems()).find((x) => x.id === msg.id);
+  if (!item) return { error: "gone" };
+  const res = await ask({ op: "ext_totp_seed", sealed: item.sealed });
+  if (!res || res.error || res.ok !== true || typeof res.seed !== "string") return { error: errorOf(res) };
+  return { ok: true, seed: res.seed.slice(0, 200), uri: typeof res.uri === "string" ? res.uri.slice(0, 2048) : "" };
+}
+
+async function popupExtRemove(msg) {
+  const list = await extItems();
+  const next = list.filter((x) => x.id !== msg.id);
+  if (next.length !== list.length) await chrome.storage.local.set({ [EXT_KEY]: next });
+  return { ok: true };
 }
 
 // "Scan QR code" (Codes tab): a picture of the visible tab, made grey and smaller here, goes to the app, which finds a
@@ -835,10 +893,15 @@ async function popupScan() {
   if (!image) return { error: "too_big" };
   const res = await ask({ op: "totp_scan", host: page && !page.error ? page.host : "", image, ...inc(tab) });
   if (!res || res.error || res.ok !== true) return { error: errorOf(res) };
+  // No saved login for this site: the app sealed the code for this extension to keep (see popupCodes).
+  if (res.mode === "local") {
+    if (typeof res.sealed !== "string" || res.sealed.length > 2048 || !(await extStore(res.sealed))) return { error: "too_many" };
+    return { ok: true, mode: "local", issuer: typeof res.issuer === "string" ? res.issuer.slice(0, 100) : "", account: typeof res.account === "string" ? res.account.slice(0, 100) : "" };
+  }
   return { ok: true, issuer: typeof res.issuer === "string" ? res.issuer.slice(0, 100) : "", account: typeof res.account === "string" ? res.account.slice(0, 100) : "" };
 }
 
-const POPUP_HANDLERS = { scan: popupScan, list: popupList, codes: popupCodes, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
+const POPUP_HANDLERS = { scan: popupScan, extAdd: popupExtAdd, extSeed: popupExtSeed, extRemove: popupExtRemove, list: popupList, codes: popupCodes, popupFill, copy: popupCopy, open: popupOpen, unlock: popupUnlock, privateState: popupPrivate };
 
 // ---------- theme from the Notiq app ----------
 // {op:"theme"} -> {ok:true, theme} | {ok:true, theme:null}. Never launches the app.

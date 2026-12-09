@@ -316,6 +316,18 @@ default dark or light colours, following your system setting.
     approved like a fill (prompt that can unlock, or the site's trust window), the username needs an unlocked vault.
   - `{op:"open", host, account}` → `{ok:true}`: Notiq comes to the front and opens that entry (asking to unlock
     first if needed).
+  - The popup's **Codes** tab keeps its own 2-step codes for sites with no saved login (extension 0.13.0, Notiq
+    0.27.0+). Each is stored in `chrome.storage.local.extTotp` only as a blob the app sealed with a key made from
+    the vault key, so it never sits in the vault, never syncs, and opens only while the vault is unlocked. The vault
+    logins' own codes are not listed in the popup (autofill still fills them). No prompt, never starts Notiq:
+    - `{op:"ext_totp_add", host, uri?|seed?, name?, digits?, period?, algo?}` → `{ok:true, sealed, title, issuer,
+      account}` or `{error:"locked"|"login_exists"|"bad_seed"|"unsupported"|"not_totp"|…}`. A site whose login is
+      already in the vault is refused (`login_exists`): add its code to that login in Notiq instead.
+    - `{op:"ext_totp_codes", items:[sealed…]}` → `{ok:true, codes:[{i, title, account, code, remaining, period,
+      digits}], bad:[i…]}`; `bad` are blobs this vault can't open.
+    - `{op:"ext_totp_seed", sealed}` → `{ok:true, seed, uri}`: takes a code's key back, vault unlocked only.
+    - `{op:"totp_scan"}` (Scan QR) now answers `{ok:true, mode:"local", sealed, …}` for a site with no saved login,
+      and asks in Notiq which login to save to (as before) when there is one. A locked vault answers `locked`.
 - `{op:"fill_identity", host, origin, account?}` → `{ok:true, title, name, email, phone, address1, address2, city, state,
   postal, country}` (strictly validated: strings within caps, at least one set) or `{error}` (`no_identity`, `denied`,
   `locked`, …; `unknown_op` from a Notiq before identities). Same origin rule as `fill_card`; `account` (from

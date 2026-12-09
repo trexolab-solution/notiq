@@ -655,6 +655,24 @@ fn handle(app: &AppHandle, req: Value) -> Value {
         touch_extension();
         let (reply, event) = crate::autofill_scan::scan(&req);
         let Some(event) = event else { return reply };
+        // Where the code goes depends on the site: with a saved login the main window asks which one; without,
+        // it stays in the extension (sealed by the vault key). Both need the vault open to tell.
+        let vault = app.state::<crate::vault::VaultState>();
+        if !vault.is_unlocked() {
+            return json!({ "error": "locked" });
+        }
+        let host = event.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let taken = vault.with_db_quiet(|db, _, _, _| Ok((crate::ext_authenticator::site_has_login(db.entries.values(), &host), false)));
+        if taken == Ok(false) {
+            let mut local = req.clone();
+            local["uri"] = event["uri"].clone();
+            local.as_object_mut().map(|o| o.remove("image"));
+            let mut out = crate::ext_authenticator::add(&vault, &local, crate::vault_db::now_ms());
+            if out.get("ok") == Some(&json!(true)) {
+                out["mode"] = json!("local");
+            }
+            return out;
+        }
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.unminimize();
             let _ = w.show();
@@ -960,11 +978,21 @@ pub fn sanitize_copy_reply(reply: &Value, what: &str) -> Value {
 
 /// The popup ops; `None` for every other op.
 fn handle_popup(app: &AppHandle, op: &str, req: &Value) -> Option<Value> {
-    if !matches!(op, "list" | "copy" | "open" | "unlock" | "totp_codes") {
+    if !matches!(op, "list" | "copy" | "open" | "unlock" | "totp_codes" | "ext_totp_add" | "ext_totp_codes" | "ext_totp_seed") {
         return None;
     }
     touch_extension();
     let unlocked = || app.state::<crate::vault::VaultState>().is_unlocked();
+    // The extension's own 2-step codes (see ext_authenticator.rs): answered here, no window, vault key only.
+    if matches!(op, "ext_totp_add" | "ext_totp_codes" | "ext_totp_seed") {
+        let vault = app.state::<crate::vault::VaultState>();
+        let now = crate::vault_db::now_ms();
+        return Some(match op {
+            "ext_totp_add" => crate::ext_authenticator::add(&vault, req, now),
+            "ext_totp_codes" => crate::ext_authenticator::codes(&vault, req, now),
+            _ => crate::ext_authenticator::seed(&vault, req, now),
+        });
+    }
     if op == "unlock" {
         // Not about any site, so it is not recorded as a request. No vault at all is `locked` too: setting one up happens in Notiq itself.
         if unlocked() {
@@ -2471,7 +2499,7 @@ mod tests {
     fn incognito_requests_are_refused_while_the_setting_is_off() {
         let off = json!({"error":"incognito_off"});
         for op in ["fill", "save", "save_check", "fill_card", "fill_identity", "identities", "list", "copy", "open", "unlock", "totp_codes",
-                   "reuse_salt", "reuse_check", "passkey_create", "passkey_get", "launch"] {
+                   "ext_totp_add", "ext_totp_codes", "ext_totp_seed", "reuse_salt", "reuse_check", "passkey_create", "passkey_get", "launch"] {
             let req = json!({"op": op, "host":"example.com", "incognito": true});
             assert_eq!(incognito_gate(&req, false), Some(off.clone()), "{op}");
             assert_eq!(incognito_gate(&req, true), None, "{op} allowed");
@@ -2634,7 +2662,7 @@ mod popup_tests {
 
     #[test]
     fn popup_ops_never_start_the_app() {
-        for op in ["list", "copy", "open", "unlock", "totp_codes"] {
+        for op in ["list", "copy", "open", "unlock", "totp_codes", "ext_totp_add", "ext_totp_codes", "ext_totp_seed"] {
             assert!(!may_launch(op), "{op}");
         }
     }

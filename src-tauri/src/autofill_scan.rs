@@ -49,7 +49,7 @@ pub fn find_qr_texts(w: usize, h: usize, luma: &[u8]) -> Vec<String> {
     img.detect_grids().into_iter().filter_map(|g| g.decode().ok().map(|(_, text)| text)).collect()
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -64,7 +64,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Plain text for the popup: no control characters, at most 100 characters.
-fn clean(s: &str) -> String {
+pub(crate) fn clean(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(100).collect::<String>().trim().to_string()
 }
 

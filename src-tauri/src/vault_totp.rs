@@ -8,7 +8,7 @@ const TOTP_DIGITS: u32 = 6;
 
 /// RFC 4648 base32, case-insensitive; whitespace, `-` and `=` are ignored (same rules as the
 /// frontend's `base32Decode`). `None` for an empty or invalid secret.
-fn base32_decode(s: &str) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+pub fn base32_decode(s: &str) -> Option<zeroize::Zeroizing<Vec<u8>>> {
     const A: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let mut out = zeroize::Zeroizing::new(Vec::with_capacity(s.len() * 5 / 8));
     let (mut bits, mut val) = (0u32, 0u32);

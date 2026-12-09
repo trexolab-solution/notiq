@@ -7,6 +7,7 @@ mod breach; // 0.9.1 opt-in breached-password check (HIBP range API)
 mod clipboard;
 mod clipboard_files; // 0.10.0 files copied in the file explorer, for the remote file manager's Ctrl+V
 pub mod autofill;
+mod ext_authenticator; // the extension's own 2-step codes (not in the vault, sealed by its key)
 mod autofill_scan; // the extension's "Scan QR code": a 2FA QR code on the page into the vault
 mod autofill_reuse; // password-reuse / phishing warning (reuse_salt, reuse_check)
 mod native_host_reg; // 0.7.0 autofill

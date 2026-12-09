@@ -381,6 +381,27 @@
     background: transparent; color: var(--accent-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .scan-btn:hover { background: var(--tint); } .scan-btn:disabled { opacity: .6; cursor: default; }
   .scan-btn svg { width: 16px; height: 16px; flex: none; }
+  #codeList li { display: flex; gap: 6px; align-items: stretch; }
+  #codeList li .code-row { flex: 1; min-width: 0; width: auto; }
+  .code-act { flex: none; width: 36px; display: grid; place-items: center; border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--line);
+    color: var(--muted); cursor: pointer; }
+  .code-act:hover { color: var(--nq-text); border-color: var(--nq-border); }
+  .code-act:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+  .code-act svg { width: 16px; height: 16px; }
+  .code-row.bad { cursor: default; } .code-row.bad .val { color: var(--muted); font-size: 13px; letter-spacing: 0; }
+  .code-box { margin: 10px 0 0; padding: 12px; border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .code-box[hidden] { display: none; }
+  .code-box h2 { margin: 0; font-size: 14px; }
+  .code-box p { margin: 0; font-size: 13px; color: var(--muted); }
+  .code-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+  .code-box input, .code-box select { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg, transparent); color: var(--nq-text);
+    font: inherit; font-size: 13px; font-weight: 400; }
+  .code-box input:focus-visible, .code-box select:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; border-color: transparent; }
+  .code-box details { font-size: 13px; } .code-box summary { cursor: pointer; color: var(--muted); }
+  .code-box .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .code-box .acts { display: flex; gap: 8px; justify-content: flex-end; }
+  .code-box .acts .btn { min-height: 36px; padding: 0 14px; margin: 0; }
+  .code-box code { display: block; padding: 8px 10px; border-radius: 10px; background: var(--tint); font: 600 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; word-break: break-all; user-select: all; }
   #codesMsg { margin: 8px 4px 0; font-size: 13px; min-height: 18px; }
   #codesMsg.ok { color: var(--accent-ink); } #codesMsg.err { color: #d93025; }
   .row select { flex: none; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--nq-text); font-size: 13px; }
@@ -460,20 +481,41 @@
       </p>
     </main>
 
-    <!-- ===================== Codes: 2-step codes of every login ===================== -->
+    <!-- ===================== Codes: the extension's own 2-step codes ===================== -->
     <div class="view" id="viewCodes" role="tabpanel" aria-labelledby="tabCodes" hidden>
       <div class="view-head"><h1 id="codesTitle" tabindex="-1">2-step codes</h1><span class="n" id="codesCount"></span>
-        <button type="button" class="scan-btn" id="codeScan" title="Add a 2-step code from a QR code shown on this page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg><span>Scan QR</span></button></div>
+        <button type="button" class="scan-btn" id="codeScan" title="Add a 2-step code from a QR code shown on this page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg><span>Scan QR</span></button>
+        <button type="button" class="scan-btn" id="codeAdd" title="Add a 2-step code by typing its key" aria-expanded="false" aria-controls="codeForm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add key</span></button></div>
+      <form class="code-box" id="codeForm" autocomplete="off" hidden>
+        <h2>Add a code with its key</h2>
+        <label>Name<input type="text" id="codeName" maxlength="100" placeholder="For example, Acme" spellcheck="false"></label>
+        <label>Key<input type="password" id="codeKey" maxlength="512" required placeholder="The setup key or an otpauth:// link" spellcheck="false" autocomplete="off"></label>
+        <details><summary>More options</summary>
+          <div class="opts">
+            <label>Digits<select id="codeDigits"><option>6</option><option>7</option><option>8</option></select></label>
+            <label>Seconds<input type="text" inputmode="numeric" id="codePeriod" value="30" maxlength="3"></label>
+            <label>Method<select id="codeAlgo"><option>SHA1</option><option>SHA256</option><option>SHA512</option></select></label>
+          </div>
+        </details>
+        <p>Kept only in this extension, sealed with your vault key. Not in your vault and never synced.</p>
+        <div class="acts"><button type="button" class="btn" id="codeFormCancel"><span>Cancel</span></button><button type="submit" class="btn" id="codeFormSave"><span>Add</span></button></div>
+      </form>
+      <div class="code-box" id="seedBox" role="region" aria-labelledby="seedTitle" hidden>
+        <h2 id="seedTitle">Key for this code</h2>
+        <code id="seedText"></code>
+        <p>Anyone with this key can make this site's codes. Keep it private.</p>
+        <div class="acts"><button type="button" class="btn" id="seedCopy"><span>Copy key</span></button><button type="button" class="btn" id="seedClose"><span>Close</span></button></div>
+      </div>
       <div class="codes-on" id="codesOff" hidden>
         <div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
-        <h2>Your 2-step codes, one click away</h2>
-        <p>See the current code of every login that has 2-step verification, without opening Notiq.</p>
+        <h2>2-step codes for sites without a saved login</h2>
+        <p>Scan a QR code or type a key, and the code shows here. Logins you saved in Notiq keep their codes in the vault.</p>
         <ul>
-          <li>Codes are made by the Notiq app; the secret never leaves it</li>
-          <li>Only while your vault is unlocked</li>
-          <li>Click a code to copy it</li>
+          <li>Sealed with your vault key; they open only while it is unlocked</li>
+          <li>Not in your vault and never synced to Google Drive</li>
+          <li>You can take the key back later, while the vault is unlocked</li>
         </ul>
-        <button type="button" class="btn" id="codesEnable"><span>Show my codes here</span></button>
+        <button type="button" class="btn" id="codesEnable"><span>Turn on 2-step codes</span></button>
       </div>
       <div class="search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -551,7 +593,7 @@
       <section aria-labelledby="gCodes">
         <h2 class="group" id="gCodes">2-step codes</h2>
         <div class="card">
-          <label class="row"><span class="txt"><span class="ttl">Show 2-step codes in the extension</span><span class="sub">The Codes tab lists the current code of every login with one</span></span><input type="checkbox" role="switch" id="codesOn"></label>
+          <label class="row"><span class="txt"><span class="ttl">2-step codes in the extension</span><span class="sub">Keep codes here for sites with no saved login</span></span><input type="checkbox" role="switch" id="codesOn"></label>
           <label class="row"><span class="txt"><span class="ttl">Open the popup on</span><span class="sub">Pick Codes if you mostly use it for 2-step codes</span></span>
             <select id="startTab" aria-label="Open the popup on"><option value="main">Logins</option><option value="codes">Codes</option></select></label>
         </div>

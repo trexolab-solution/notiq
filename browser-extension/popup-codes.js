@@ -1,7 +1,9 @@
-// Notiq Autofill popup — the Codes tab: the current 2-step code of every login that has one (popupkit.js has the
-// pure part). Off until the user turns it on ("codesOn" in chrome.storage.local). The app computes the codes and
-// sends only them with the seconds left, never a secret; the list lives only in this popup's memory. A code is
-// fetched again when it runs out. Settings → "Open the popup on" can make this the tab the popup opens on.
+// Notiq Autofill popup — the Codes tab: this extension's own 2-step codes, for sites with no saved login (popupkit.js
+// has the pure part). Off until the user turns it on ("codesOn" in chrome.storage.local). Each code is kept only as a
+// blob sealed by the app (never in the vault, never synced); the app opens them while the vault is unlocked and sends
+// only the codes with the seconds left. The list lives only in this popup's memory. A code is fetched again when it
+// runs out. Add one with "Scan QR" (a QR code on the page) or "Add key" (a typed key). Settings → "Open the popup on"
+// can make this the tab the popup opens on.
 (() => {
   "use strict";
   const NP = globalThis.NotiqPopup;
@@ -13,6 +15,9 @@
     off: $("codesOff"), enable: $("codesEnable"), filter: $("codeFilter"), list: $("codeList"), count: $("codesCount"),
     empty: $("codesEmpty"), state: $("codesState"), action: $("codesAction"), actionText: $("codesActionText"), msg: $("codesMsg"),
     on: $("codesOn"), start: $("startTab"), scan: $("codeScan"),
+    add: $("codeAdd"), form: $("codeForm"), name: $("codeName"), key: $("codeKey"), digits: $("codeDigits"), period: $("codePeriod"), algo: $("codeAlgo"),
+    formCancel: $("codeFormCancel"), formSave: $("codeFormSave"),
+    seedBox: $("seedBox"), seedText: $("seedText"), seedCopy: $("seedCopy"), seedClose: $("seedClose"), seedTitle: $("seedTitle"),
   };
   const TEXT = {
     locked: "Your vault is locked. Unlock it to see your codes.",
@@ -21,12 +26,16 @@
     incognito_off: "Notiq is off in private windows. Turn it on in the extension's details to use it here.",
     rate_limited: "Too many requests. Wait a moment, then try again.",
     unknown_op: "This needs a newer Notiq app. Update Notiq, then try again.",
-    empty: "No login in your vault has a 2-step code yet. Add one in Notiq.",
+    empty: "No codes yet. Scan a QR code on a site's page, or add a key.",
+    gone: "That code is already gone.",
+    unreadable: "That code can't be opened with this vault.",
   };
+  const errText = (e) => NP.scanText({ error: e }).text || TEXT[e] || TEXT.app_not_running;
   const R = 15, CIRC = 2 * Math.PI * R;
 
   let enabled = false;
   let codes = [];       // validated rows, each with `until` (ms when its code runs out)
+  let badIds = [];      // codes this vault can't open (made with another vault)
   let host = "";
   let tick = 0, fetching = false, refetchAt = 0, msgTimer = 0;
 
@@ -65,11 +74,48 @@
     row.appendChild(box);
   }
 
+  const ICONS = {
+    seed: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="m16 7 3 3"/>',
+    remove: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+  };
+  function actionButton(kind, id, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "code-act";
+    b.dataset.act = kind;
+    b.dataset.id = id;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    for (const [k, v] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]]) svg.setAttribute(k, v);
+    svg.innerHTML = ICONS[kind];
+    b.appendChild(svg);
+    return b;
+  }
+
   function render() {
     const shown = NP.filterCodes(codes, el.filter.value, host);
     el.list.textContent = "";
     el.filter.hidden = codes.length < 4;
     el.count.textContent = codes.length ? (shown.length === codes.length ? `${codes.length}` : `${shown.length} of ${codes.length}`) : "";
+    for (const id of badIds) {
+      const li = document.createElement("li");
+      const row = document.createElement("div");
+      row.className = "code-row bad";
+      const who = document.createElement("span");
+      who.className = "who";
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = "Can't open this code";
+      const u = document.createElement("span");
+      u.className = "u";
+      u.textContent = "It was made with another vault.";
+      who.append(t, u);
+      row.appendChild(who);
+      li.append(row, actionButton("remove", id, "Remove this code"));
+      el.list.appendChild(li);
+    }
     for (const c of shown) {
       const li = document.createElement("li");
       const b = document.createElement("button");
@@ -99,11 +145,11 @@
       b.append(who, val);
       ring(b);
       b.addEventListener("click", () => copy(c, b));
-      li.appendChild(b);
+      li.append(b, actionButton("seed", c.account, `Show the key for ${c.title}`), actionButton("remove", c.account, `Remove ${c.title}`));
       el.list.appendChild(li);
     }
     paint();
-    if (!codes.length) state("empty", TEXT.empty);
+    if (!codes.length && !badIds.length) state("empty", TEXT.empty);
     else if (!shown.length) state("nomatch", `No codes match “${el.filter.value.trim().slice(0, 60)}”.`);
     else state("");
   }
@@ -148,10 +194,11 @@
       if (chrome.runtime.lastError || !res) { codes = []; render(); state("error", TEXT.app_not_running, "retry"); return; }
       if (!res.ok) {
         if (res.error === "codes_off") { setEnabled(false); return; }
-        codes = []; el.list.textContent = ""; el.count.textContent = ""; el.filter.hidden = true;
-        state("error", TEXT[res.error] || TEXT.app_not_running, res.error === "locked" ? "unlock" : "retry");
+        codes = []; badIds = []; el.list.textContent = ""; el.count.textContent = ""; el.filter.hidden = true;
+        state("error", TEXT[res.error] || errText(res.error), res.error === "locked" ? "unlock" : "retry");
         return;
       }
+      badIds = Array.isArray(res.bad) ? res.bad.filter((x) => typeof x === "string" && x.length <= 24).slice(0, 50) : [];
       const list = NP.validCodes(res.codes) || [];
       const now = Date.now();
       codes = list.map((c) => ({ ...c, until: now + c.remaining * 1000 }));
@@ -172,7 +219,7 @@
     enabled = on;
     el.on.checked = on;
     el.off.hidden = on;
-    if (!on) { stop(); codes = []; el.list.textContent = ""; el.count.textContent = ""; el.filter.hidden = true; state(""); say(""); }
+    if (!on) { stop(); codes = []; badIds = []; closeBoxes(); el.list.textContent = ""; el.count.textContent = ""; el.filter.hidden = true; state(""); say(""); }
     else start();
   }
 
@@ -186,10 +233,74 @@
     chrome.runtime.sendMessage({ type: "scan" }, (res) => {
       el.scan.disabled = false;
       const r = NP.scanText(chrome.runtime.lastError ? null : res);
-      if (r.ok) { say(r.text, "ok"); return; }
+      if (r.ok) { say(r.text, "ok"); if (r.local) load(true); return; }
       say(r.text || TEXT[r.error] || TEXT.app_not_running, "err");
     });
   });
+
+  // ---- add with a key, show a key, remove ----
+  function closeBoxes() {
+    el.form.hidden = true;
+    el.add.setAttribute("aria-expanded", "false");
+    el.seedBox.hidden = true;
+    el.seedText.textContent = "";
+    el.seedText.dataset.raw = "";
+    el.key.value = "";
+  }
+  el.add.addEventListener("click", () => {
+    const open = el.form.hidden;
+    closeBoxes();
+    say("");
+    if (open) { el.form.hidden = false; el.add.setAttribute("aria-expanded", "true"); el.name.focus(); }
+  });
+  el.formCancel.addEventListener("click", () => { closeBoxes(); el.add.focus(); });
+  el.form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const key = el.key.value.trim();
+    if (!key) { el.key.focus(); return; }
+    el.formSave.disabled = true;
+    say("Adding the code…");
+    chrome.runtime.sendMessage({
+      type: "extAdd", name: el.name.value.trim(), seed: key,
+      digits: Number(el.digits.value), period: Number(el.period.value) || 30, algo: el.algo.value,
+    }, (res) => {
+      el.formSave.disabled = false;
+      if (chrome.runtime.lastError || !res) { say(TEXT.app_not_running, "err"); return; }
+      if (res.ok === true) {
+        closeBoxes();
+        el.name.value = "";
+        say(`Added ${typeof res.title === "string" && res.title ? res.title : "the code"}.`, "ok");
+        load(true);
+        return;
+      }
+      say(errText(res.error), "err");
+    });
+  });
+  el.list.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element ? e.target.closest(".code-act") : null;
+    if (!btn) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.act === "remove") {
+      chrome.runtime.sendMessage({ type: "extRemove", id }, () => { void chrome.runtime.lastError; say("Removed.", "ok"); load(true); });
+      return;
+    }
+    chrome.runtime.sendMessage({ type: "extSeed", id }, (res) => {
+      if (chrome.runtime.lastError || !res) { say(TEXT.app_not_running, "err"); return; }
+      if (res.ok !== true) { say(errText(res.error), "err"); return; }
+      const row = codes.find((c) => c.account === id);
+      el.seedTitle.textContent = row ? `Key for ${row.title}` : "Key for this code";
+      el.seedText.textContent = typeof res.seed === "string" ? res.seed.replace(/(.{4})/g, "$1 ").trim() : "";
+      el.seedText.dataset.raw = typeof res.seed === "string" ? res.seed : "";
+      el.form.hidden = true;
+      el.seedBox.hidden = false;
+      el.seedClose.focus();
+    });
+  });
+  el.seedCopy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(el.seedText.dataset.raw || ""); say("Key copied. Clear your clipboard when you are done.", "ok"); }
+    catch { say("Couldn't copy the key. Try again.", "err"); }
+  });
+  el.seedClose.addEventListener("click", () => { closeBoxes(); say(""); });
   el.filter.addEventListener("input", render);
   el.filter.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { const first = el.list.querySelector(".code-row"); if (first) { e.preventDefault(); first.click(); } }

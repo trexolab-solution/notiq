@@ -363,6 +363,16 @@ test("scanText says what a QR scan found, never more than the issuer and account
   assert.match(NP.scanText({ error: "no_qr" }).text, /No QR code found/);
   assert.match(NP.scanText({ error: "migration" }).text, /several accounts/);
   const other = NP.scanText({ error: "locked" });
-  assert.deepEqual([other.ok, other.error, other.text], [false, "locked", ""]);
+  assert.deepEqual([other.ok, other.error, other.text], [false, "locked", "Your vault is locked. Unlock it to add a code."]);
+  assert.deepEqual([NP.scanText({ error: "something_new" }).ok, NP.scanText({ error: "something_new" }).text], [false, ""]);
   assert.equal(NP.scanText(null).error, "");
+});
+
+test("scanText tells a code kept in this extension from one saved to a login", () => {
+  const local = NP.scanText({ ok: true, mode: "local", issuer: "Acme", account: "me@x.com", sealed: "never shown" });
+  assert.deepEqual([local.ok, local.local, local.text], [true, true, "Added Acme · me@x.com to this extension."]);
+  assert.doesNotMatch(local.text, /never shown/);
+  assert.match(NP.scanText({ error: "login_exists" }).text, /already has a login in Notiq/);
+  assert.match(NP.scanText({ error: "bad_seed" }).text, /isn't a valid key/);
+  assert.match(NP.scanText({ error: "too_many" }).text, /50/);
 });
