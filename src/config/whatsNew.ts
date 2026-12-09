@@ -32,8 +32,23 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "tunnels",
+    id: "qrscan",
     group: "new",
+    demo: "qrscan",
+    title: "Your own 2-step codes in the extension",
+    body: "The extension's Codes tab now keeps codes for sites with no saved login: scan the QR code or type the key. They are not in your vault and not synced, and show only while the vault is unlocked. A site that has a login still saves its code into that login.",
+  },
+  {
+    id: "update",
+    group: "new",
+    demo: "update",
+    title: "Updates download in the background",
+    body: "A ring on the update button shows the download while you keep working. The update window shows the release notes, and Restart to update installs it when it suits you.",
+    action: { label: "Update settings", settings: "updates" },
+  },
+  {
+    id: "tunnels",
+    group: "also",
     demo: "tunnels",
     title: "Tunnels that stay open when the vault locks",
     body: "Choose Keep open on lock when you set up a tunnel. It keeps running after an idle timeout or a lock, until you disconnect or quit Notiq. Turn it off to close the tunnel with the lock.",
@@ -51,13 +66,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     demo: "dualpane",
     title: "This PC beside the server",
     body: "Open your own folders next to the server's in the file manager. Drag files across, and Sync uploads only what is new or changed. Nothing is deleted on the server.",
-  },
-  {
-    id: "qrscan",
-    group: "also",
-    demo: "qrscan",
-    title: "Scan a 2FA QR code from your browser",
-    body: "Click Scan QR in the extension's Codes tab while a site shows its setup code. Notiq asks which login to add it to; the secret never goes back to the browser.",
   },
   {
     id: "switcher",
@@ -108,14 +116,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     demo: "files",
     title: "A file manager that keeps up",
     body: "Paste a screenshot straight into a server folder with Ctrl+V. Deleting shows progress, the Trash updates as you go, and one answer can cover a whole download when files already exist.",
-  },
-  {
-    id: "update",
-    group: "also",
-    demo: "update",
-    title: "Updates, ready when you are",
-    body: "New versions download in the background, and the update window says what changed. Restart to update when it suits you.",
-    action: { label: "Update settings", settings: "updates" },
   },
   {
     id: "editor",
