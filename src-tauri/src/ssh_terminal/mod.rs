@@ -603,8 +603,8 @@ pub fn start(app: &AppHandle) {
         if event.payload().contains("\"unlocked\":false") {
             let state = handle.state::<SshTerminalState>();
             state.forget();
-            // A tunnel was opened with the vault's key: it closes with the lock (terminal connections stay).
-            state.tunnels.stop_all();
+            // Terminal connections stay. A tunnel stays too unless it was started with "close when the vault locks".
+            state.tunnels.stop_on_lock();
             let _ = handle.emit_to("main", tunnel::CHANGED, ());
         }
         // A question waiting for the vault shows its details once it is open.

@@ -5,8 +5,8 @@
 //!  a program here ⇄ 127.0.0.1:<local port> ⇄ this app ⇄ the server ⇄ <host>:<port>
 //!
 //! The person starts it here, in Notiq, so there is no question to answer except a server not trusted yet. Keys and
-//! passwords stay in this process. It ends when the vault locks or is replaced, when the person stops it, or when the
-//! server goes away. It never starts by itself, and "remote" forwarding (the other way round) does not exist.
+//! passwords stay in this process. When it is started the person chooses whether it keeps running after the vault locks (the
+//! default) or closes with the lock. It also ends when the person stops it, when Notiq quits, or when the server goes away. It never starts by itself, and "remote" forwarding (the other way round) does not exist.
 
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
@@ -41,6 +41,8 @@ pub struct Cfg {
 struct Saved {
     forwards: Vec<Cfg>,
     last_connected: Option<u64>,
+    /// Whether the tunnels go on running after the vault locks (the person's choice; yes unless said otherwise).
+    keep_on_lock: bool,
 }
 
 /// As found in the file: an older Notiq kept one tunnel's `localPort`, `host` and `port` right in the entry.
@@ -56,7 +58,11 @@ struct SavedRaw {
     port: Option<u16>,
     #[serde(default)]
     last_connected: Option<u64>,
+    #[serde(default = "yes")]
+    keep_on_lock: bool,
 }
+
+fn yes() -> bool { true }
 
 impl From<SavedRaw> for Saved {
     fn from(r: SavedRaw) -> Saved {
@@ -66,7 +72,7 @@ impl From<SavedRaw> for Saved {
                 forwards.push(Cfg { local_port, host, port });
             }
         }
-        Saved { forwards, last_connected: r.last_connected }
+        Saved { forwards, last_connected: r.last_connected, keep_on_lock: r.keep_on_lock }
     }
 }
 
@@ -110,6 +116,8 @@ struct Live {
     notes: Vec<Arc<Mutex<Option<String>>>>,
     /// For each forward: closes just that one (the others keep running).
     shut: Vec<watch::Sender<bool>>,
+    /// The person's choice when starting it: go on running after the vault locks (true), or close with the lock.
+    keep_on_lock: bool,
 }
 
 #[derive(Default)]
@@ -125,7 +133,7 @@ impl Tunnels {
 
     /// Ends what runs for this entry and notes a new attempt. Returns its number, and whether something ran before
     /// (its ports may take a moment to be free).
-    fn begin(&self, id: &str, forwards: Vec<Cfg>) -> Result<(u64, bool), String> {
+    fn begin(&self, id: &str, forwards: Vec<Cfg>, keep_on_lock: bool) -> Result<(u64, bool), String> {
         let mut live = self.map();
         let mut replaced = false;
         if let Some(old) = live.remove(id) {
@@ -138,7 +146,7 @@ impl Tunnels {
         let gen = self.next.fetch_add(1, AtomicOrdering::SeqCst) + 1;
         let notes = forwards.iter().map(|_| Arc::<Mutex<Option<String>>>::default()).collect();
         let shut = forwards.iter().map(|_| watch::channel(false).0).collect();
-        live.insert(id.to_string(), Live { gen, phase: Phase::Connecting, forwards, error: None, stop: None, notes, shut });
+        live.insert(id.to_string(), Live { gen, phase: Phase::Connecting, forwards, error: None, stop: None, notes, shut, keep_on_lock });
         Ok((gen, replaced))
     }
 
@@ -199,7 +207,18 @@ impl Tunnels {
         }
     }
 
-    /// The vault locked or was replaced: nothing stays open that it opened.
+    /// The vault locked: closes the tunnels whose owner asked for that; the rest go on.
+    pub(super) fn stop_on_lock(&self) {
+        let mut live = self.map();
+        let closing: Vec<String> = live.iter().filter(|(_, l)| !l.keep_on_lock).map(|(id, _)| id.clone()).collect();
+        for id in closing {
+            if let Some(old) = live.remove(&id) {
+                if let Some(stop) = old.stop { let _ = stop.send(true); }
+            }
+        }
+    }
+
+    /// Quitting or a replaced vault: nothing stays open.
     pub(super) fn stop_all(&self) {
         for (_, old) in self.map().drain() {
             if let Some(stop) = old.stop { let _ = stop.send(true); }
@@ -357,13 +376,13 @@ fn saved_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Option<Save
 }
 
 /// Keeps the settings (and when they last worked) for next time.
-fn remember(app: &AppHandle, vault: &VaultState, id: &str, forwards: &[Cfg]) -> Result<(), String> {
+fn remember(app: &AppHandle, vault: &VaultState, id: &str, forwards: &[Cfg], keep_on_lock: bool) -> Result<(), String> {
     let (_, vid) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let dir = data_dir(app)?;
     let state = app.state::<SshTerminalState>();
     let _files = state.files();
     let mut file = File::load(&dir, &hex(&vid));
-    file.entries.insert(id.to_string(), Saved { forwards: forwards.to_vec(), last_connected: Some(now_ms()) });
+    file.entries.insert(id.to_string(), Saved { forwards: forwards.to_vec(), last_connected: Some(now_ms()), keep_on_lock });
     file.save(&dir)
 }
 
@@ -377,10 +396,10 @@ fn forget_saved(app: &AppHandle, vault: &VaultState, id: &str) -> Result<(), Str
     Ok(())
 }
 
-async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cfg>) -> Result<(), String> {
+async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cfg>, keep_on_lock: bool) -> Result<(), String> {
     let state = app.state::<SshTerminalState>();
     let tunnels = &state.tunnels;
-    let (gen, replaced) = tunnels.begin(&id, forwards.clone())?;
+    let (gen, replaced) = tunnels.begin(&id, forwards.clone(), keep_on_lock)?;
     changed_event(app);
 
     let result = connect(app, vault, &id, gen, &forwards, replaced).await;
@@ -393,7 +412,7 @@ async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cf
                 changed_event(app);
                 return Err("Stopped.".into());
             };
-            let _ = remember(app, vault, &id, &forwards);
+            let _ = remember(app, vault, &id, &forwards, keep_on_lock);
             let (handle, id2) = (app.clone(), id.clone());
             let announce: Arc<dyn Fn() + Send + Sync> = { let h = app.clone(); Arc::new(move || changed_event(&h)) };
             let each = listeners.into_iter().zip(forwards).zip(notes).zip(shuts).map(|(((l, c), n), s)| (l, c, n, s)).collect();
@@ -445,6 +464,8 @@ pub struct TunnelStatus {
     /// What is kept for next time; empty until it has worked once.
     saved: Vec<Cfg>,
     last_connected: Option<u64>,
+    /// Whether the tunnels go on running after the vault locks.
+    keep_on_lock: bool,
     /// null: not running.
     phase: Option<Phase>,
     /// What runs (or was tried) now.
@@ -461,7 +482,7 @@ fn status_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<TunnelStat
         Some((p, c, e, n)) => (Some(p), c, e, n),
         None => (None, Vec::new(), None, Vec::new()),
     };
-    Ok(TunnelStatus { last_connected: saved.as_ref().and_then(|s| s.last_connected), saved: saved.map(|s| s.forwards).unwrap_or_default(), phase, running, error, notes })
+    Ok(TunnelStatus { keep_on_lock: saved.as_ref().map_or(true, |s| s.keep_on_lock), last_connected: saved.as_ref().and_then(|s| s.last_connected), saved: saved.map(|s| s.forwards).unwrap_or_default(), phase, running, error, notes })
 }
 
 #[tauri::command(async)]
@@ -472,15 +493,21 @@ pub fn ssh_tunnel_status(path: String, window: WebviewWindow, app: AppHandle, va
 }
 
 /// Starts the tunnels with these settings, or with the saved ones when none are given. They are kept only once it works.
+/// `keep_on_lock`: whether they go on running after the vault locks; when not given, the last choice (first time: yes).
 #[tauri::command]
-pub async fn ssh_tunnel_start(path: String, config: Option<Vec<Cfg>>, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
+pub async fn ssh_tunnel_start(path: String, config: Option<Vec<Cfg>>, keep_on_lock: Option<bool>, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
     from_main(&window)?;
     let id = crate::ssh_connect::entry_id(&vault, &path)?;
     let forwards = match config {
         Some(c) => clean_all(c)?,
         None => saved_of(&app, &vault, &id)?.map(|s| s.forwards).filter(|f| !f.is_empty()).ok_or("There are no saved tunnel settings yet.")?,
     };
-    start(&app, &vault, id.clone(), forwards).await?;
+    // Not said: as chosen last time (yes for a first run).
+    let keep = match keep_on_lock {
+        Some(k) => k,
+        None => saved_of(&app, &vault, &id)?.map_or(true, |s| s.keep_on_lock),
+    };
+    start(&app, &vault, id.clone(), forwards, keep).await?;
     status_of(&app, &vault, &id)
 }
 
@@ -542,11 +569,15 @@ pub(super) fn saved_from_json_for_test(json: &str) -> Vec<Cfg> {
 #[cfg(test)]
 impl Tunnels {
     pub(super) fn begin_for_test(&self, id: &str, cfg: Cfg) -> Result<u64, String> {
-        self.begin(id, vec![cfg]).map(|(gen, _)| gen)
+        self.begin(id, vec![cfg], true).map(|(gen, _)| gen)
+    }
+
+    pub(super) fn begin_closing_on_lock_for_test(&self, id: &str, cfg: Cfg) -> Result<u64, String> {
+        self.begin(id, vec![cfg], false).map(|(gen, _)| gen)
     }
 
     pub(super) fn begin_many_for_test(&self, id: &str, forwards: Vec<Cfg>) -> Result<u64, String> {
-        self.begin(id, forwards).map(|(gen, _)| gen)
+        self.begin(id, forwards, true).map(|(gen, _)| gen)
     }
 
     pub(super) fn close_one_for_test(&self, id: &str, local_port: u16) {

@@ -694,3 +694,14 @@ fn a_new_attempt_replaces_the_old_and_a_stop_or_lock_ends_them() {
     t.stop_all();
     assert!(!t.current_for_test("b", 3));
 }
+
+#[test]
+fn a_lock_closes_only_the_tunnels_that_asked_for_it() {
+    let t = tunnel::Tunnels::default();
+    let cfg = tunnel_to("localhost", 1);
+    let keeps = t.begin_for_test("keeps", cfg.clone()).unwrap();
+    let closes = t.begin_closing_on_lock_for_test("closes", cfg).unwrap();
+    t.stop_on_lock();
+    assert!(t.current_for_test("keeps", keeps), "a tunnel started to survive the lock goes on");
+    assert!(!t.current_for_test("closes", closes), "one started to close with the lock is gone");
+}

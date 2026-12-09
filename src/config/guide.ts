@@ -180,7 +180,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       { label: "Ports", text: "Type the port on this PC and the port on the server. Add more tunnels for more ports. They are saved.", where: "Tunnel window", view: "entry", spot: "tunnel-dialog", sample: "8080 → 3000" },
       { label: "Connect", text: "Save and connect. Copy or open each address, and close one tunnel without the rest.", where: "SSH entry → Connect", view: "entry", spot: "open-line", sample: "127.0.0.1:8080" },
     ],
-    care: "Any program or web page on this PC can use the open port, with no login. Forward only services that ask for one. It closes when you lock the vault.",
+    care: "Any program or web page on this PC can use the open port, with no login. Forward only services that ask for one. You choose if it stays open after the vault locks.",
   },
   {
     id: "autofill",

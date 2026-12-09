@@ -6,6 +6,7 @@ import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Spinner } from "../ui/Loading";
 import { Tooltip } from "../ui/Tooltip";
+import { Toggle } from "../ui/Toggle";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
@@ -84,7 +85,7 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
   };
 
   const dialog = editing && (
-    <TunnelDialog path={path} saved={saved} running={on} onDone={(next) => { if (next) apply(next); setEditing(false); }} />
+    <TunnelDialog path={path} saved={saved} keepOnLock={status.keepOnLock !== false} running={on} onDone={(next) => { if (next) apply(next); setEditing(false); }} />
   );
 
   if (saved.length === 0) {
@@ -202,7 +203,7 @@ export function TunnelLine({ path, tunnel }: { path: string; tunnel: Tunnel }) {
           })}
         </ul>
       </div>
-      <p className={muted}>Every program on this PC can use {run.length === 1 ? "this port" : "these ports"} without a password. {run.length === 1 ? "It closes" : "They close"} when you lock the vault or quit Notiq.</p>
+      <p className={muted}>Every program on this PC can use {run.length === 1 ? "this port" : "these ports"} without a password. {run.length === 1 ? "It closes" : "They close"} when you stop {run.length === 1 ? "it" : "them"} or quit Notiq, or when the vault locks if you chose that.</p>
     </div>
   );
 }
@@ -216,8 +217,8 @@ const digits = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 const suffix = (i: number) => (i === 0 ? "" : `-${i + 1}`);
 
 /** Set up or change the tunnels (up to eight, all opened together). The settings are kept once they connect. */
-function TunnelDialog({ path, saved, running, onDone }: {
-  path: string; saved: SshTunnelConfig[]; running: boolean; onDone: (next: SshTunnelStatus | null) => void;
+function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
+  path: string; saved: SshTunnelConfig[]; keepOnLock: boolean; running: boolean; onDone: (next: SshTunnelStatus | null) => void;
 }) {
   const nextKey = useRef(0);
   const blank = (): Row => ({ key: nextKey.current++, localPort: "", host: "localhost", port: "", followed: true });
@@ -226,6 +227,7 @@ function TunnelDialog({ path, saved, running, onDone }: {
     : [blank()]));
   const [working, setWorking] = useState<"save" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keep, setKeep] = useState(keepOnLock);
   const { copied, copy } = useCopyToClipboard();
   const problem = tunnelsProblem(rows);
   const many = rows.length > 1;
@@ -244,7 +246,7 @@ function TunnelDialog({ path, saved, running, onDone }: {
     setWorking("save");
     setError(null);
     try {
-      const next = await sshTunnelStart(path, rows.map((r) => ({ localPort: Number(r.localPort), host: r.host.trim().replace(/^\[|\]$/g, ""), port: Number(r.port) })));
+      const next = await sshTunnelStart(path, rows.map((r) => ({ localPort: Number(r.localPort), host: r.host.trim().replace(/^\[|\]$/g, ""), port: Number(r.port) })), keep);
       onDone(next);
     } catch (e) {
       setError(String(e));
@@ -339,9 +341,18 @@ function TunnelDialog({ path, saved, running, onDone }: {
             : <p className={muted}>Every program on this PC can use {many ? "these ports" : "this port"} without a password. Forward only what you trust.</p>}
         </div>
       </DialogBody>
-      <DialogFooter start={saved.length ? (
-        <DialogButton variant="danger" loading={working === "remove"} disabled={!!working} onClick={() => { void remove(); }}>Remove</DialogButton>
-      ) : undefined}>
+      <DialogFooter start={(
+        <div className="flex items-center gap-3">
+          <Tooltip content="Keep open when the vault locks"
+                   description={keep ? "Stays connected after an idle timeout or lock, until you disconnect or quit Notiq." : "Closes as soon as the vault locks. Connect again after unlocking."}>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--color-text)]">
+              <Toggle size="sm" value={keep} onChange={setKeep} disabled={!!working} aria-label="Keep open when the vault locks" />
+              Keep open on lock
+            </label>
+          </Tooltip>
+          {saved.length > 0 && <DialogButton variant="danger" loading={working === "remove"} disabled={!!working} onClick={() => { void remove(); }}>Remove</DialogButton>}
+        </div>
+      )}>
         <DialogButton cancel disabled={!!working} onClick={() => onDone(null)}>Cancel</DialogButton>
         <DialogButton variant="primary" type="submit" loading={working === "save"} loadingText="Connecting…" disabled={!!problem || !!working}>
           {saved.length && running ? "Save & reconnect" : "Save & connect"}

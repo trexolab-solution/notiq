@@ -101,7 +101,7 @@ describe("SshTunnel", () => {
     expect(btn("Copy URL")!.disabled).toBe(true);
     await type("ssh-tunnel-port", "8080");
     await click(byText("Save & connect"));
-    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [CFG] });
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [CFG], keepOnLock: true });
     expect(document.querySelector('[data-testid="ssh-tunnel-dialog"]')).toBeNull();
     expect(btn("Disconnect tunnel")).toBeTruthy();
     expect(btn("Edit tunnel settings")).toBeTruthy();
@@ -116,12 +116,24 @@ describe("SshTunnel", () => {
     expect(btn("Set up a tunnel")).toBeNull();
     expect(host.textContent).not.toContain("Tunnel open");
     await click(btn("Connect tunnel"));
-    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: null });
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: null, keepOnLock: null });
     expect(host.textContent).toContain("Tunnel open");
     await click(btn("Disconnect tunnel"));
     expect(calls("ssh_tunnel_stop")).toHaveLength(1);
     expect(btn("Connect tunnel")).toBeTruthy();
     expect(host.textContent).not.toContain("Tunnel open");
+  });
+
+  it("lets the tunnel stay open after the vault locks (the default) or close with the lock, set in the same box", async () => {
+    await render();
+    await click(btn("Set up a tunnel"));
+    const sw = () => document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    await type("ssh-tunnel-server-port", "3000");
+    await click(sw());
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    await click(byText("Save & connect"));
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [{ localPort: 3000, host: "localhost", port: 3000 }], keepOnLock: false });
   });
 
   it("checks the ports before connecting and keeps what was typed when the server says no", async () => {
@@ -160,7 +172,7 @@ describe("SshTunnel", () => {
     expect(byText("Save & reconnect")).toBeTruthy();
     await type("ssh-tunnel-port", "9090");
     await click(byText("Save & reconnect"));
-    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [{ ...CFG, localPort: 9090 }] });
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [{ ...CFG, localPort: 9090 }], keepOnLock: true });
     expect(host.textContent).toContain("127.0.0.1:9090");
 
     await click(btn("Edit tunnel settings"));
@@ -201,6 +213,7 @@ describe("SshTunnel", () => {
 
     await click(byText("Save & connect"));
     expect(calls("ssh_tunnel_start")[0][1]).toEqual({
+      keepOnLock: true,
       path: PATH,
       config: [{ localPort: 4630, host: "localhost", port: 4630 }, { localPort: 4631, host: "localhost", port: 4631 }],
     });
