@@ -12,8 +12,9 @@ export type UpdaterStatus =
   | "checking"    // querying the endpoint
   | "uptodate"    // checked, already on the latest version
   | "available"   // a newer version is available
-  | "downloading" // download (+ install, unless it is a background download) in progress
-  | "staged"      // downloaded in the background; installs when the person restarts
+  | "downloading" // downloading in the background (the top button shows a progress ring)
+  | "staged"      // downloaded and checked; installs when the person restarts
+  | "installing"  // installing the downloaded update (a moment)
   | "ready"       // installed; about to relaunch
   | "error";      // last check/install failed
 
@@ -25,6 +26,8 @@ export interface UpdaterState {
   progress: number;       // 0..1 during download
   /** The download in progress was started by Notiq itself, not by a click. */
   background: boolean;
+  /** The download was asked for with a click (so a failure is shown, and the person is told when it is done). */
+  byUser: boolean;
   error: string | null;
   dialogOpen: boolean;
 }
@@ -33,7 +36,7 @@ type Listener = (s: UpdaterState) => void;
 
 let state: UpdaterState = {
   status: "idle", version: null, notes: null, date: null,
-  progress: 0, background: false, error: null, dialogOpen: false,
+  progress: 0, background: false, byUser: false, error: null, dialogOpen: false,
 };
 
 // The Update handle returned by check(); reused by install() after the user
@@ -108,34 +111,37 @@ export const updater = {
 
   /**
    * Download the pending update in the background and keep it for "Restart to update". Nothing is installed and
-   * the app isn't touched. A failure is quiet: the update stays "available" and a click on Update works as before.
+   * the app isn't touched; the person keeps working while the top button shows the progress. `byUser`: a click asked
+   * for it, so a failure is said out loud (the update stays available to try again); an automatic one is quiet.
    */
-  async download(): Promise<void> {
+  async download({ byUser = false }: { byUser?: boolean } = {}): Promise<void> {
     if (!isTauri || import.meta.env.DEV || !pending) return;
     if (state.status !== "available") return;
-    set({ status: "downloading", background: true, progress: 0, error: null });
+    set({ status: "downloading", background: !byUser, byUser, progress: 0, error: null });
     try {
       await pending.download(progressOf());
       set({ status: "staged", background: false, progress: 1 });
-    } catch {
-      set({ status: "available", background: false, progress: 0 });
+    } catch (e) {
+      set({ status: "available", background: false, byUser: false, progress: 0, error: byUser ? mapUpdaterError(e) : null });
     }
   },
 
-  /** Install the pending update (downloading it first unless it is already staged), then relaunch. */
+  /**
+   * Install the downloaded update, then relaunch. When it is not downloaded yet this starts the background download
+   * instead (nothing is installed until the person restarts), so no click ever freezes the app on a download.
+   */
   async install(): Promise<void> {
     if (!isTauri || import.meta.env.DEV || !pending) return;
-    if (state.status === "downloading") return;
-    const staged = state.status === "staged";
-    set({ status: "downloading", background: false, progress: staged ? 1 : 0, error: null });
+    if (state.status === "downloading" || state.status === "installing") return;
+    if (state.status !== "staged") { await updater.download({ byUser: true }); return; }
+    set({ status: "installing", progress: 1, error: null });
     try {
-      if (staged) await pending.install();
-      else await pending.downloadAndInstall(progressOf());
+      await pending.install();
       set({ status: "ready" });
       await relaunch(); // boots into the freshly installed version
     } catch (e) {
-      // A staged update that fails to install can be tried again from "Retry" (it downloads again).
-      set({ status: "error", error: mapUpdaterError(e) });
+      // The update stays downloaded; "Try again" installs it again.
+      set({ status: "staged", error: mapUpdaterError(e) });
     }
   },
 

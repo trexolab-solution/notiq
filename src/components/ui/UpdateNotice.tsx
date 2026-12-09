@@ -1,37 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { Button } from "./Button";
 import { useUpdater } from "../../hooks/useUpdater";
+import { useCalmMoment } from "../../hooks/useCalmMoment";
 import { updater } from "../../lib/updater";
+import { loadSnooze, noticeDue, NOTICE_MIN_UPTIME_MS, saveSnooze, UPDATE_LATER_MS, type Snooze } from "../../lib/updateSchedule";
 import { APP_VERSION } from "../../config/app";
 import logoUrl from "../../assets/logo.png";
 
-/** How long "Later" keeps the card away before it asks again (the app can stay open for days). */
-export const UPDATE_LATER_MS = 4 * 60 * 60 * 1000;
+export { UPDATE_LATER_MS };
 
 /**
- * "A new version is available", as a card over the app: the small pill in the title bar was easy to miss. It takes
- * no focus and blocks nothing. "Later" (or ×) puts it away for a few hours; a restart, or a newer version, shows
- * it again. The pill stays the whole time.
+ * "A new version is available", as a card over the app: the small button in the title bar was easy to miss. It takes
+ * no focus and blocks nothing, and it waits for a good moment (see `noticeDue`): the app has been open a little while,
+ * the window is in front, and no dialog is open. It does not show while the update downloads (the button's ring says
+ * that). "Later" (or ×) puts it away for a day for that version, even across restarts; a newer version asks at once.
+ * The button stays the whole time.
  *
  * It sits below every dialog (they start at z-50): above one, a click on it would open the update dialog behind
  * that dialog, with the focus on a button nobody can see.
  */
 export function UpdateNotice() {
   const { status, version, dialogOpen } = useUpdater();
-  const [later, setLater] = useState<{ version: string; until: number } | null>(null);
+  const calm = useCalmMoment();
+  const [snooze, setSnooze] = useState<Snooze | null>(loadSnooze);
   const [now, setNow] = useState(() => Date.now());
+  const openedAt = useRef(Date.now());
 
+  // Re-check the moment the launch grace or the snooze runs out (nothing else would re-render).
   useEffect(() => {
-    if (!later) return;
-    const t = setTimeout(() => setNow(Date.now()), Math.max(0, later.until - Date.now()) + 50);
+    const waits = [NOTICE_MIN_UPTIME_MS - (Date.now() - openedAt.current), snooze ? snooze.until - Date.now() : -1].filter((w) => w > 0);
+    if (!waits.length) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(...waits) + 50);
     return () => clearTimeout(t);
-  }, [later]);
+  }, [snooze, now]);
 
-  // "staged": already downloaded in the background, only the restart is left.
-  if ((status !== "available" && status !== "staged") || !version || dialogOpen) return null;
-  if (later && later.version === version && now < later.until) return null;
-  const snooze = () => { setNow(Date.now()); setLater({ version, until: Date.now() + UPDATE_LATER_MS }); };
+  if (!noticeDue({ status, version, dialogOpen, snooze, now: Date.now(), uptimeMs: Date.now() - openedAt.current, calm }) || !version) return null;
+  const later = () => { const next = { version, until: Date.now() + UPDATE_LATER_MS }; saveSnooze(next); setNow(Date.now()); setSnooze(next); };
   const staged = status === "staged";
 
   return (
@@ -50,14 +55,20 @@ export function UpdateNotice() {
           </p>
           {staged && <p className="mt-1 text-xs leading-snug text-[var(--color-text-muted)]">Downloaded and ready. Restart Notiq to use it.</p>}
         </div>
-        <button type="button" aria-label="Close the update notice" onClick={snooze}
+        <button type="button" aria-label="Close the update notice" onClick={later}
                 className="-mr-1.5 -mt-1.5 shrink-0 cursor-pointer self-start rounded-md p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]">
           <X size={14} aria-hidden />
         </button>
       </div>
-      <div className="mt-4 flex items-center justify-end gap-2">
-        <Button size="sm" className="h-8 px-3" onClick={snooze}>Later</Button>
-        <Button size="sm" variant="primary" className="h-8 px-3.5" onClick={() => updater.openDialog()}>{staged ? "Restart to update" : "Update now"}</Button>
+      <div className="mt-4 flex items-center gap-2">
+        <button type="button" onClick={() => updater.openDialog()}
+                className="mr-auto cursor-pointer rounded px-1 text-xs font-medium text-[var(--color-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
+          What's new
+        </button>
+        <Button size="sm" className="h-8 px-3" onClick={later}>Later</Button>
+        {staged
+          ? <Button size="sm" variant="primary" className="h-8 px-3.5" onClick={() => updater.openDialog()}>Restart to update</Button>
+          : <Button size="sm" variant="primary" className="h-8 px-3.5" onClick={() => void updater.download({ byUser: true })}>Download</Button>}
       </div>
     </section>
   );

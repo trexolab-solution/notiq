@@ -43,3 +43,9 @@ export function inlinePieces(line: string): Piece[] {
   if (last < line.length) pieces.push({ text: line.slice(last), kind: "plain" });
   return pieces;
 }
+
+/** The part of a release body meant for the update dialog: everything before the first `---` line (the rest is download help for the GitHub page). */
+export function releaseNotesBody(body: string | null | undefined): string {
+  if (!body) return "";
+  return (body.split(/^\s*-{3,}\s*$/m)[0] ?? "").trim().slice(0, 4000);
+}

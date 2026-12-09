@@ -141,6 +141,24 @@
 .dlg-notes__list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 6px; }
 .dlg-notes__list li::marker { color: var(--color-primary); }
 
+/* Release notes rendered from markdown */
+.dlg-md > :first-child { margin-top: 0; }
+.dlg-md > :last-child { margin-bottom: 0; }
+.dlg-md p { margin: 0 0 8px; }
+.dlg-md > p:first-child { color: var(--color-text); }
+.dlg-md h1, .dlg-md h2, .dlg-md h3, .dlg-md h4 { margin: 12px 0 6px; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--color-text); }
+.dlg-md ul, .dlg-md ol { margin: 0 0 8px; padding: 0 0 0 18px; display: grid; gap: 6px; }
+.dlg-md li::marker { color: var(--color-primary); }
+.dlg-md strong { font-weight: 600; color: var(--color-text); }
+.dlg-md code { padding: 1px 4px; border-radius: 4px; background: var(--color-bg-tertiary); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+.dlg-md pre { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--color-bg-tertiary); overflow: auto; }
+.dlg-md pre code { padding: 0; background: none; }
+.dlg-md a { color: var(--color-primary); text-decoration: none; }
+.dlg-md a:hover { text-decoration: underline; }
+.dlg-md blockquote { margin: 0 0 8px; padding: 0 0 0 10px; border-left: 2px solid var(--color-border); }
+.dlg-md table { border-collapse: collapse; margin: 0 0 8px; font-size: 11.5px; }
+.dlg-md th, .dlg-md td { padding: 3px 8px; border: 1px solid var(--color-border); text-align: left; }
+
 /* Inline notice inside a body. */
 .dlg-callout {
   --dlg-tone: var(--color-warning);

@@ -62,16 +62,30 @@ describe("updater: background download", () => {
     expect(during).toMatchObject({ status: "downloading", background: true });
   });
 
-  it("stays quiet when the background download fails: still available, a click installs as before", async () => {
+  it("stays quiet when an automatic download fails, and says so when a click started it", async () => {
     const updater = await fresh();
     await updater.check();
     fake.download.mockRejectedValueOnce(new Error("network down"));
     await updater.download();
-    expect(updater.getState()).toMatchObject({ status: "available", error: null, background: false, progress: 0 });
+    expect(updater.getState()).toMatchObject({ status: "available", error: null, background: false, byUser: false, progress: 0 });
 
+    fake.download.mockRejectedValueOnce(new Error("network down"));
+    await updater.download({ byUser: true });
+    expect(updater.getState()).toMatchObject({ status: "available", background: false, progress: 0 });
+    expect(updater.getState().error).toMatch(/internet connection/);
+  });
+
+  it("never downloads inside a click: install() on an update that is not downloaded starts the background download", async () => {
+    const updater = await fresh();
+    await updater.check();
+    let during: { status: string; background: boolean; byUser: boolean } | null = null;
+    fake.download.mockImplementation(async () => { during = { ...updater.getState() }; });
     await updater.install();
-    expect(fake.downloadAndInstall).toHaveBeenCalledTimes(1);
-    expect(relaunch).toHaveBeenCalledTimes(1);
+    expect(during).toMatchObject({ status: "downloading", background: false, byUser: true });
+    expect(updater.getState().status).toBe("staged");
+    expect(fake.downloadAndInstall).not.toHaveBeenCalled();
+    expect(fake.install).not.toHaveBeenCalled();
+    expect(relaunch).not.toHaveBeenCalled();
   });
 
   it("only downloads an update that is waiting, and never twice at once", async () => {
@@ -83,13 +97,17 @@ describe("updater: background download", () => {
     expect(fake.download).toHaveBeenCalledTimes(1);
   });
 
-  it("shows an error when installing a downloaded update fails", async () => {
+  it("keeps a downloaded update when installing it fails, with the reason", async () => {
     const updater = await fresh();
     await updater.check();
     await updater.download();
     fake.install.mockRejectedValueOnce(new Error("signature mismatch"));
     await updater.install();
-    expect(updater.getState().status).toBe("error");
+    expect(updater.getState().status).toBe("staged");
+    expect(updater.getState().error).toMatch(/signature/i);
     expect(relaunch).not.toHaveBeenCalled();
+    await updater.install();
+    expect(updater.getState().status).toBe("ready");
+    expect(relaunch).toHaveBeenCalledTimes(1);
   });
 });

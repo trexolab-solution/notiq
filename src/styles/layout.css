@@ -192,6 +192,18 @@
   .update-pill--attention { animation: none; }
 }
 
+/* Download progress ring inside the update button */
+.update-ring { flex: none; transform: rotate(-90deg); }
+.update-ring circle { fill: none; stroke-width: 2.25; }
+.update-ring__track { stroke: color-mix(in srgb, var(--color-primary) 28%, transparent); }
+.update-ring__arc { stroke: var(--color-primary); stroke-linecap: round; transition: stroke-dashoffset 0.2s linear; }
+.update-ring--wait { animation: update-ring-turn 1s linear infinite; }
+@keyframes update-ring-turn { to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .update-ring--wait { animation: none; }
+  .update-ring__arc { transition: none; }
+}
+
 /* Mode slot — now a normal flex item inside .header-center */
 .titlebar-mode-slot {
   display: flex;

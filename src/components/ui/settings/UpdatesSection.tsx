@@ -17,7 +17,7 @@ import type { SettingMeta } from "../../../lib/settingsIndex";
 const m = indexProps(UPDATES_INDEX);
 
 export const UpdatesSection = React.memo(function UpdatesSection() {
-  const { status, version, error } = useUpdater();
+  const { status, version, error, progress } = useUpdater();
   const autoUpdateCheck = useAppStore((s) => s.autoUpdateCheck);
   const setAutoUpdateCheck = useAppStore((s) => s.setAutoUpdateCheck);
   const autoUpdateDownload = useAppStore((s) => s.autoUpdateDownload);
@@ -40,14 +40,15 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
   const statusText =
     status === "checking"    ? "Checking for updates…" :
     status === "available"   ? `Version ${version} is available` :
-    status === "downloading" ? "Downloading update…" :
+    status === "downloading" ? `Downloading update… ${Math.round(progress * 100)}%` :
+    status === "installing"  ? "Installing update…" :
     status === "staged"      ? `Version ${version} is downloaded. Restart to install it.` :
     status === "ready"       ? "Update installed. Restart to apply it." :
     status === "error"       ? (error ?? "Update check failed") :
     status === "uptodate"    ? "You're on the latest version" :
     /* idle */                 "No newer version found so far";
 
-  const updateReady = status === "available" || status === "staged" || status === "ready";
+  const updateReady = status === "available" || status === "downloading" || status === "staged" || status === "ready";
   const busy = checking || status === "checking";
 
   return (
@@ -69,7 +70,7 @@ export const UpdatesSection = React.memo(function UpdatesSection() {
                 icon={status === "ready" || status === "staged" ? <RotateCw size={14} /> : <Download size={14} />}
                 onClick={() => updater.openDialog()}
               >
-                {status === "ready" || status === "staged" ? "Restart to update" : "Update now"}
+                {status === "ready" || status === "staged" ? "Restart to update" : status === "downloading" ? "View download" : "Update now"}
               </Button>
             ) : (
               <Button
