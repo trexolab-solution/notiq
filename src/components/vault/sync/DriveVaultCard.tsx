@@ -1,8 +1,8 @@
 import { Spinner } from "../../ui/Loading";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Cloud } from "lucide-react";
 import { PasswordInput } from "../../ui/PasswordInput";
-import { syncDevices, syncRemoteInfo, useSyncStatus, type SyncDevice } from "../../../lib/vaultSync";
+import { syncDevices, syncRemoteInfo, useBackOnline, useSyncStatus, type SyncDevice } from "../../../lib/vaultSync";
 import { lastChangedText } from "../../../lib/syncSetup";
 import { openDriveVault } from "../../../lib/syncSetupFlow";
 
@@ -59,6 +59,9 @@ export function useDriveVaultHint(localExists: boolean): DriveVaultHint {
   const status = useSyncStatus();
   const account = status?.provider ? status.account ?? "connected" : null;
   const [hint, setHint] = useState<DriveVaultHint>(null);
+  // A check that failed without a network runs again once there is one.
+  const [attempt, setAttempt] = useState(0);
+  useBackOnline(useCallback(() => setAttempt((n) => n + 1), []));
   useEffect(() => {
     setHint(null);
     if (localExists || !account) return;
@@ -71,7 +74,7 @@ export function useDriveVaultHint(localExists: boolean): DriveVaultHint {
       } catch { /* offline etc.: show the normal empty state */ }
     })();
     return () => { live = false; };
-  }, [localExists, account]);
+  }, [localExists, account, attempt]);
   return hint;
 }
 

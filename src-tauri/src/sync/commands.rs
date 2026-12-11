@@ -36,6 +36,8 @@ const AFTER_UNLOCK: Duration = Duration::from_secs(1);
 const PERIOD: Duration = Duration::from_secs(5 * 60);
 const FINAL_PUSH: Duration = Duration::from_secs(10);
 const BACKOFF_MIN_S: u64 = 30;
+/// After the system says the network is back: a moment for DNS before the retry.
+const AFTER_NETWORK_BACK: Duration = Duration::from_secs(2);
 
 // ─── types (contract) ────────────────────────────────────────────────────────
 
@@ -371,8 +373,11 @@ async fn run_cycle_with(app: &AppHandle, mode: Mode, wait: bool, opts: CycleOpts
     let mut st = mgr.st().clone();
     let start = Start { meta_gen: st.meta_generation, meta_pending: st.meta_pending, detached: st.detached, resume_guard: st.resume_guard };
     mgr.dirty.store(false, Ordering::SeqCst);
-    mgr.set_phase(Phase::Syncing);
-    notify_status(app);
+    // A background retry while offline keeps showing "offline" until it gets through.
+    if wait || *lock(&mgr.phase) != Phase::Offline {
+        mgr.set_phase(Phase::Syncing);
+        notify_status(app);
+    }
 
     let res = {
         let ctx = Ctx::new(&*drive as &dyn StorageProvider, &key, &vault_id, &device_id, &device_name, vdb::now_ms());
@@ -491,6 +496,8 @@ fn backoff(s: &mut Sched, e: &SyncError) {
     let secs = match e {
         SyncError::Provider(ProviderError::RateLimited { retry_after_s }) => (*retry_after_s).max(1),
         SyncError::Provider(ProviderError::Auth) | SyncError::RemoteVaultDifferent => PERIOD.as_secs(),
+        // Never grows: a network can return without the system noticing (router, captive portal).
+        SyncError::Provider(ProviderError::Offline) => BACKOFF_MIN_S,
         _ => (s.backoff_s * 2).clamp(BACKOFF_MIN_S, PERIOD.as_secs()),
     };
     s.backoff_s = secs;
@@ -954,6 +961,21 @@ pub async fn sync_now(app: AppHandle) -> Result<SyncResult, String> {
         return Err(engine::ERR_LOCKED.into());
     }
     Ok(run_cycle(&app, Mode::Full, true).await?.unwrap_or_default())
+}
+
+/// The system reports a network again: retry now instead of waiting out the offline backoff.
+#[tauri::command]
+pub fn sync_network_back(app: AppHandle) {
+    let mgr = app.state::<SyncManager>();
+    if *lock(&mgr.phase) != Phase::Offline {
+        return;
+    }
+    {
+        let mut s = lock(&mgr.sched);
+        s.backoff = None;
+        s.backoff_s = 0;
+    }
+    mgr.kick(AFTER_NETWORK_BACK);
 }
 
 #[tauri::command]

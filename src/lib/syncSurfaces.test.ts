@@ -123,9 +123,9 @@ describe("popoverModel", () => {
     expect(m.actions).toEqual(["unlock", "settings"]);
   });
 
-  it("offline: no action, will sync when back online; pending explains itself", () => {
+  it("offline: retry, will sync when back online; pending explains itself", () => {
     expect(popoverModel(status({ state: "offline" }), NOW)).toMatchObject({
-      badge: { tone: "warn" }, actions: ["settings"], lastSynced: null, message: "Offline. Will sync when you're back online.",
+      badge: { tone: "warn" }, actions: ["retry", "settings"], lastSynced: null, message: "Offline. Will sync when you're back online.",
     });
     expect(popoverModel(status({ pending: true }), NOW).message).toContain("waiting to upload");
   });

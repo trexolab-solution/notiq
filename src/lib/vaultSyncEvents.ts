@@ -1,6 +1,6 @@
 import { toast } from "./toast";
 import { VAULT_CHANGED_EVENT } from "./vault";
-import { conflictNotice, followSyncStatus, onSyncChanged, onSyncConflicts, useSyncStore, type SyncConflict, type SyncStatus } from "./vaultSync";
+import { conflictNotice, followSyncStatus, onSyncChanged, onSyncConflicts, syncNetworkBack, useSyncStore, type SyncConflict, type SyncStatus } from "./vaultSync";
 import { createAuthNeededTracker } from "./syncLifecycle";
 import { checkNewDevices, clearAuthNeeded, notifyAuthNeeded } from "./syncFeedback";
 
@@ -68,10 +68,13 @@ export function initVaultSyncEvents(): () => void {
   const stopLifecycle = followSyncLifecycle();
   const subs = [onSyncConflicts(notifyConflicts), onSyncChanged(() => { void applyRemoteChanges(); })];
   subs.forEach((p) => p.catch((err) => console.warn("vault sync: events unavailable", err)));
+  const online = () => { void Promise.resolve(syncNetworkBack()).catch((err) => console.warn("vault sync: retry unavailable", err)); };
+  window.addEventListener("online", online);
   let stopped = false;
   return () => {
     if (stopped) return;
     stopped = true;
+    window.removeEventListener("online", online);
     stopStatus();
     stopLifecycle();
     subs.forEach((p) => p.then((un) => un()).catch(() => {}));

@@ -248,12 +248,14 @@ describe("SyncPopoverHost", () => {
     expect(openUrl).toHaveBeenCalledWith("https://one.google.com/storage");
   });
 
-  it("offline: the reason and no action besides the settings link", async () => {
+  it("offline: the reason, Retry and the settings link", async () => {
     useSyncStore.setState({ status: status({ state: "offline" }) });
     await render(<App />);
     await act(async () => openSyncPopover());
     expect(pop()!.textContent).toContain("Will sync when you're back online");
-    expect(Array.from(pop()!.querySelectorAll("[data-action]")).map((b) => b.getAttribute("data-action"))).toEqual(["settings"]);
+    expect(Array.from(pop()!.querySelectorAll("[data-action]")).map((b) => b.getAttribute("data-action"))).toEqual(["retry", "settings"]);
+    await click(q('[data-action="retry"]')!);
+    expect(invoke).toHaveBeenCalledWith("sync_now", undefined);
   });
 
   it("Sync settings opens the Settings sync row", async () => {

@@ -121,6 +121,8 @@ export const syncApplyDeletions = () => invoke<GuardChoiceResult>("sync_apply_de
 /** The user chose Drive over this PC: the pending deletions are dropped and the removed items come back. */
 export const syncRestoreFromDrive = () => invoke<GuardChoiceResult>("sync_restore_from_drive");
 export const syncNow = () => invoke<SyncResult>("sync_now");
+/** Retries at once if the last sync found no network; does nothing otherwise. */
+export const syncNetworkBack = () => invoke<void>("sync_network_back");
 export const syncDisable = () => invoke<void>("sync_disable");
 export const syncDevices = () => invoke<SyncDevice[]>("sync_devices");
 export const syncRemoveDevice = (id: string) => invoke<void>("sync_remove_device", { id });
@@ -188,6 +190,14 @@ export function followSyncStatus(): () => void {
     .catch((err) => console.warn("vault sync: status events unavailable", err));
   void useSyncStore.getState().refresh();
   return () => { done = true; un?.(); };
+}
+
+/** Runs `onBack` each time the system reports a network again. */
+export function useBackOnline(onBack: () => void): void {
+  useEffect(() => {
+    window.addEventListener("online", onBack);
+    return () => window.removeEventListener("online", onBack);
+  }, [onBack]);
 }
 
 // ── Presentation helpers (pure) ───────────────────────────────────────────────

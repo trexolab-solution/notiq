@@ -200,7 +200,7 @@ export function popoverModel(s: SyncStatus, now = Date.now()): PopoverModel {
     case "syncing":
       return { ...on, badge: { label: "Syncing", tone: "busy" }, disabled: ["syncNow"] };
     case "offline":
-      return problem("Offline", "warn", "Offline. Will sync when you're back online.", null);
+      return problem("Offline", "warn", "Offline. Will sync when you're back online.", "retry");
     case "error":
       return isDriveFull(s.lastError)
         ? problem("Drive full", "danger", "Google Drive is full. Free up space or get more storage, then sync again.", "openStorage")

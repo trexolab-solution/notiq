@@ -96,6 +96,16 @@ describe("vaultMayHaveChanged", () => {
 });
 
 describe("initVaultSyncEvents", () => {
+  it("asks for a retry when the network comes back, until stopped", () => {
+    const stop = initVaultSyncEvents();
+    const asked = () => invoke.mock.calls.filter((c) => c[0] === "sync_network_back").length;
+    win.dispatchEvent(new Event("online"));
+    expect(asked()).toBe(1);
+    stop();
+    win.dispatchEvent(new Event("online"));
+    expect(asked()).toBe(1);
+  });
+
   it("wires conflicts and changed events", async () => {
     const stop = initVaultSyncEvents();
     await Promise.resolve();

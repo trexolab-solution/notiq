@@ -4,7 +4,7 @@ import { SettingsBlock } from "../SettingsGroup";
 import { Button } from "../Button";
 import { Tooltip } from "../Tooltip";
 import { BusyIcon, InlineLoading, busyIconProps } from "../Loading";
-import { syncErrorMessage, syncStorageQuota, type StorageQuota, type SyncStatus } from "../../../lib/vaultSync";
+import { syncErrorMessage, syncStorageQuota, useBackOnline, type StorageQuota, type SyncStatus } from "../../../lib/vaultSync";
 import { isDriveFull } from "../../../lib/syncSurfaces";
 import { describeStorage, formatStorage } from "../../../lib/driveStorage";
 import { SYNC_INDEX } from "./syncIndex";
@@ -35,6 +35,7 @@ export function DriveStorageBlock({ status }: { status: SyncStatus }) {
   const latest = useRef(0);
   const signedOut = status.state === "authNeeded";
   const reportedFull = isDriveFull(status.lastError);
+  const offline = status.state === "offline";
 
   const load = useCallback(async () => {
     const id = ++latest.current;
@@ -52,11 +53,14 @@ export function DriveStorageBlock({ status }: { status: SyncStatus }) {
     }
   }, []);
 
-  // On open, after reconnecting, and when a sync starts or stops reporting a full Drive.
+  // On open, after reconnecting, when sync goes offline or comes back, and when a sync starts or stops
+  // reporting a full Drive.
   useEffect(() => {
     if (!signedOut) void load();
     return () => { latest.current++; };
-  }, [load, signedOut, reportedFull]);
+  }, [load, signedOut, reportedFull, offline]);
+  // Also with sync paused, when the status can't tell.
+  useBackOnline(useCallback(() => { if (!signedOut) void load(); }, [load, signedOut]));
 
   const view = quota ? describeStorage(quota) : null;
   const refresh = busyIconProps(busy, "Refresh storage", "Checking storage…");

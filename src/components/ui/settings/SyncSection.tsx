@@ -13,7 +13,7 @@ import { toast } from "../../../lib/toast";
 import { useVaultStore } from "../../../store/vaultStore";
 import {
   ATTACHMENT_LIMITS_TEXT, GOOGLE_PERMISSIONS_URL, deviceNameError, describeSyncResult, relativeTime,
-  syncDevices, syncDisable, syncDisconnect, syncDisconnectAndRemoveVault, syncErrorMessage, syncNow, syncRemoveDevice, syncSetDeviceName,
+  syncDevices, useBackOnline, syncDisable, syncDisconnect, syncDisconnectAndRemoveVault, syncErrorMessage, syncNow, syncRemoveDevice, syncSetDeviceName,
   useSyncStatus, useSyncStore, type SyncDevice, type SyncStatus,
 } from "../../../lib/vaultSync";
 import { useDeletionGuardUi } from "../../../lib/syncDeletionGuard";
@@ -326,6 +326,7 @@ export function DevicesBlock({ status }: { status: SyncStatus }) {
   }, []);
   // Reload after each sync (lastSyncedMs moves) and after renaming this device.
   useEffect(() => { void load(); }, [load, status.lastSyncedMs, status.deviceName, status.enabled]);
+  useBackOnline(load);
 
   const remove = async (d: SyncDevice) => {
     setRemoving(null);
