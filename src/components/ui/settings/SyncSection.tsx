@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Cloud, ExternalLink, LogOut, Monitor, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Cloud, ExternalLink, LogOut, Monitor, Pause, Play, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { SettingRow } from "../SettingRow";
 import { SettingsBlock } from "../SettingsGroup";
@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { InlineLoading, Spinner } from "../Loading";
 import { useSyncConnect, WAITING_FOR_GOOGLE } from "../../vault/sync/useSyncConnect";
 import { toast } from "../../../lib/toast";
+import { guideDialog } from "../../../lib/guideDialog";
 import { useVaultStore } from "../../../store/vaultStore";
 import {
   ATTACHMENT_LIMITS_TEXT, GOOGLE_PERMISSIONS_URL, deviceNameError, describeSyncResult, relativeTime,
@@ -242,6 +243,12 @@ export function SyncSection() {
       {connected && <DeviceNameRow status={status} />}
       {connected && <DevicesBlock status={status} />}
       {connected && exists && <RestoreFromDateRow />}
+
+      <SettingRow id="vault.sync.phone" label="Notiq on your phone" keywords={k("vault.sync.phone")}
+                  description="Android app to view and copy your synced vault. Scan the QR code to download it.">
+        <Button className="settings-btn" size="sm" icon={<Smartphone size={12} />}
+                onClick={() => guideDialog.open("phone")}>Get the app</Button>
+      </SettingRow>
 
       <SettingRow id="vault.sync.limits" label="Attachment limits" keywords={k("vault.sync.limits")}
                   description={`Attachments sync too. ${ATTACHMENT_LIMITS_TEXT}`}>

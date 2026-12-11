@@ -133,7 +133,7 @@ function PhoneView({ s }: { s: Spot }) {
   return (
     <div className="gd-phone">
       <div className="gd-frame">
-        <div {...s("download", "gd-apk")}><Download size={12} /> Notiq_android-arm64.apk</div>
+        <div {...s("download", "gd-apk")}><Download size={12} /> Notiq-android.apk</div>
         <div {...s("signin", "gd-signin")}><span className="gd-btn">Sign in with Google</span><span className="gd-field">••••••••••</span></div>
         <div {...s("list", "gd-plist")}><div><i /> Demo bank</div><div><i /> Demo mail</div></div>
         <div {...s("codes", "gd-codes")}><span className="gd-ring"><Check size={9} /></span> 482 913</div>

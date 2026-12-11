@@ -46,7 +46,8 @@
     var ua = navigator.userAgent || "";
     var s = (p + " " + ua).toLowerCase();
     var os = null;
-    if (/android|iphone|ipad|ipod/.test(s)) os = "mobile";
+    if (/android/.test(s)) os = "android";
+    else if (/iphone|ipad|ipod/.test(s)) os = "mobile";
     else if (/win/.test(s)) os = "windows";
     else if (/mac/.test(s)) os = "macos";
     else if (/linux|x11|cros/.test(s)) os = "linux";
@@ -61,6 +62,13 @@
       $("#heroDownloadLabel").textContent = "Download for " + names[os];
       var card = $('.os[data-os="' + os + '"]');
       if (card) card.classList.add("is-you");
+    } else if (os === "android") {
+      var apkCard = $('.os[data-os="android"]');
+      if (apkCard) {
+        apkCard.classList.add("is-you");
+        $("#heroDownload").setAttribute("href", apkCard.getAttribute("href"));
+        $("#heroDownloadLabel").textContent = "Download for Android";
+      }
     } else if (os === "mobile") {
       $("#heroDownload").setAttribute("href", "#download");
       $("#heroDownloadLabel").textContent = "Get it for your desktop";

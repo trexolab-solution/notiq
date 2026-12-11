@@ -73,8 +73,17 @@ Get the latest installer from the [releases page](https://github.com/trexolab-so
 - **Windows** — installer (`.exe` or `.msi`)
 - **Linux** — AppImage, `.deb` or `.rpm`
 - **macOS** — build from source (see below)
+- **Android** — [Notiq-android.apk](https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk) (64-bit), to view and copy your synced vault
 
 Notiq updates itself from the same releases page (**Settings → Updates**).
+
+### Set up the phone app
+
+1. On your PC, turn on Vault Sync (**Settings → Vault → Sync**).
+2. On the phone, download the APK and open it. Allow installs from your browser once; if Play Protect warns, choose **Install anyway**.
+3. Sign in with the same Google account and enter your master password.
+
+The [phone chapter of the guide](https://trexolab-solution.github.io/notiq/guide.html#phone) shows each step, with a QR code to scan.
 
 ## Build from source
 

@@ -22,6 +22,8 @@ describe("Settings search finds Vault → Sync", () => {
     ["sync now", "vault.sync.status"],
     ["devices", "vault.sync.devices"],
     ["device name", "vault.sync.device-name"],
+    ["apk", "vault.sync.phone"],
+    ["android", "vault.sync.phone"],
     ["attachment limit", "vault.sync.limits"],
     ["revoke", "vault.sync.permissions"],
   ])("“%s” finds %s", (query, id) => {
