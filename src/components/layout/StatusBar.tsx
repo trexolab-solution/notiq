@@ -6,6 +6,7 @@ import { isVaultPath } from "../../lib/vault";
 import { Tooltip } from "../ui/Tooltip";
 import { NotificationBell } from "../ui/NotificationBell";
 import { SyncIndicator } from "./SyncIndicator";
+import { endAdminAccess, useAdminFiles } from "../../lib/adminFile";
 import { GetStarted } from "./GetStarted";
 import { ShareIndicator } from "./ShareIndicator";
 import { SyncPopoverHost, useSyncPopoverStore } from "./SyncPopover";
@@ -41,6 +42,8 @@ export const StatusBar = React.memo(function StatusBar({
   const activeTabId = useAppStore((s) => s.activeTabId);
   const themeId     = useAppStore((s) => s.themeId);
   const activeTab   = tabs.find((t) => t.id === activeTabId);
+  const adminPaths  = useAdminFiles((s) => s.paths);
+  const adminPath   = activeTab?.filePath && adminPaths.includes(activeTab.filePath.replace(/\\/g, "/")) ? activeTab.filePath : null;
   const aiBusy      = useAiBusy();
   const syncStatus  = useSyncStatus();
   const vaultExists = useVaultStore((s) => s.exists);
@@ -108,6 +111,14 @@ export const StatusBar = React.memo(function StatusBar({
         <ShareIndicator />
         <SyncIndicator status={syncStatus} vaultExists={vaultExists} expanded={syncPopoverAtIndicator} onOpen={toggleSyncPopover} />
         <SyncPopoverHost />
+        {adminPath && (
+          <button type="button" className="status-tag cursor-pointer !text-[var(--color-warning)]"
+                  title="Notiq has administrator access to this file until you close it. Click to end that access."
+                  aria-label="End administrator access to this file"
+                  onClick={() => { void endAdminAccess(adminPath); }}>
+            Admin ✕
+          </button>
+        )}
         {activeTab?.kind === "settings" && <span className="status-tag">Settings</span>}
         {activeTab?.kind === "files" && <span className="status-tag">Remote files</span>}
         {activeTab && activeTab.kind !== "settings" && activeTab.kind !== "files" && (

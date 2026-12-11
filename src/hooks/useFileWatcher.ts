@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
-import { stat, readTextFile } from "@tauri-apps/plugin-fs";
+import { stat } from "@tauri-apps/plugin-fs";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAppStore } from "../store";
 import { isTauri } from "../lib/tauriWindow";
 import { toast } from "../lib/toast";
 import { isVaultPath } from "../lib/vault";
+import { readText } from "../lib/adminFile";
 
 // How often to poll open file-backed tabs for external changes. Notepad++ uses
 // the same poll-based approach; ~1.2 s feels instant without burning CPU. We
@@ -87,7 +88,7 @@ export function useFileWatcher() {
 
         let disk: string;
         try {
-          disk = await readTextFile(path);
+          disk = await readText(path, false);
         } catch {
           continue;
         }

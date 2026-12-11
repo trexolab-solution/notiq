@@ -1,7 +1,8 @@
-import { readTextFile, writeTextFile, writeFile as writeFileBytes, readDir } from "@tauri-apps/plugin-fs";
+import { readTextFile, writeFile as writeFileBytes, readDir } from "@tauri-apps/plugin-fs";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getFileName, getFileStem } from "./pathUtils";
 import { isVaultPath } from "./vault";
+import { readText, writeText } from "./adminFile";
 
 export type FileEntry = { path: string; content: string; title: string };
 
@@ -16,7 +17,7 @@ export async function readFileEntry(path: string): Promise<FileEntry> {
   const name  = getFileName(norm) || "Note";
   const title = name.replace(/\.(md|markdown|txt|notiq|nqv)$/i, "");
   if (isVaultPath(norm)) return { path: norm, content: "", title };
-  return { path: norm, content: await readTextFile(norm), title };
+  return { path: norm, content: await readText(norm, true), title };
 }
 
 const TEXT_EXTS = /\.(md|markdown|txt|js|jsx|ts|tsx|html|htm|css|scss|less|json|xml|yaml|yml|toml|ini|sh|bash|zsh|py|rb|php|go|rs|java|c|h|cpp|cs|swift|kt|lua|sql|r|dart)$/i;
@@ -51,7 +52,7 @@ export async function pickAndReadMultipleFiles(): Promise<FileEntry[]> {
         results.push(await readFileEntry(p));
         continue;
       }
-      const content = await readTextFile(p);
+      const content = await readText(p, true);
       const title   = getFileStem(p);
       results.push({ path: p.replace(/\\/g, "/"), content, title });
     } catch (e) {
@@ -131,9 +132,9 @@ export async function pickVaultSavePath(suggestedName: string): Promise<string |
   return /\.nqv$/i.test(result) ? result : `${result}.nqv`;
 }
 
-/** Write text to a file path. */
+/** Write text to a file path, asking for administrator access if the file needs it. */
 export async function writeFile(path: string, content: string): Promise<void> {
-  await writeTextFile(path, content);
+  await writeText(path, content);
 }
 
 /** Write raw bytes to a file path (used for image attachments). */

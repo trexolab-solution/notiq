@@ -1,5 +1,6 @@
 import type { Tab } from "../../types";
 import { pickSavePath, writeFile } from "../../lib/fileOps";
+import { AdminDeclined } from "../../lib/adminFile";
 import { isVaultPath, vaultRename, vaultWriteFile, vaultErrorMessage } from "../../lib/vault";
 import { sweepUnusedVaultImages } from "../../lib/vaultImageSweep";
 import { entryTitleOf, isStructuredExt, withEntryTitle } from "../../lib/entryName";
@@ -117,7 +118,13 @@ export function createSaveTab({ get, persist, updateTab }: Omit<SliceContext, "s
       const fresh = get().tabs.find((t) => t.id === id)?.newItem;
       if (fresh) updateTab(id, { newItem: { ...fresh, stored: tab.content } });
     } else {
-      await writeFile(path, tab.content);
+      try {
+        await writeFile(path, tab.content);
+      } catch (e) {
+        if (e instanceof AdminDeclined) toast.warning(`"${tab.title}" was not saved: administrator access was not allowed`);
+        else toast.error(`Couldn't save "${tab.title}": ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      }
       vaultExt = undefined;
     }
     updateTab(id, {

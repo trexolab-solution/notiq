@@ -35,6 +35,8 @@ mod remote_archive; // 0.14.0 compress / extract on the SFTP server (zip, unzip,
 mod webdav_share; // 0.13.0 read-only WebDAV server for one folder, on the local network
 mod webdav_zip; // several shared items as one ZIP download
 mod site_icons; // website icons for logins, off unless turned on
+#[cfg(desktop)]
+pub mod elevated; // read and save one protected file through a UAC / pkexec helper
 mod default_editor; // "make Notiq the default text editor": registration, status, Windows' settings page
 mod vault_backup;
 mod vault_core;
@@ -802,6 +804,7 @@ pub fn run() {
             .manage(server_overview::OverviewState::default())
             .manage(webdav_share::WebdavState::default())
             .manage(ssh_terminal::SshTerminalState::default())
+            .manage(elevated::ElevatedState::default())
             .plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_state_flags(
@@ -1006,6 +1009,11 @@ pub fn run() {
         sync::commands::sync_adopt_remote,
         sync::commands::sync_now,
         sync::commands::sync_network_back,
+        elevated::elevated_needed,
+        elevated::elevated_grant,
+        elevated::elevated_read,
+        elevated::elevated_write,
+        elevated::elevated_revoke,
         sync::commands::sync_disable,
         sync::commands::sync_devices,
         sync::commands::sync_remove_device,
