@@ -31,8 +31,6 @@ impl Format {
     pub fn parse(s: &str) -> Option<Format> {
         match s { "zip" => Some(Format::Zip), "tar.gz" => Some(Format::TarGz), _ => None }
     }
-    /// The extension a new archive of this format ends with.
-    pub fn ext(self) -> &'static str { match self { Format::Zip => ".zip", Format::TarGz => ".tar.gz" } }
 }
 
 /// What an existing archive is, by its name.
@@ -92,16 +90,6 @@ pub fn only_kept_files(stderr: &str) -> bool {
     any
 }
 
-/// The folder a "Extract to folder" puts the files in: the archive's name without its archive extension.
-pub fn stem(name: &str) -> String {
-    let n = name.to_string();
-    let lower = n.to_ascii_lowercase();
-    for e in [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".tar", ".zip"] {
-        if lower.ends_with(e) { return n[..n.len() - e.len()].to_string(); }
-    }
-    n
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,14 +106,6 @@ mod tests {
         assert_eq!(kind_of("a.ZIP"), Some(Kind::Zip));
         for n in ["a.tar", "a.tar.gz", "a.TGZ", "a.tar.bz2", "a.tbz2", "a.tar.xz", "a.txz"] { assert_eq!(kind_of(n), Some(Kind::Tar), "{n}"); }
         for n in ["a.gz", "a.7z", "a.rar", "zip", "a.zip.txt", ""] { assert_eq!(kind_of(n), None, "{n}"); }
-    }
-
-    #[test]
-    fn stems_drop_the_archive_extension() {
-        assert_eq!(stem("site.tar.gz"), "site");
-        assert_eq!(stem("Backup.ZIP"), "Backup");
-        assert_eq!(stem("x.tgz"), "x");
-        assert_eq!(stem("notes.txt"), "notes.txt");
     }
 
     #[test]
@@ -167,10 +147,9 @@ mod tests {
     }
 
     #[test]
-    fn formats_parse_and_name_their_extension() {
+    fn formats_parse() {
         assert_eq!(Format::parse("zip"), Some(Format::Zip));
         assert_eq!(Format::parse("tar.gz"), Some(Format::TarGz));
         assert_eq!(Format::parse("rar"), None);
-        assert_eq!((Format::Zip.ext(), Format::TarGz.ext()), (".zip", ".tar.gz"));
     }
 }

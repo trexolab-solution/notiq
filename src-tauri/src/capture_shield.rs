@@ -60,11 +60,6 @@ pub fn should_protect(mode: Mode, unlocked: bool, kind: Kind) -> bool {
     }
 }
 
-/// Tolerant parse: anything unreadable means the default mode.
-pub fn parse_mode(s: &str) -> Mode {
-    serde_json::from_str::<Mode>(s.trim()).unwrap_or_default()
-}
-
 /// What is saved in `capture_shield.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 struct Config {
@@ -264,15 +259,6 @@ mod tests {
         assert!(!should_protect(Mode::WhileUnlocked, false, Kind::Vault));
         assert!(should_protect(Mode::WhileUnlocked, true, Kind::Prompt));
         assert!(should_protect(Mode::WhileUnlocked, false, Kind::Prompt));
-    }
-
-    #[test]
-    fn mode_parse_is_tolerant() {
-        assert_eq!(parse_mode("\"always\""), Mode::Always);
-        assert_eq!(parse_mode("\"off\"\n"), Mode::Off);
-        assert_eq!(parse_mode("\"while_unlocked\""), Mode::WhileUnlocked);
-        assert_eq!(parse_mode("garbage"), Mode::WhileUnlocked);
-        assert_eq!(parse_mode(""), Mode::WhileUnlocked);
     }
 
     #[test]
