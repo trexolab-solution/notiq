@@ -659,6 +659,8 @@ pub struct Status {
     config_state: &'static str,
     last_connected: Option<u64>,
     problem: Option<String>,
+    /// ssh refuses the config because another account can change it.
+    access: Option<config::AccessProblem>,
 }
 
 fn status_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Status, String> {
@@ -677,6 +679,7 @@ fn status_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Status, St
         config_state: "absent",
         last_connected: item.and_then(|i| i.last_connected),
         problem: None,
+        access: None,
     };
     match block_for(vault, &dir, id, &status.alias).and_then(|b| Ok((config::render(&b)?, b))) {
         Ok((text, block)) => {
@@ -687,6 +690,9 @@ fn status_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Status, St
                     Ok(ConfigState::Outdated) => status.config_state = "outdated",
                     Ok(ConfigState::Absent) => {}
                     Err(e) => status.problem = Some(e),
+                }
+                if status.config_state != "absent" {
+                    status.access = config::access_problem(&ssh, &block.alias);
                 }
             }
         }
@@ -819,6 +825,23 @@ pub fn ssh_terminal_config_remove(path: String, window: WebviewWindow, app: AppH
         if let Some(item) = settings.entries.get(&id) {
             config::remove(&ssh_dir(&app)?, &item.alias)?;
         }
+    }
+    status_of(&app, &vault, &id)
+}
+
+/// Only on the person's own click: takes away the access that makes ssh refuse `config` and `notiq_config`.
+#[tauri::command(async)]
+pub fn ssh_terminal_fix_access(path: String, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Status, String> {
+    from_main(&window)?;
+    usable()?;
+    let id = crate::ssh_connect::entry_id(&vault, &path)?;
+    {
+        let state = app.state::<SshTerminalState>();
+        let _files = state.files();
+        let (_, settings) = open_settings(&app, &vault)?;
+        let item = settings.entries.get(&id).filter(|_| settings.enabled).ok_or("Turn terminal access on first.")?;
+        let ssh = ssh_dir(&app)?;
+        config::fix_access(|| config::access_problem(&ssh, &item.alias))?;
     }
     status_of(&app, &vault, &id)
 }

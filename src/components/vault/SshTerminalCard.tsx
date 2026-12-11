@@ -9,7 +9,7 @@ import { TunnelButtons, TunnelLine, useSshTunnel } from "./SshTunnel";
 import { useVaultStore } from "../../store/vaultStore";
 import {
   aliasError, onSshTerminalChanged, sshTerminalConfigAdd, sshTerminalConfigRemove, sshTerminalDisable,
-  sshTerminalEnable, sshTerminalStatus, type SshTerminalStatus,
+  sshTerminalEnable, sshTerminalFixAccess, sshTerminalStatus, type SshTerminalStatus,
 } from "../../lib/sshTerminal";
 import type { Tab } from "../../types";
 
@@ -32,7 +32,7 @@ function PlainCopy({ value, label, tip, detail }: { value: string; label: string
 }
 
 /** The change in progress, so only the control that started it shows it. */
-type Pending = "power" | "link" | "unlink" | "name" | null;
+type Pending = "power" | "link" | "unlink" | "name" | "access" | null;
 
 function CommandLine({ command, label, detail }: { command: string; label: string; detail: string }) {
   return (
@@ -59,11 +59,11 @@ function Line({ label, htmlFor, children }: { label: string; htmlFor?: string; c
  * Whether ssh knows this server, in words, with the one thing to do about it. The button stays in the same place
  * both ways, so linking and unlinking never move anything under the pointer.
  */
-function LinkState({ state, alias, pending, disabled, onLink, onUnlink, tools }: {
-  state: SshTerminalStatus["configState"]; alias: string; pending: Pending; disabled: boolean;
+function LinkState({ state, blocked, alias, pending, disabled, onLink, onUnlink, tools }: {
+  state: SshTerminalStatus["configState"]; blocked: boolean; alias: string; pending: Pending; disabled: boolean;
   onLink: () => void; onUnlink: () => void; tools: React.ReactNode;
 }) {
-  const look = {
+  const look = blocked ? { Icon: TriangleAlert, tone: "text-[var(--color-warning)]", title: "SSH is blocked" } : {
     added: { Icon: CircleCheck, tone: "text-[var(--color-success)]", title: "Linked to your SSH config" },
     absent: { Icon: CircleDashed, tone: "text-[var(--color-text-muted)]", title: "Not linked" },
     outdated: { Icon: TriangleAlert, tone: "text-[var(--color-warning)]", title: "Link needs an update" },
@@ -75,7 +75,8 @@ function LinkState({ state, alias, pending, disabled, onLink, onUnlink, tools }:
       <div role="status" className="flex-[1_1_9rem] min-w-0">
         <p className="text-xs font-semibold">{look.title}</p>
         <p className={muted}>
-          {state === "added" ? <>{name} works in any terminal.</>
+          {blocked ? <>{name} fails until the file permissions are fixed.</>
+            : state === "added" ? <>{name} works in any terminal.</>
             : state === "absent" ? <>Link it to use {name}.</>
             : <>This entry changed after it was linked.</>}
         </p>
@@ -178,7 +179,7 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
   const blocked = !!tab.isDirty || locked;
   const why = tab.isDirty ? "Save this entry (Ctrl+S) first. Your terminal uses the saved version."
     : locked ? "Unlock the vault first." : null;
-  const { alias, configState } = status;
+  const { alias, configState, access } = status;
   const name = draft ?? alias;
   const nameChanged = name !== alias;
   const nameProblem = nameChanged ? aliasError(name) : null;
@@ -243,6 +244,23 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
                aside={<>{tunnelButtons}<PowerButton on busy={pending === "power"} disabled={busy}
                                                    onClick={() => { void run("power", () => sshTerminalDisable(path), () => setDraft(null)); }} /></>}>
         {status.problem && <Warning>{status.problem}</Warning>}
+        {access && (
+          <div className="flex flex-col items-start gap-2" data-ssh-access="">
+            <Warning>
+              SSH refuses to run because <code className="font-mono break-all">{access.account}</code> can change{" "}
+              <code className="font-mono break-all">{access.file}</code>.{" "}
+              {access.fixable
+                ? "Fix permissions removes that access from your SSH config files. Your own access stays."
+                : "Remove that access yourself: Notiq does not change this file."}
+            </Warning>
+            {access.fixable && (
+              <Button size="sm" variant="primary" loading={pending === "access"} loadingText="Fixing…" disabled={busy}
+                      onClick={() => { void run("access", () => sshTerminalFixAccess(path)); }}>
+                Fix permissions
+              </Button>
+            )}
+          </div>
+        )}
         {whyLine}
         {errorLine}
         {tunnelLine}
@@ -264,7 +282,7 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
           </Line>
 
           <Line label="SSH config">
-            <LinkState state={configState} alias={alias} pending={pending} disabled={blocked || busy}
+            <LinkState state={configState} blocked={!!access} alias={alias} pending={pending} disabled={blocked || busy}
                        onLink={() => { void run("link", () => sshTerminalConfigAdd(path)); }}
                        onUnlink={() => { void run("unlink", () => sshTerminalConfigRemove(path)); }}
                        tools={<>

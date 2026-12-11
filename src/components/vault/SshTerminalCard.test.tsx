@@ -120,6 +120,25 @@ describe("SshTerminalCard", () => {
     expect(calls("ssh_terminal_config_add")).toHaveLength(2);
   });
 
+  it("says when ssh is blocked by file permissions, and fixes them on a click", async () => {
+    const access = { file: "C:\Users\alice\.ssh\config", account: "PC\Sandbox", fixable: true };
+    status = { ...ON, configState: "added", access };
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "ssh_terminal_fix_access") status = { ...status, access: null };
+      return status;
+    });
+    await render();
+    expect(host.textContent).toContain("SSH is blocked");
+    expect(host.textContent).toContain("PC\Sandbox");
+    expect(host.textContent).not.toContain("Linked to your SSH config");
+    expect(calls("ssh_terminal_fix_access")).toHaveLength(0);
+
+    await click(byText("Fix permissions"));
+    expect(calls("ssh_terminal_fix_access")[0][1]).toEqual({ path: PATH });
+    expect(host.textContent).toContain("Linked to your SSH config");
+    expect(byText("Fix permissions")).toBeUndefined();
+  });
+
   it("keeps access on and offers to link when the SSH config can't be changed", async () => {
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "ssh_terminal_enable") status = ON;

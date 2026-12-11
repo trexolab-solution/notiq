@@ -23,6 +23,8 @@ export interface SshTerminalStatus {
   lastConnected: number | null;
   /** Why it can't work now (no user name, PuTTY key, …). */
   problem: string | null;
+  /** ssh refuses the config because another account can change it. `fixable`: Notiq may remove that access. */
+  access?: { file: string; account: string; fixable: boolean } | null;
 }
 
 export interface SshTerminalOverview {
@@ -119,6 +121,7 @@ export const sshTerminalEnable = (path: string, alias: string) => invoke<SshTerm
 export const sshTerminalDisable = (path: string) => invoke<SshTerminalStatus>("ssh_terminal_disable", { path });
 export const sshTerminalConfigAdd = (path: string) => invoke<SshTerminalStatus>("ssh_terminal_config_add", { path });
 export const sshTerminalConfigRemove = (path: string) => invoke<SshTerminalStatus>("ssh_terminal_config_remove", { path });
+export const sshTerminalFixAccess = (path: string) => invoke<SshTerminalStatus>("ssh_terminal_fix_access", { path });
 export const sshTerminalOverview = () => invoke<SshTerminalOverview>("ssh_terminal_overview");
 export const sshTerminalSetEnabled = (enabled: boolean) => invoke<SshTerminalOverview>("ssh_terminal_set_enabled", { enabled });
 export const sshTerminalPending = () => invoke<SshTerminalRequest | null>("ssh_terminal_pending");

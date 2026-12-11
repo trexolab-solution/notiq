@@ -856,6 +856,7 @@ pub fn run() {
         ssh_terminal::ssh_terminal_disable,
         ssh_terminal::ssh_terminal_config_add,
         ssh_terminal::ssh_terminal_config_remove,
+        ssh_terminal::ssh_terminal_fix_access,
         ssh_terminal::ssh_terminal_overview,
         ssh_terminal::ssh_terminal_set_enabled,
         ssh_terminal::ssh_terminal_pending,

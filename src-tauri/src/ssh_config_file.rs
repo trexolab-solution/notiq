@@ -627,6 +627,142 @@ fn lock() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+// ---- access rights that make ssh refuse the config --------------------------
+
+/// A file ssh will not read because another account can change it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessProblem {
+    pub file: String,
+    /// The account ssh named, such as `PC\SomeGroup`.
+    pub account: String,
+    /// The file is one of the two Notiq may change: `config` and `notiq_config`.
+    pub fixable: bool,
+    #[serde(skip)]
+    sid: String,
+}
+
+/// Reads ssh's "Bad permissions" complaint.
+fn parse_access_problem(ssh_dir: &Path, stderr: &str) -> Option<AccessProblem> {
+    const LEAD: &str = "Bad permissions. Try removing permissions for user: ";
+    let rest = stderr.lines().find_map(|l| l.trim().split_once(LEAD))?.1;
+    let (who, file) = rest.rsplit_once(" on file ")?;
+    let (account, sid) = who.strip_suffix(')')?.rsplit_once(" (")?;
+    let sid_ok = sid.starts_with("S-1-") && sid.bytes().all(|b| b == b'S' || b == b'-' || b.is_ascii_digit());
+    if !sid_ok {
+        return None;
+    }
+    // ssh mixes slashes and doubles backslashes in what it prints.
+    let plain = |p: &str| {
+        let mut p = p.replace('\\', "/");
+        while p.contains("//") {
+            p = p.replace("//", "/");
+        }
+        p.to_lowercase()
+    };
+    let file = file.trim_end_matches('.');
+    let ours = [CONFIG, OWNED]
+        .map(|name| ssh_dir.join(name))
+        .into_iter()
+        .find(|p| plain(&p.to_string_lossy()) == plain(file));
+    Some(AccessProblem {
+        fixable: ours.is_some(),
+        file: ours.map_or_else(|| file.to_string(), |p| p.display().to_string()),
+        account: account.replace("\\\\", "\\"),
+        sid: sid.to_string(),
+    })
+}
+
+#[cfg(windows)]
+fn quiet(program: PathBuf) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut command = std::process::Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW).stdin(std::process::Stdio::null());
+    command
+}
+
+#[cfg(windows)]
+fn system32(file: &str) -> PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&root).join("System32").join(file)
+}
+
+/// What the Windows ssh says about the person's config. `-G` reads it without connecting anywhere.
+/// `-F` is left out on purpose: ssh skips the access check for a config named that way.
+#[cfg(windows)]
+pub fn access_problem(ssh_dir: &Path, alias: &str) -> Option<AccessProblem> {
+    use std::process::Stdio;
+    check_alias(alias).ok()?;
+    let mut child = quiet(system32("OpenSSH\\ssh.exe"))
+        .args(["-G", alias])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    // A `Match exec` in the person's config must not hang the card.
+    let started = std::time::Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if started.elapsed() > std::time::Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().ok()?;
+    parse_access_problem(ssh_dir, &String::from_utf8_lossy(&out.stderr))
+}
+
+#[cfg(not(windows))]
+pub fn access_problem(_ssh_dir: &Path, _alias: &str) -> Option<AccessProblem> {
+    None
+}
+
+/// Takes the account ssh names off the file, keeping everyone else's access.
+#[cfg(windows)]
+fn remove_account(file: &Path, sid: &str) -> Result<(), String> {
+    let account = format!("*{sid}");
+    // Inherited entries can only be removed once they are the file's own.
+    for args in [vec!["/inheritance:d"], vec!["/remove:g", account.as_str()]] {
+        let out = quiet(system32("icacls.exe"))
+            .arg(file)
+            .args(&args)
+            .output()
+            .map_err(|e| format!("Cannot change the permissions of {}: {e}", file.display()))?;
+        if !out.status.success() {
+            return Err(format!("Windows did not allow changing the permissions of {}.", file.display()));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn remove_account(_file: &Path, _sid: &str) -> Result<(), String> {
+    Err("Notiq can only change permissions on Windows.".into())
+}
+
+/// Removes, one by one, the accounts `check` reports on `config` and `notiq_config`.
+pub fn fix_access(check: impl Fn() -> Option<AccessProblem>) -> Result<(), String> {
+    let _guard = lock();
+    let mut done: Vec<(String, String)> = Vec::new();
+    while let Some(problem) = check() {
+        let step = (problem.file.clone(), problem.sid.clone());
+        if !problem.fixable {
+            return Err(format!(
+                "{} can be changed by {}. Notiq does not change that file; remove that access yourself.",
+                problem.file, problem.account
+            ));
+        }
+        if done.contains(&step) || done.len() >= 16 {
+            return Err(format!("{} still has access to {}.", problem.account, problem.file));
+        }
+        remove_account(Path::new(&problem.file), &problem.sid)?;
+        done.push(step);
+    }
+    Ok(())
+}
+
 // ---- public operations ----------------------------------------------------
 
 /// Whether ssh currently sees this exact block.
@@ -1259,6 +1395,54 @@ mod tests {
             .replace('\n', "\r\n");
         dir.put(OWNED, text.as_bytes());
         assert_eq!(state(&dir.0, &b).unwrap(), ConfigState::Added);
+    }
+
+    #[test]
+    fn reads_the_complaint_about_access() {
+        let dir = Temp::new();
+        let shown = dir.0.join(CONFIG).to_string_lossy().replace('\\', "/");
+        let stderr = format!(
+            "Bad permissions. Try removing permissions for user: PC\\\\Group (S-1-5-21-1-2-3-1003) on file {shown}.\r\n\
+             Bad owner or permissions on {shown}\r\n"
+        );
+        let found = parse_access_problem(&dir.0, &stderr).unwrap();
+        assert_eq!(found.account, "PC\\Group");
+        assert_eq!(found.sid, "S-1-5-21-1-2-3-1003");
+        assert!(found.fixable);
+        let elsewhere = stderr.replace(&shown, "C:/other/file");
+        assert!(!parse_access_problem(&dir.0, &elsewhere).unwrap().fixable);
+        assert_eq!(parse_access_problem(&dir.0, "Port 22\n"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fix_removes_only_the_named_account() {
+        let dir = Temp::new();
+        dir.put(CONFIG, b"Port 22\n");
+        let config = dir.0.join(CONFIG);
+        // "Users" stands for the account ssh complains about.
+        let sid = "S-1-5-32-545";
+        let out = std::process::Command::new("icacls")
+            .arg(&config)
+            .args(["/grant", &format!("*{sid}:M")])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let before = access_list(&config);
+        let has_users = || access_list(&config).contains("BUILTIN\\Users");
+        assert!(has_users(), "{before}");
+        fix_access(|| {
+            has_users().then(|| AccessProblem {
+                file: config.display().to_string(),
+                account: "BUILTIN\\Users".into(),
+                fixable: true,
+                sid: sid.into(),
+            })
+        })
+        .unwrap();
+        assert!(!has_users());
+        assert!(access_list(&config).contains(&std::env::var("USERNAME").unwrap()));
+        assert_eq!(dir.get(CONFIG), b"Port 22\n");
     }
 
     /// Leaves only the current user on a file or folder.
