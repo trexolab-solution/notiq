@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, CircleCheck, CircleDashed, Code, Copy, Link, Power, RefreshCw, ShieldCheck, TriangleAlert, Unlink } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, CircleDashed, Code, Copy, Link, Power, RefreshCw, ShieldAlert, ShieldCheck, TriangleAlert, Unlink, Wrench } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Tooltip } from "../ui/Tooltip";
@@ -143,6 +143,45 @@ function Warning({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** ssh won't read the config: what is wrong, which account and file, and the one thing to do about it. */
+function AccessNotice({ access, fixing, disabled, onFix }: {
+  access: NonNullable<SshTerminalStatus["access"]>; fixing: boolean; disabled: boolean; onFix: () => void;
+}) {
+  return (
+    <section data-ssh-access="" aria-label="SSH permission problem"
+             className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning)]/[0.06] overflow-hidden">
+      <div className="flex items-start gap-2.5 px-3 pt-3">
+        <span aria-hidden className="grid place-items-center h-7 w-7 shrink-0 rounded-md bg-[var(--color-warning)]/15 text-[var(--color-warning)]">
+          <ShieldAlert size={15} />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold">SSH is blocked by file permissions</p>
+          <p className={muted}>Another account can change your SSH config, so Windows SSH refuses to use it.</p>
+        </div>
+      </div>
+      <dl className="m-0 mt-2.5 px-3 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-[var(--color-text-muted)]">Account</dt>
+        <dd className="m-0 font-mono break-all">{access.account}</dd>
+        <dt className="text-[var(--color-text-muted)]">File</dt>
+        <dd className="m-0 font-mono break-all">{access.file}</dd>
+      </dl>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-warning)]/20 px-3 py-2.5">
+        <p className={`flex-[1_1_12rem] ${muted}`}>
+          {access.fixable
+            ? "Removes that account from your SSH config files. Your own access stays."
+            : "Notiq does not change this file. Remove that access yourself."}
+        </p>
+        {access.fixable && (
+          <Button size="sm" variant="primary" className="shrink-0" icon={<Wrench size={13} />}
+                  loading={fixing} loadingText="Fixing…" disabled={disabled} onClick={onFix}>
+            Fix permissions
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** A saved SSH entry used from the user's own PowerShell, scp, git or VS Code. Shows nothing where unavailable. */
 export function SshTerminalCard({ tab }: { tab: Tab }) {
   const path = tab.filePath;
@@ -245,21 +284,8 @@ export function SshTerminalCard({ tab }: { tab: Tab }) {
                                                    onClick={() => { void run("power", () => sshTerminalDisable(path), () => setDraft(null)); }} /></>}>
         {status.problem && <Warning>{status.problem}</Warning>}
         {access && (
-          <div className="flex flex-col items-start gap-2" data-ssh-access="">
-            <Warning>
-              SSH refuses to run because <code className="font-mono break-all">{access.account}</code> can change{" "}
-              <code className="font-mono break-all">{access.file}</code>.{" "}
-              {access.fixable
-                ? "Fix permissions removes that access from your SSH config files. Your own access stays."
-                : "Remove that access yourself: Notiq does not change this file."}
-            </Warning>
-            {access.fixable && (
-              <Button size="sm" variant="primary" loading={pending === "access"} loadingText="Fixing…" disabled={busy}
-                      onClick={() => { void run("access", () => sshTerminalFixAccess(path)); }}>
-                Fix permissions
-              </Button>
-            )}
-          </div>
+          <AccessNotice access={access} fixing={pending === "access"} disabled={busy}
+                        onFix={() => { void run("access", () => sshTerminalFixAccess(path)); }} />
         )}
         {whyLine}
         {errorLine}
