@@ -52,7 +52,7 @@
   <div class="sealed-field doc-head-wrap">
     <div class="container doc-head">
       <h1>Privacy policy</h1>
-      <p class="meta">Last updated: 5 December 2026 · App: Notiq · Developer: TrexoLab</p>
+      <p class="meta">Last updated: 11 December 2026 · App: Notiq · Developer: TrexoLab</p>
     </div>
   </div>
   <div class="container doc-layout">
@@ -114,7 +114,7 @@
     <p>Notiq's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy#limited-use">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
     <h2 id="optional-ai-features">Optional AI features</h2>
-    <p>AI is off by default. When you turn it on, only the text needed for a request is sent to the AI service you choose: Ollama on your own machine, or Ollama Cloud or OpenRouter if you add an API key for it. Nothing is sent while AI is off, and locked vault notes are never sent.</p>
+    <p>AI is off by default. When you turn it on, only the text needed for a request is sent to the AI service you choose: Ollama on your own machine, or Ollama Cloud, OpenRouter, NVIDIA NIM or a provider you add yourself, if you give it an API key. Nothing is sent while AI is off, and locked vault notes are never sent.</p>
 
     <h2 id="optional-breach-check">Optional breached-password check</h2>
     <p>Vault Health can check whether your saved passwords appear in known data breaches. It is off by default and is the only network request Vault Health ever makes. When you turn it on, Notiq computes a SHA-1 hash of each password on your device and sends only the first 5 characters of that hash to the Have I Been Pwned Pwned Passwords service (<code>api.pwnedpasswords.com</code>). The service returns a list of matching hash endings and Notiq compares them locally, so neither your passwords nor their full hashes ever leave your device. Nothing is sent while the check is off.</p>
@@ -127,7 +127,7 @@
     <p>The server monitor on a saved SSH entry connects by itself while it is in view, using your preferred sign-in method, the one you used last, or the only one saved. It runs one fixed read-only command on the server every few seconds to show CPU, memory, disk and system details. After a failed sign-in or <strong>Disconnect</strong> it waits for you. It disconnects when it goes out of view, when you edit the entry or when the vault locks. The developers receive nothing.</p>
     <p>On Windows you can also use a saved SSH entry from your own terminal or VS Code. This is off until you turn it on for an entry. While it is on, Notiq listens on your own computer only (127.0.0.1), asks you to allow each new connection, and signs in to the server itself, so your key and password are not given to the terminal program. Connections already open stay open when the vault locks; turning access off ends them. If you allow it for 10 minutes, any program on your computer can connect to that server in that time without asking. Notiq writes the entry's name and user name to a file in your SSH folder (<code>.ssh/notiq_config</code>) and adds one line to your SSH config, keeping a backup.</p>
 
-    <p>An SSH tunnel opens a port on 127.0.0.1 of your computer that leads to a host and port on the server you chose, through Notiq's own connection. Any program or web page on your computer can use that port without a login while the tunnel is open, so forward only services that ask for one. The tunnel closes when you lock the vault or quit Notiq. Its host and ports are saved in a file in the app's data folder on this computer.</p>
+    <p>An SSH tunnel opens a port on 127.0.0.1 of your computer that leads to a host and port on the server you chose, through Notiq's own connection. Any program or web page on your computer can use that port without a login while the tunnel is open, so forward only services that ask for one. By default a tunnel keeps running when the vault locks and closes when you quit Notiq; you can set it to close with the lock instead. Its host and ports are saved in a file in the app's data folder on this computer.</p>
 
     <h2 id="webdav-sharing">WebDAV sharing to your phone</h2>
     <p>WebDAV sharing is off until you start it. It serves the one folder you pick on your local network, and every request needs the user name and password. It stops when you stop it or close Notiq. The password is not saved to disk. With <strong>Use HTTPS</strong> the connection is encrypted with a certificate Notiq makes; the certificate and its key are kept in the app's data folder. Without HTTPS the connection is plain HTTP, so use it only on a network you trust.</p>
