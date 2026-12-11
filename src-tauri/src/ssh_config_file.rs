@@ -668,7 +668,12 @@ fn parse_access_problem(ssh_dir: &Path, stderr: &str) -> Option<AccessProblem> {
     Some(AccessProblem {
         fixable: ours.is_some(),
         file: ours.map_or_else(|| file.to_string(), |p| p.display().to_string()),
-        account: account.replace("\\\\", "\\"),
+        // An account Windows has no name for comes as `UNKNOWN\UNKNOWN`.
+        account: if account.starts_with("UNKNOWN") {
+            format!("Unknown account ({sid})")
+        } else {
+            account.replace("\\\\", "\\")
+        },
         sid: sid.to_string(),
     })
 }
@@ -719,22 +724,83 @@ pub fn access_problem(_ssh_dir: &Path, _alias: &str) -> Option<AccessProblem> {
     None
 }
 
-/// Takes the account ssh names off the file, keeping everyone else's access.
+/// Takes the account ssh names off the file, keeping everyone else's access. The Windows API is used because
+/// `icacls` cannot remove an account that has no name (one left by a removed user or sandbox).
 #[cfg(windows)]
 fn remove_account(file: &Path, sid: &str) -> Result<(), String> {
-    let account = format!("*{sid}");
-    // Inherited entries can only be removed once they are the file's own.
-    for args in [vec!["/inheritance:d"], vec!["/remove:g", account.as_str()]] {
-        let out = quiet(system32("icacls.exe"))
-            .arg(file)
-            .args(&args)
-            .output()
-            .map_err(|e| format!("Cannot change the permissions of {}: {e}", file.display()))?;
-        if !out.status.success() {
-            return Err(format!("Windows did not allow changing the permissions of {}.", file.display()));
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSidToSidW, GetNamedSecurityInfoW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        DeleteAce, EqualSid, GetAce, ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    const ALLOWED: u8 = 0;
+    const INHERITED: u8 = 0x10;
+
+    let refused = || format!("Windows did not allow changing the permissions of {}.", file.display());
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+    let text: Vec<u16> = sid.encode_utf16().chain(Some(0)).collect();
+    let mut account: *mut c_void = std::ptr::null_mut();
+    let mut descriptor: *mut c_void = std::ptr::null_mut();
+    let mut list: *mut ACL = std::ptr::null_mut();
+    // SAFETY: the strings are NUL-terminated; `list` points into `descriptor`, which is freed only after its last
+    // use; entries are visited from the last one, so deleting does not move one still to be read.
+    unsafe {
+        if ConvertStringSidToSidW(text.as_ptr(), &mut account) == 0 {
+            return Err(refused());
+        }
+        let read = GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut list,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        );
+        let mut removed = false;
+        let mut written = false;
+        if read == 0 && !list.is_null() {
+            for index in (0..u32::from((*list).AceCount)).rev() {
+                let mut entry: *mut c_void = std::ptr::null_mut();
+                if GetAce(list, index, &mut entry) == 0 {
+                    continue;
+                }
+                let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+                let theirs = std::ptr::addr_of_mut!((*entry).SidStart).cast::<c_void>();
+                if (*entry).Header.AceType == ALLOWED && EqualSid(theirs, account) != 0 {
+                    removed |= DeleteAce(list, index) != 0;
+                } else {
+                    // The others become the file's own, so cutting inheritance keeps them.
+                    (*entry).Header.AceFlags &= !INHERITED;
+                }
+            }
+            written = removed
+                && SetNamedSecurityInfoW(
+                    name.as_ptr(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    list,
+                    std::ptr::null(),
+                ) == 0;
+        }
+        LocalFree(account);
+        if !descriptor.is_null() {
+            LocalFree(descriptor);
+        }
+        if written {
+            Ok(())
+        } else {
+            Err(refused())
         }
     }
-    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -1443,6 +1509,35 @@ mod tests {
         assert!(!has_users());
         assert!(access_list(&config).contains(&std::env::var("USERNAME").unwrap()));
         assert_eq!(dir.get(CONFIG), b"Port 22\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn removes_an_account_that_has_no_name() {
+        let dir = Temp::new();
+        dir.put(CONFIG, b"Port 22\n");
+        let config = dir.0.join(CONFIG);
+        let sid = "S-1-5-21-1111111111-2222222222-3333333333-4444";
+        // `icacls` can't even add such an account; PowerShell can.
+        let add = format!(
+            "$a = Get-Acl -LiteralPath $env:NOTIQ_FILE; $a.AddAccessRule((New-Object \
+             System.Security.AccessControl.FileSystemAccessRule((New-Object \
+             System.Security.Principal.SecurityIdentifier '{sid}'), 'Modify', 'Allow'))); \
+             Set-Acl -LiteralPath $env:NOTIQ_FILE $a"
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &add])
+            .env("NOTIQ_FILE", &config)
+            .env_remove("PSModulePath")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(access_list(&config).contains(sid));
+        remove_account(&config, sid).unwrap();
+        let after = access_list(&config);
+        assert!(!after.contains(sid), "{after}");
+        assert!(after.contains(&std::env::var("USERNAME").unwrap()), "{after}");
+        assert!(!after.contains("(I)"), "kept entries are the file's own: {after}");
     }
 
     /// Leaves only the current user on a file or folder.
