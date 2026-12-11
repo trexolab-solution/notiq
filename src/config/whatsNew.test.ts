@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { APP_VERSION } from "./app";
 import { RELEASES_URL, WHATS_NEW_SLIDES, WHATS_NEW_VERSION } from "./whatsNew";
 
-const DEMOS = ["dashboard", "dualpane", "qrscan", "switcher", "backlinks", "providers", "autocomplete", "tunnels", "terminal", "approve", "tunnel", "files", "update", "editor", "vault", "servers", "autofill", "share"];
+const DEMOS = ["adminfile", "sshfix", "online", "dashboard", "dualpane", "qrscan", "switcher", "backlinks", "providers", "autocomplete", "tunnels", "terminal", "approve", "tunnel", "files", "update", "editor", "vault", "servers", "autofill", "share"];
 const NEW = WHATS_NEW_SLIDES.filter((s) => s.group === "new");
 const ALSO = WHATS_NEW_SLIDES.filter((s) => s.group === "also");
 

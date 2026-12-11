@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,15 +32,37 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "qrscan",
+    id: "adminfile",
     group: "new",
+    demo: "adminfile",
+    title: "Edit files that need administrator access",
+    body: "Open and save protected files such as hosts. Notiq asks you first and remembers the answer for that file until you quit. The Admin chip in the status bar ends it sooner.",
+  },
+  {
+    id: "sshfix",
+    group: "new",
+    demo: "sshfix",
+    title: "Blocked SSH permissions, fixed in a click",
+    body: "If another account can change your SSH config, ssh refuses to run. Notiq now says which account and file it is, and Fix permissions removes that account's access.",
+  },
+  {
+    id: "online",
+    group: "new",
+    demo: "online",
+    title: "Back online, back in sync",
+    body: "If Notiq started without internet, it now notices when the connection returns, updates Settings and syncs your vault. No restart needed.",
+    action: { label: "Vault settings", settings: "vault" },
+  },
+  {
+    id: "qrscan",
+    group: "also",
     demo: "qrscan",
     title: "Your own 2-step codes in the extension",
     body: "The extension's Codes tab now keeps codes for sites with no saved login: scan the QR code or type the key. They are not in your vault and not synced, and show only while the vault is unlocked. A site that has a login still saves its code into that login.",
   },
   {
     id: "update",
-    group: "new",
+    group: "also",
     demo: "update",
     title: "Updates download in the background",
     body: "A ring on the update button shows the download while you keep working. The update window shows the release notes, and Restart to update installs it when it suits you.",

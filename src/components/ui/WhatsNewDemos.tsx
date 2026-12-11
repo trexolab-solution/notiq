@@ -439,10 +439,60 @@ function BacklinksDemo() {
   );
 }
 
+/** Saving a protected file: Notiq asks once, then it just saves. */
+function AdminFileDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="hosts">
+      <div className="wn-term">
+        <p>127.0.0.1  localhost</p>
+        <p className="wn-fade" data-on={on(s >= 1)}>127.0.0.1  demo.test</p>
+        <div className="wn-card wn-fade" data-on={on(s === 2 || s === 3)}>
+          <p className="wn-card-title"><ShieldCheck size={12} aria-hidden /> Save as administrator?</p>
+          <div className="wn-actions"><span className="wn-primary" data-done={on(s === 3)}>{s === 3 ? <><Check size={10} aria-hidden /> Allowed</> : "Allow"}</span></div>
+        </div>
+        <p className="wn-fade wn-ok" data-on={on(s >= 4)}>Saved</p>
+      </div>
+    </Window>
+  );
+}
+
+/** ssh refuses the config, Notiq fixes the permissions, ssh works. */
+function SshFixDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="Notiq · SSH">
+      <div className="wn-term">
+        <p className="wn-dim">ssh demo-server</p>
+        <p className="wn-fade" data-on={on(s >= 1)}>Bad permissions on .ssh/config</p>
+        <div className="wn-card wn-fade" data-on={on(s >= 2)}>
+          <p className="wn-card-title"><Lock size={12} aria-hidden /> SSH is blocked by file permissions</p>
+          <div className="wn-actions"><span className="wn-primary" data-done={on(s >= 3)}>{s >= 3 ? <><Check size={10} aria-hidden /> Fixed</> : "Fix permissions"}</span></div>
+        </div>
+        <p className="wn-fade wn-ok" data-on={on(s >= 4)}>alice@demo-server:~$</p>
+      </div>
+    </Window>
+  );
+}
+
+/** Offline, then the network returns and the vault syncs by itself. */
+function OnlineDemo() {
+  const s = useLoop(4, 1400);
+  return (
+    <Window title="Notiq">
+      <ul className="wn-list">
+        <li><Wifi size={12} aria-hidden /> Network <em>{s === 0 ? "offline" : "connected"}</em></li>
+        <li>{s === 2 ? <Loader2 size={12} className="wn-spin" aria-hidden /> : <Cloud size={12} aria-hidden />} Vault sync <em>{s < 2 ? "waiting" : s === 2 ? "syncing…" : "up to date"}</em></li>
+      </ul>
+      <p className="wn-statusbar">{s === 0 ? "No internet" : s < 3 ? "Back online" : "Synced just now"}</p>
+    </Window>
+  );
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+      {id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}
