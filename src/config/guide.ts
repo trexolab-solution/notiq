@@ -215,7 +215,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
     icon: "sparkles",
     steps: [
       { label: "Settings", text: "Open Settings and choose AI.", where: "Left rail → Settings → AI", view: "app", spot: "rail-settings", action: { kind: "settings", section: "ai", label: "Open AI settings" } },
-      { label: "Choose", text: "Pick Ollama on this PC, Ollama Cloud or OpenRouter, and add your key if needed.", where: "Settings → AI", view: "app", spot: "editor" },
+      { label: "Choose", text: "Pick Ollama on this PC, Ollama Cloud, OpenRouter, NVIDIA NIM or your own provider, and add your key if needed.", where: "Settings → AI", view: "app", spot: "editor" },
       { label: "Ask", text: "Chat beside your note, or let it complete as you type.", where: "Editor → sparkle button", view: "app", spot: "editor" },
     ],
     care: "Off by default. Vault items are never sent to AI.",
