@@ -82,9 +82,9 @@ function LockedBanner({ busy, onDeny }: { busy: boolean; onDeny: () => void }) {
 }
 
 /** A row's third part, when there is one, is shown in a tooltip over the value. */
-type Row = [term: string, value: string, hint?: { path: string | null }];
+export type Row = [term: string, value: string, hint?: { path: string | null }];
 
-function Facts({ rows }: { rows: Row[] }) {
+export function Facts({ rows }: { rows: Row[] }) {
   return (
     <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
       {rows.map(([term, value, hint]) => (
@@ -104,6 +104,18 @@ function Facts({ rows }: { rows: Row[] }) {
   );
 }
 
+/** What the question shows, in the main window's dialog and in the prompt window alike. */
+export function approvalRows(request: SshTerminalRequest): Row[] {
+  const rows: Row[] = [
+    ["Entry", request.title], ["Server", request.target], ["Terminal name", request.alias],
+    ["Started by", request.program || "Unknown program", { path: request.programPath || null }],
+  ];
+  const key = request.hostKey;
+  // The key can be a jump host's, not the server's: say whose it is.
+  if (request.kind === "trust" && key) rows.push(["Key of", `${key.host}:${key.port}`], ["Key type", key.alg], ["Fingerprint", key.fp]);
+  return rows;
+}
+
 function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalRequest; busy: boolean; onAnswer: Answer }) {
   const [remember, setRemember] = useState(false);
   // A program picks the moment this appears: a click already on its way must not land on Allow.
@@ -115,12 +127,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
   /** The second click of a double click must not land on the request that has just taken this one's place. */
   const once = (run: () => void) => (e: React.MouseEvent) => { if (e.detail <= 1) run(); };
 
-  const rows: Row[] = [
-    ["Entry", request.title], ["Server", request.target], ["Terminal name", request.alias],
-    ["Started by", request.program || "Unknown program", { path: request.programPath || null }],
-  ];
-  // The key can be a jump host's, not the server's: say whose it is.
-  if (trust && key) rows.push(["Key of", `${key.host}:${key.port}`], ["Key type", key.alg], ["Fingerprint", key.fp]);
+  const rows = approvalRows(request);
 
   return (
     <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]"

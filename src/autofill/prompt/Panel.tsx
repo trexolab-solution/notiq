@@ -89,4 +89,4 @@ export function Panel({ refs, host, title, sub, icon, kind, tone = "primary", on
 }
 
 /** The site a request is about; empty for the popup's Unlock. */
-export const jobHost = (job: Job): string => (job.kind === "unlock" ? "" : job.req.host);
+export const jobHost = (job: Job): string => (job.kind === "unlock" || job.kind === "ssh" ? "" : job.req.host);

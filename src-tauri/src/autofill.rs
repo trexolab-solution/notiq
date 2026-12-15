@@ -123,9 +123,17 @@ const MAX_MSG: usize = 1024 * 1024;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(90);
 
 type Pending = Mutex<HashMap<String, Sender<Value>>>;
+/// A terminal (ssh) question is waiting for an answer in the prompt window (0 or 1). It counts as a waiting
+/// request, so the window may be shown for it and is not taken down as "nobody asked".
+static SSH_WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 fn pending() -> &'static Pending {
     static P: OnceLock<Pending> = OnceLock::new();
     P.get_or_init(Default::default)
+}
+
+/// Requests (and the terminal question) that wait for an answer in the prompt window.
+fn waiting_count() -> usize {
+    pending().lock().unwrap_or_else(|e| e.into_inner()).len() + SSH_WAITING.load(Ordering::Acquire)
 }
 
 fn random_token() -> String {
@@ -1271,7 +1279,7 @@ fn close_prompt_later(app: &AppHandle) {
             std::thread::sleep(Duration::from_secs(1));
         }
         let _no_create = PROMPT_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-        let waiting = pending().lock().unwrap_or_else(|e| e.into_inner()).len();
+        let waiting = waiting_count();
         let latest = HIDE_GEN.load(Ordering::Acquire) == gen;
         if may_close_prompt(waiting, SHOW_ASKED.load(Ordering::Acquire), latest) {
             destroy_prompt(&app);
@@ -1435,7 +1443,7 @@ pub fn autofill_prompt_show(app: AppHandle) -> Result<(), String> {
     let w = app.get_webview_window(PROMPT_LABEL).ok_or("The autofill window is gone")?;
     // The request may have ended (cancelled, timed out) while the page was getting ready: an empty window must
     // never pop up for nothing.
-    let waiting = pending().lock().unwrap_or_else(|e| e.into_inner()).len();
+    let waiting = waiting_count();
     if !should_show_prompt(waiting) {
         hide_prompt(&app, false);
         return Ok(());
@@ -1543,7 +1551,7 @@ fn start_prompt_guard(app: &AppHandle) {
             std::thread::sleep(PROMPT_GUARD_TICK);
             let Some(w) = app.get_webview_window(PROMPT_LABEL) else { strikes = 0; tries = 0; continue };
             let visible = w.is_visible().unwrap_or(false);
-            let waiting = pending().lock().unwrap_or_else(|e| e.into_inner()).len();
+            let waiting = waiting_count();
             let asked = SHOW_ASKED.load(Ordering::Acquire);
             if prompt_guard_step(visible, asked, waiting, &mut strikes) {
                 crate::window_log::log(&format!(
@@ -1580,6 +1588,32 @@ fn start_prompt_guard(app: &AppHandle) {
 /// Whether the prompt window may come on screen: only while at least one request still waits for an answer.
 pub fn should_show_prompt(waiting_requests: usize) -> bool {
     waiting_requests > 0
+}
+
+/// A terminal (ssh) connection needs an answer: gets the prompt window ready (created hidden if need be, its page
+/// listening) so the question is asked there, like a browser request, and the main window stays where it is.
+/// `false` when the window can't be made: the main window asks instead. Blocks, so call it off the async threads.
+pub fn prepare_prompt_for_ssh(app: &AppHandle) -> bool {
+    match ensure_prompt(app) {
+        Ok(()) => {
+            SSH_WAITING.store(1, Ordering::Release);
+            true
+        }
+        Err(e) => {
+            eprintln!("ssh terminal: prompt window unavailable ({e}); using the main window");
+            discard_prompt(app);
+            false
+        }
+    }
+}
+
+/// The terminal question ended (answered, timed out or ssh left). A prompt that was made but never shown leaves no
+/// hide behind to close it, so it is closed here; a shown one is hidden by its page, which does that.
+pub fn ssh_question_ended(app: &AppHandle) {
+    SSH_WAITING.store(0, Ordering::Release);
+    if cfg!(windows) && !SHOW_ASKED.load(Ordering::Acquire) {
+        close_prompt_later(app);
+    }
 }
 
 /// Hides the prompt window; `restore` hands the focus back to the window that had it before.

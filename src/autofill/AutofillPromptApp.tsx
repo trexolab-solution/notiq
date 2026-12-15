@@ -10,6 +10,7 @@ import { COPY_LABEL } from "../lib/autofillPopup";
 import { usePromptMachine } from "./prompt/usePromptMachine";
 import { ChooserPanel } from "./prompt/ChooserPanel";
 import { LockedStage } from "./prompt/LockedStage";
+import { SshStage } from "./prompt/SshStage";
 import { CheckingStage, PasskeyCreateStage, PasskeyGetStage, SaveStage, WarningStage } from "./prompt/stages";
 
 /**
@@ -137,6 +138,8 @@ export default function AutofillPromptApp() {
         <PasskeyGetStage key={`passkey-get-${state.job.req.id}`} refs={refs} state={state} dispatch={dispatch} onDeny={deny}
                          onPick={onPick} onPickAndAllow={pickAndAllow} />
       );
+    case "ssh":
+      return <SshStage key={`ssh-${state.job.req.id}`} refs={refs} state={state} dispatch={dispatch} onDeny={deny} />;
     case "warning":
       return <WarningStage key={`warning-${state.host}`} refs={refs} state={state} onDeny={deny} />;
   }
