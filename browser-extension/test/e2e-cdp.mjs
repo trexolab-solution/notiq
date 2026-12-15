@@ -476,7 +476,7 @@ try {
   const card = await waitFor(menuInfo, 1500);
   const focused = () => P("document.activeElement && document.activeElement.id");
   check("focusing an empty sign-up password shows the card, focus stays in the field",
-    card && card.items.map((i) => i.label).join() === "Use this password,New one" && (await focused()) === "up-pass", JSON.stringify(card));
+    card && card.items.map((i) => i.label).join() === "Use this password,New one,Copy" && (await focused()) === "up-pass", JSON.stringify(card));
   const preview = () => inShadow(`function () { const b = this.querySelector(".nq-preview"); return b ? b.textContent : null; }`);
   const first = await preview();
   await mouseClick(card.items[1].x, card.items[1].y);
@@ -529,8 +529,8 @@ try {
   let gi = await iconFor("u-pass");
   await mouseClick(gi.x, gi.y);
   let m15 = await waitFor(menuInfo, 1500);
-  check("new-password icon opens the password card: use / new one only (sign-up: no saved login)",
-    m15 && m15.role === "menu" && m15.items.length === 2 && m15.items[0].label === "Use this password" && m15.items[1].label === "New one" && m15.items[0].role === "menuitem",
+  check("new-password icon opens the password card: use / new one / copy only (sign-up: no saved login)",
+    m15 && m15.role === "menu" && m15.items.length === 3 && m15.items[0].label === "Use this password" && m15.items[1].label === "New one" && m15.items[2].label === "Copy" && m15.items[0].role === "menuitem",
     JSON.stringify(m15));
   check("menu takes keyboard focus on its first item", m15 && m15.active && m15.active.startsWith("Use this password"), JSON.stringify(m15 && m15.active));
   check("opening the menu sends nothing to Notiq", (await calls()).length === 0);
@@ -594,7 +594,7 @@ try {
   gi = await iconFor("c-new");
   await mouseClick(gi.x, gi.y);
   const m16 = await waitFor(menuInfo, 1500);
-  check("change form card offers use / new one + 'Fill saved login'", m16 && m16.items.map((i) => i.label).join("|") === "Use this password|New one|Fill saved login", JSON.stringify(m16 && m16.items));
+  check("change form card offers use / new one + 'Fill saved login'", m16 && m16.items.map((i) => i.label).join("|") === "Use this password|New one|Copy|Fill saved login", JSON.stringify(m16 && m16.items));
   await key("Escape", "Escape", 27);
   await typeInto("c-cur", "Old-Pw-1");
   await typeInto("c-new", "New-Pw-22");
