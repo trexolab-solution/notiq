@@ -351,6 +351,11 @@
   --nq-ring: color-mix(in srgb, var(--nq-primary) 60%, transparent);
   --nq-shadow: 0 12px 32px color-mix(in srgb, #000 45%, transparent), 0 2px 6px color-mix(in srgb, #000 25%, transparent);
   --nq-primary-hover: color-mix(in srgb, var(--nq-primary) 86%, var(--nq-text));
+  /* text inks: the theme colour pulled towards the text colour so small text stays >= 4.5:1 (also on custom themes) */
+  --nq-muted-ink: color-mix(in srgb, var(--nq-muted) 80%, var(--nq-text));
+  --nq-ok-ink: color-mix(in srgb, var(--nq-success) 65%, var(--nq-text));
+  --nq-err-ink: color-mix(in srgb, var(--nq-danger) 80%, var(--nq-text));
+  --nq-accent-ink: color-mix(in srgb, var(--nq-primary) 80%, var(--nq-text));
   color: var(--nq-text); font: 13px/1.4 var(--nq-font); }
 .nq-root[data-nq-mode="light"] { --nq-shadow: 0 10px 28px color-mix(in srgb, #0f172a 16%, transparent), 0 1px 3px color-mix(in srgb, #0f172a 14%, transparent); }
 .nq-wrap { position: fixed; pointer-events: none; }
@@ -392,11 +397,11 @@
 .nq-logo svg { width: 16px; height: 16px; }
 .nq-text { min-width: 0; }
 .nq-title { font-weight: 650; font-size: 14px; }
-.nq-sub { font-size: 12px; color: var(--nq-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nq-sub { font-size: 12px; color: var(--nq-muted-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nq-status { display: none; margin-top: 10px; font-size: 12.5px; align-items: center; gap: 8px; }
 .nq-status.show { display: flex; }
-.nq-status.err { color: var(--nq-danger); }
-.nq-status.ok { color: var(--nq-success); }
+.nq-status.err { color: var(--nq-err-ink); }
+.nq-status.ok { color: var(--nq-ok-ink); }
 .nq-status .nq-spin { display: block; flex: none; }
 .nq-actions { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
 .nq-btn { all: initial; box-sizing: border-box; font: 600 12.5px/1 var(--nq-font);
@@ -405,25 +410,27 @@
 .nq-btn:focus-visible { outline: 2px solid var(--nq-primary); outline-offset: 2px; }
 .nq-primary { background: var(--nq-primary); color: var(--nq-on-primary); border-color: var(--nq-primary); }
 .nq-primary:hover { background: var(--nq-primary-hover); border-color: var(--nq-primary-hover); }
-.nq-quiet { margin-left: auto; border-color: transparent; color: var(--nq-muted); font-weight: 500; }
+.nq-quiet { margin-left: auto; border-color: transparent; color: var(--nq-muted-ink); font-weight: 500; }
 .nq-quiet:hover { color: var(--nq-text); border-color: transparent; text-decoration: underline; }
 .nq-menu { box-sizing: border-box; position: fixed; width: 260px; max-width: calc(100vw - 16px); max-height: 340px;
   overflow-y: auto; pointer-events: auto; background: var(--nq-bg); color: var(--nq-text); border: 1px solid var(--nq-line);
   border-radius: 10px; padding: 5px; box-shadow: var(--nq-shadow);
   font: 13px/1.35 var(--nq-font); animation: nq-in .16s ease-out; }
-.nq-mhead { padding: 6px 9px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--nq-muted); }
+.nq-mhead { padding: 6px 9px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--nq-muted-ink); }
 .nq-item { all: initial; box-sizing: border-box; display: block; width: 100%; padding: 8px 9px; border-radius: 7px;
   cursor: pointer; color: var(--nq-text); text-align: left; font: 500 13px/1.3 var(--nq-font); }
 .nq-item:hover, .nq-item:focus { background: var(--nq-hover); outline: none; }
 .nq-item:focus-visible { box-shadow: inset 0 0 0 2px var(--nq-primary); }
 .nq-ititle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.nq-isub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; font-size: 11.5px; color: var(--nq-muted); font-weight: 400; }
-.nq-mstatus { padding: 8px 9px 4px; color: var(--nq-success); font-weight: 600; }
-.nq-mnote { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; color: var(--nq-muted); }
+.nq-isub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; font-size: 12px; color: var(--nq-muted-ink); font-weight: 400; }
+.nq-mstatus { padding: 8px 9px 4px; color: var(--nq-ok-ink); font-weight: 600; }
+.nq-mnote { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--nq-muted-ink); }
 .nq-pw { display: block; margin: 4px 9px 6px; padding: 6px 8px; border-radius: 6px; background: var(--nq-bg2);
   font: 12.5px/1.35 ui-monospace, Consolas, monospace; word-break: break-all; user-select: all; }
 .nq-mrow { display: flex; gap: 6px; padding: 4px 2px 2px; }
-.nq-mrow .nq-item { flex: 1; text-align: center; }
+.nq-mrow .nq-item { flex: 1; min-width: 0; text-align: center; }
+.nq-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nq-copybuf { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 .nq-menu.nq-card { width: 312px; max-height: min(520px, calc(100vh - 16px)); padding: 10px; border-radius: 12px; }
 .nq-opts { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; padding: 10px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--nq-text) 12%, transparent); }
@@ -433,11 +440,11 @@
   font-variant-numeric: tabular-nums; }
 .nq-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .nq-chip { all: initial; box-sizing: border-box; padding: 6px 0; border-radius: 7px; cursor: pointer; text-align: center;
-  font: 600 12px/1.2 ui-monospace, Consolas, monospace; color: var(--nq-muted);
+  font: 600 12px/1.2 ui-monospace, Consolas, monospace; color: var(--nq-muted-ink);
   border: 1px solid color-mix(in srgb, var(--nq-text) 18%, transparent); }
 .nq-chip[aria-pressed="true"] { color: var(--nq-text); border-color: var(--nq-primary); background: color-mix(in srgb, var(--nq-primary) 18%, transparent); }
 .nq-chip:disabled { cursor: default; }
-.nq-check { all: initial; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--nq-text); font: 500 12px/1.3 var(--nq-font); }
+.nq-check { all: initial; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 0; cursor: pointer; color: var(--nq-text); font: 500 12px/1.3 var(--nq-font); }
 .nq-check::before { content: ""; box-sizing: border-box; flex: none; width: 14px; height: 14px; border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--nq-text) 35%, transparent); }
 .nq-check[aria-pressed="true"]::before { content: "✓"; display: flex; align-items: center; justify-content: center;
@@ -450,14 +457,14 @@
 .nq-ctext .nq-isub { margin-top: 0; }
 .nq-card .nq-pw { margin: 0 0 8px; padding: 10px 11px; border: 1px solid var(--nq-line); border-radius: 8px; letter-spacing: .02em;
   font-size: 14px; text-align: center; }
-.nq-pw-num { color: var(--nq-primary); }
-.nq-pw-sym { color: var(--nq-success); }
+.nq-pw-num { color: var(--nq-accent-ink); }
+.nq-pw-sym { color: var(--nq-ok-ink); }
 .nq-meter { display: flex; gap: 4px; padding: 0 1px; }
 .nq-meter i { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--nq-text) 14%, transparent); transition: background .2s; }
 .nq-meter[data-level="0"] i:nth-child(-n+1) { background: var(--nq-danger); }
 .nq-meter[data-level="1"] i:nth-child(-n+2) { background: color-mix(in srgb, var(--nq-danger) 45%, var(--nq-success)); }
 .nq-meter[data-level="2"] i:nth-child(-n+3), .nq-meter[data-level="3"] i { background: var(--nq-success); }
-.nq-meta { padding: 5px 2px 6px; font-size: 11.5px; color: var(--nq-muted); }
+.nq-meta { padding: 5px 2px 6px; font-size: 12px; color: var(--nq-muted-ink); }
 .nq-card .nq-mrow { padding: 2px 0 0; }
 .nq-card .nq-mrow .nq-item { border: 1px solid color-mix(in srgb, var(--nq-text) 18%, transparent); border-radius: 8px; }
 .nq-card .nq-mrow .nq-main { flex: 2; background: var(--nq-primary); border-color: var(--nq-primary); color: var(--nq-on-primary); }
@@ -476,7 +483,7 @@
 .nq-smark svg { width: 12px; height: 12px; display: block; }
 .nq-slabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nq-kbd { flex: none; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--nq-border); background: var(--nq-bg2);
-  color: var(--nq-muted); font: 500 11px/1 var(--nq-font); white-space: nowrap; }
+  color: var(--nq-muted-ink); font: 500 12px/1 var(--nq-font); white-space: nowrap; }
 .nq-warn { border-color: color-mix(in srgb, var(--nq-danger) 65%, var(--nq-border)); }
 .nq-warn .nq-logo { background: color-mix(in srgb, var(--nq-danger) 16%, transparent); color: var(--nq-danger); }
 .nq-body { margin-top: 10px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -1037,6 +1044,56 @@
     const level = bits < 45 ? 0 : bits < 65 ? 1 : bits < 90 ? 2 : 3;
     return { level, label: ["Weak", "Fair", "Strong", "Very strong"][level] };
   }
+  // Copies a generated password on the user's click. The page's clipboard API first; when the page or its frame
+  // blocks it, a hidden text box in our own shadow root and the "copy" command (still inside the same click).
+  // The extension has no clipboard permission, so there is no timed clear (as in the toolbar popup's generator).
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch { /* fall back below */ }
+    const ta = el("textarea", "nq-copybuf");
+    ta.value = text;
+    ta.setAttribute("aria-hidden", "true");
+    ta.tabIndex = -1;
+    layer.appendChild(ta);
+    let ok = false;
+    const back = root && root.activeElement;
+    try { ta.focus({ preventScroll: true }); ta.select(); ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.value = "";
+    ta.remove();
+    if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch { /* ignore */ } }
+    return ok;
+  }
+  // Says a result out loud for screen readers: a polite live region inside the menu, made before its text is set.
+  function announce(from, text) {
+    const host = from.closest(".nq-menu");
+    if (!host) return;
+    let live = host.querySelector(".nq-vh[role=status]");
+    if (!live) {
+      live = el("span", "nq-vh");
+      live.setAttribute("role", "status");
+      host.appendChild(live);
+    }
+    live.textContent = "";
+    setTimeout(() => { if (live.isConnected) live.textContent = text; }, 60);
+  }
+  // A "Copy" button for the menu row; `get` returns the password to copy right now (or null).
+  function copyItem(get) {
+    let timer = 0;
+    const b = menuItem("Copy", null, async () => {
+      const pw = get();
+      if (!pw) return;
+      const ok = await copyText(pw);
+      if (!b.isConnected) return;
+      b.firstChild.textContent = ok ? "Copied" : "Not copied";
+      announce(b, ok ? "Password copied. Clear your clipboard when you're done." : "This page blocked copying. Use the password instead.");
+      b.title = ok ? "Copied. Clear your clipboard when you're done." : "This page blocked copying. Use the password instead.";
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (b.isConnected) b.firstChild.textContent = "Copy"; }, 1600);
+    });
+    b.title = "Copy this password";
+    return b;
+  }
   const cardHead = (title, sub) => {
     const head = el("div", "nq-chead");
     const logo = el("span", "nq-smark");
@@ -1079,6 +1136,7 @@
       use.classList.add("nq-main");
       row.appendChild(use);
       row.appendChild(menuItem("New one", null, () => { gen = makePassword(rules); show(); }));
+      row.appendChild(copyItem(() => gen && gen.password));
       node.appendChild(row);
       if (info.current) {
         const cur = info.current;
@@ -1160,6 +1218,7 @@
     });
     show.setAttribute("aria-pressed", "false");
     row.appendChild(show);
+    row.appendChild(copyItem(() => pw));
     row.appendChild(menuItem("Done", null, () => closeMenu(true)));
     if (settings.offerSave && !only) status.appendChild(el("span", "nq-mnote", "Notiq will offer to save it when you submit."));
     node.appendChild(status);

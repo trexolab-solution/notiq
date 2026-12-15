@@ -365,14 +365,16 @@
   .code-row .ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
   .code-row.done { border-color: var(--accent-ink); background: var(--tint); }
   @media (prefers-reduced-motion: reduce) { .code-row .ring .fg { transition: none; } }
-  .codes-on { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 22px 18px; border-radius: var(--r-lg);
+  .codes-on { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 8px; padding: 18px; border-radius: var(--r-lg);
     background: var(--card); border: 1px solid var(--line); }
-  .codes-on h2 { margin: 4px 0 0; font-size: 15px; }
+  .codes-on-head { display: flex; align-items: center; gap: 10px; }
+  .codes-on h2 { margin: 0; font-size: 15px; line-height: 1.3; text-wrap: balance; }
   .codes-on p { margin: 0; font-size: 13px; color: var(--muted); }
   .codes-on ul { margin: 4px 0 6px; padding: 0; list-style: none; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
-  .codes-on li::before { content: "✓"; color: var(--accent-ink); font-weight: 700; margin-right: 8px; }
-  .codes-on .e-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--tint); color: var(--accent-ink); }
-  .codes-on .e-ico svg { width: 22px; height: 22px; }
+  .codes-on li { display: flex; gap: 8px; }
+  .codes-on li::before { content: "✓"; flex: none; color: var(--accent-ink); font-weight: 700; }
+  .codes-on .e-ico { flex: none; color: var(--accent-ink); }
+  .codes-on .e-ico svg { width: 24px; height: 24px; }
   .empty[data-kind="loading"] #codesState { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .empty[data-kind="loading"] #codesAction, .empty[data-kind="nomatch"] .e-ico, .empty:not([data-kind="loading"]) .skel { display: none; }
   #codesEmpty .btn { margin-top: 12px; }
@@ -398,12 +400,14 @@
     font: inherit; font-size: 13px; font-weight: 400; }
   .code-box input:focus-visible, .code-box select:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; border-color: transparent; }
   .code-box details { font-size: 13px; } .code-box summary { cursor: pointer; color: var(--muted); }
-  .code-box .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .code-box .opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .code-box .opts label { min-width: 0; }
+  .code-box .opts input, .code-box .opts select { width: 100%; min-width: 0; box-sizing: border-box; padding: 0 6px; }
   .code-box .acts { display: flex; gap: 8px; justify-content: flex-end; }
   .code-box .acts .btn { min-height: 36px; padding: 0 14px; margin: 0; }
   .code-box code { display: block; padding: 8px 10px; border-radius: 10px; background: var(--tint); font: 600 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; word-break: break-all; user-select: all; }
   #codesMsg { margin: 8px 4px 0; font-size: 13px; min-height: 18px; }
-  #codesMsg.ok { color: var(--accent-ink); } #codesMsg.err { color: #d93025; }
+  #codesMsg.ok { color: var(--accent-ink); } #codesMsg.err { color: var(--err-ink); }
   .row select { flex: none; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--nq-text); font-size: 13px; }
 </style>
 
@@ -507,8 +511,8 @@
         <div class="acts"><button type="button" class="btn" id="seedCopy"><span>Copy key</span></button><button type="button" class="btn" id="seedClose"><span>Close</span></button></div>
       </div>
       <div class="codes-on" id="codesOff" hidden>
-        <div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
-        <h2>2-step codes for sites without a saved login</h2>
+        <div class="codes-on-head"><div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
+        <h2>2-step codes for sites without a saved login</h2></div>
         <p>Scan a QR code or type a key, and the code shows here. Logins you saved in Notiq keep their codes in the vault.</p>
         <ul>
           <li>Sealed with your vault key; they open only while it is unlocked</li>
