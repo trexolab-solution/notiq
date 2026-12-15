@@ -26,7 +26,7 @@ export function CheckingStage({ refs, state, onDeny }: Omit<StageProps<"checking
       <InlineLoading delay={0} className="af-state"
                      label={state.job.kind === "card" ? "Looking for saved cards…"
                        : state.job.kind === "identity" ? "Looking for saved identities…"
-                       : state.job.kind === "passkeyGet" ? "Looking for saved passkeys…" : "Looking for saved logins for this site…"} />
+                       : state.job.kind === "passkeyGet" ? "Looking for saved passkeys…" : state.job.kind === "ssh" ? "Checking the connection…" : "Looking for saved logins for this site…"} />
     </Panel>
   );
 }

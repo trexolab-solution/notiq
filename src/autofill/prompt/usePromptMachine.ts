@@ -14,6 +14,7 @@ import { answerList, answerSaveCheck, answerUsernameCopy, copyForExtension, vali
 import {
   hasExcludedPasskey, passkeyReply, savePasskey, scanPasskeys, toCreateReq, toGetReq,
 } from "../../lib/passkeys";
+import { SSH_TERMINAL_EVENT, sshTerminalAnswer, sshTerminalPending } from "../../lib/sshTerminal";
 import { fitWindowSize, sizeChanged } from "../fitWindowSize";
 import {
   dropFromQueue, enqueue, IDLE, step, type Effect, type FillReq, type Job, type PromptEvent, type PromptState,
@@ -59,6 +60,8 @@ export function usePromptMachine() {
   // ── state machine plumbing ────────────────────────────────────────────────
   // `dispatch` is assigned below; effects call back into it.
   const dispatchRef = useRef<(ev: PromptEvent) => void>(() => {});
+  /** The terminal question this window took (Rust's number); a changed question or none ends the old one. */
+  const sshTaken = useRef<string | null>(null);
 
   const startNext = useCallback(() => {
     const job = queue.current.shift();
@@ -104,6 +107,22 @@ export function usePromptMachine() {
         } catch (err) {
           dispatch(err === ERR_LOCKED ? { type: "vaultLocked" } : { type: "failed" });
         }
+        return;
+      case "sshLoad":
+        try {
+          dispatch({ type: "sshLoaded", request: await sshTerminalPending() });
+        } catch (err) {
+          dispatch(err === ERR_LOCKED ? { type: "vaultLocked" } : { type: "failed" });
+        }
+        return;
+      case "sshAnswer":
+        try {
+          await sshTerminalAnswer(Number(e.id), e.allow, e.remember);
+        } catch (err) {
+          // The vault locked under the question: ask for the unlock again instead of leaving ssh waiting for nothing.
+          if (e.allow && err === ERR_LOCKED) { dispatch({ type: "vaultLocked" }); return; }
+        }
+        dispatch({ type: "answered" });
         return;
       case "scanCards":
         try {
@@ -221,7 +240,27 @@ export function usePromptMachine() {
     setVaultRootResolver(promptVaultRoot);
 
     let cancelled = false;
+    // A terminal (ssh) connection waits for the user: taken like a browser request. Rust says when it changes
+    // (new, answered, given up), and this reads the question to see which.
+    const syncSsh = async () => {
+      let request: Awaited<ReturnType<typeof sshTerminalPending>>;
+      try { request = await sshTerminalPending(); } catch { return; }
+      const taken = sshTaken.current;
+      if (!request) {
+        if (taken === null) return;
+        sshTaken.current = null;
+        queue.current = dropFromQueue(queue.current, taken);
+        dispatch({ type: "cancel", id: taken });
+        return;
+      }
+      const id = String(request.id);
+      if (id === taken) return;
+      if (taken !== null) { queue.current = dropFromQueue(queue.current, taken); dispatch({ type: "cancel", id: taken }); }
+      sshTaken.current = id;
+      accept({ kind: "ssh", req: { id } });
+    };
     const subs = [
+      listen(SSH_TERMINAL_EVENT, () => { void syncSsh(); }),
       listen<{ themeId: string }>("theme-changed", (e) => applyTheme(e.payload.themeId as ThemeId)),
       // A global `listen` also hears events Rust sent to the main window; those (fallback) are not ours.
       listen<Omit<FillReq, "intent"> & { intent?: unknown; fallback?: boolean }>("autofill:request", (e) => {
@@ -298,7 +337,11 @@ export function usePromptMachine() {
       listen("vault-window-hidden", () => clearTrust()),
     ];
     // Ready only once every listener is registered.
-    void Promise.all(subs).then(() => { if (!cancelled) void invoke("autofill_ui_ready").catch(() => {}); });
+    void Promise.all(subs).then(() => {
+      if (cancelled) return;
+      void invoke("autofill_ui_ready").catch(() => {});
+      void syncSsh(); // a question that was already waiting when this window came up
+    });
     return () => {
       cancelled = true;
       subs.forEach((p) => p.then((un) => un()).catch(() => {}));

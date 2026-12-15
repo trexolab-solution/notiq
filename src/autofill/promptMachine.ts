@@ -4,6 +4,7 @@ import {
   type CardMatch, type FillIntent, type IdentityMatch, type LoginMatch, type SavePlan, type SaveRequest,
 } from "../lib/autofill";
 import { copyTargets, type ApprovedCopy } from "../lib/autofillPopup";
+import type { SshTerminalRequest } from "../lib/sshTerminal";
 import { defaultPasskeyTarget, type PasskeyCreateReq, type PasskeyGetReq, type PasskeyMatch } from "../lib/passkeys";
 
 /**
@@ -15,6 +16,10 @@ import { defaultPasskeyTarget, type PasskeyCreateReq, type PasskeyGetReq, type P
  *               └─────────(vault open)────────▶ checking            save ─confirm/deny─▶ idle
  *
  * A trusted site, no match and an unchanged save are answered from `checking` without `show`.
+ *
+ * A terminal (ssh) connection waiting for the user (`ssh` job) is asked here too, like a browser request, so the
+ * main window is never raised: the unlock form while the vault is locked, then the connection or host key to allow.
+ *   idle ─start─▶ (locked ─unlocked─▶) checking ─sshLoaded─▶ ssh ─allow/deny─▶ idle
  *
  * Card fills (`fill_card`) take the same path but are never trusted or filled without a pick:
  *   idle ─start─▶ (locked ─unlocked─▶) checking ─cardsScanned─▶ card ─allow/deny─▶ idle
@@ -50,7 +55,10 @@ export type CardJob = { kind: "card"; req: CardReq };
 export type IdentityJob = { kind: "identity"; req: IdentityReq };
 export type PasskeyCreateJob = { kind: "passkeyCreate"; req: PasskeyCreateReq };
 export type PasskeyGetJob = { kind: "passkeyGet"; req: PasskeyGetReq };
-export type Job = FillJob | SaveJob | CardJob | IdentityJob | PasskeyCreateJob | PasskeyGetJob | UnlockJob;
+/** A program on this PC wants to sign in to a saved server through Notiq. Rust holds the question; `id` is its number. */
+export interface SshReq { id: string }
+export type SshJob = { kind: "ssh"; req: SshReq };
+export type Job = FillJob | SaveJob | CardJob | IdentityJob | PasskeyCreateJob | PasskeyGetJob | UnlockJob | SshJob;
 
 export type PromptState =
   | { stage: "idle" }
@@ -68,6 +76,8 @@ export type PromptState =
   /** Save a new passkey: on login `pick` of `logins` (this site's logins), or a new login when `pick` is -1.
    *  `excluded`: the vault already holds a passkey the site listed for this account (nothing is saved). */
   | { stage: "passkeyCreate"; job: PasskeyCreateJob; logins: LoginMatch[]; pick: number; excluded: boolean; busy: boolean }
+  /** Allow a terminal connection (or trust a new server's key). `remember`: "don't ask again for 10 minutes". */
+  | { stage: "ssh"; job: SshJob; request: SshTerminalRequest; remember: boolean; busy: boolean }
   /** Sign in with one of this RP's saved passkeys. */
   | { stage: "passkeyGet"; job: PasskeyGetJob; passkeys: PasskeyMatch[]; pick: number; busy: boolean }
   /**
@@ -86,6 +96,9 @@ export type PromptEvent =
   | { type: "identitiesScanned"; identities: IdentityMatch[] }
   | { type: "passkeyTargetsScanned"; logins: LoginMatch[]; excluded: boolean }
   | { type: "passkeysScanned"; passkeys: PasskeyMatch[] }
+  /** The terminal question as Rust holds it now; null: it is gone. */
+  | { type: "sshLoaded"; request: SshTerminalRequest | null }
+  | { type: "sshRemember"; on: boolean }
   | { type: "failed" }
   | { type: "pick"; index: number }
   | { type: "trust"; on: boolean }
@@ -111,6 +124,10 @@ export type Effect =
   | { kind: "scan"; host: string }
   /** List the vault's cards, then dispatch `cardsScanned`. */
   | { kind: "scanCards" }
+  /** Read the terminal question, then dispatch `sshLoaded`. */
+  | { kind: "sshLoad" }
+  /** Answer the terminal question (Rust lets ssh go on or refuses it), then dispatch `answered`. */
+  | { kind: "sshAnswer"; id: string; allow: boolean; remember: boolean }
   /** List the vault's identities, then dispatch `identitiesScanned`. */
   | { kind: "scanIdentities" }
   /** Look up the credentials of `match` (only its code for `intent: "code"`), reply `{ok, …}`, then dispatch `answered`. */
@@ -137,8 +154,12 @@ export const IDLE: PromptState = { stage: "idle" };
 const same = (state: PromptState): Step => ({ state, effects: [] });
 const end = (...effects: Effect[]): Step => ({ state: IDLE, effects: [...effects, { kind: "finish" }] });
 const reply = (id: string, payload: unknown): Effect => ({ kind: "reply", id, payload });
+/** Refuses a request the way its kind is told: the extension gets `error`, a terminal question gets a no. */
+const refuse = (job: Job, error: string): Effect =>
+  job.kind === "ssh" ? { kind: "sshAnswer", id: job.req.id, allow: false, remember: false } : reply(job.req.id, { error });
 const scanFor = (job: Job): Effect => {
   switch (job.kind) {
+    case "ssh": return { kind: "sshLoad" };
     case "card": return { kind: "scanCards" };
     case "identity": return { kind: "scanIdentities" };
     case "unlock": return reply(job.req.id, { ok: true }); // never scanned: an unlock job ends as soon as the vault is open
@@ -164,7 +185,7 @@ export function step(state: PromptState, ev: PromptEvent): Step {
       if (state.stage !== "idle") return { state, effects: [reply(ev.job.req.id, { error: "denied" })] };
       const { job } = ev;
       // Without a vault there is nothing to unlock here (setting one up happens in Notiq itself).
-      if (!ev.exists) return end(reply(job.req.id, { error: "locked" }));
+      if (!ev.exists) return end(refuse(job, "locked"));
       if (job.kind === "unlock" && ev.unlocked) return end(reply(job.req.id, { ok: true }));
       if (!ev.unlocked) return { state: { stage: "locked", job, error: null, busy: false }, effects: [{ kind: "show" }] };
       // Cards and identities are never trusted: `silent` is for logins only.
@@ -261,8 +282,20 @@ export function step(state: PromptState, ev: PromptEvent): Step {
       };
     }
 
+    case "sshLoaded": {
+      if (state.stage !== "checking" || state.job.kind !== "ssh") return same(state);
+      const job = state.job;
+      // Answered or given up meanwhile: nothing to ask.
+      if (!ev.request) return end();
+      // The vault locked while it was read: the unlock form first.
+      if (ev.request.locked) return { state: { stage: "locked", job, error: null, busy: false }, effects: [{ kind: "show" }] };
+      return { state: { stage: "ssh", job, request: ev.request, remember: false, busy: false }, effects: [{ kind: "show" }] };
+    }
+    case "sshRemember":
+      return state.stage === "ssh" && !state.busy ? same({ ...state, remember: ev.on }) : same(state);
+
     case "failed":
-      return state.stage === "idle" || state.stage === "warning" ? same(state) : end(reply(state.job.req.id, { error: "failed" }));
+      return state.stage === "idle" || state.stage === "warning" ? same(state) : end(refuse(state.job, "failed"));
 
     case "pick": {
       // A passkey's login: -1 is "New login".
@@ -290,6 +323,16 @@ export function step(state: PromptState, ev: PromptEvent): Step {
       return state.stage === "save" ? same({ ...state, reveal: !state.reveal }) : same(state);
 
     case "allow": {
+      if (state.stage === "ssh" && !state.busy) {
+        const { request } = state;
+        const trust = request.kind === "trust";
+        // Nothing to allow without a target, or a new server's key that wasn't shown.
+        if (!request.target || (trust && !request.hostKey)) return same(state);
+        return {
+          state: { ...state, busy: true },
+          effects: [{ kind: "sshAnswer", id: state.job.req.id, allow: true, remember: !trust && state.remember }],
+        };
+      }
       if (state.stage === "passkeyCreate" && !state.busy) {
         // The site already has this account's passkey from Notiq: say so (the user has seen why) and save nothing.
         if (state.excluded) return end(reply(state.job.req.id, { error: "excluded" }));
@@ -333,14 +376,21 @@ export function step(state: PromptState, ev: PromptEvent): Step {
         case "idle": return same(state);
         case "warning": return end(reply(state.job.req.id, { error: "no_match" }));
         // Esc / × while still locked: the vault stays locked, which is what the extension is told.
-        case "locked": return state.busy ? same(state) : end(reply(state.job.req.id, { error: "locked" }));
-        case "request": case "save": case "card": case "identity": case "passkeyCreate": case "passkeyGet":
-          return state.busy ? same(state) : end(reply(state.job.req.id, { error: "denied" }));
-        case "checking": return end(reply(state.job.req.id, { error: "denied" }));
+        case "locked": return state.busy ? same(state) : end(refuse(state.job, "locked"));
+        case "request": case "save": case "card": case "identity": case "passkeyCreate": case "passkeyGet": case "ssh":
+          return state.busy ? same(state) : end(refuse(state.job, "denied"));
+        case "checking": return end(refuse(state.job, "denied"));
       }
       return same(state);
 
     case "vaultLocked":
+      // A terminal question is not cancelled by a lock: it goes back to the unlock form and carries on once open.
+      if ((state.stage === "ssh" || state.stage === "checking") && state.job.kind === "ssh") {
+        return {
+          state: { stage: "locked", job: state.job, error: null, busy: false },
+          effects: state.stage === "checking" ? [{ kind: "show" }] : [],
+        };
+      }
       // Locking cancels an open request (nothing may be released from a locked vault).
       if (state.stage === "warning" || state.stage === "checking" || state.stage === "request" || state.stage === "save" || state.stage === "card" || state.stage === "identity"
         || state.stage === "passkeyCreate" || state.stage === "passkeyGet") {

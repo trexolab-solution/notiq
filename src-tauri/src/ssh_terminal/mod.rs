@@ -119,6 +119,8 @@ enum Kind {
 }
 
 struct Pending {
+    /// The autofill prompt window asks this one (the main window stays as it is); false: the main window asks.
+    via_prompt: bool,
     /// What the dialog showed as the target, once it has.
     shown: Option<String>,
     id: u64,
@@ -155,6 +157,8 @@ struct Question<'a> {
     id: u64,
     alias: &'a str,
     answered: bool,
+    /// The question was handed to the prompt window, which has to be let go of when it ends.
+    via_prompt: bool,
 }
 
 impl Drop for Question<'_> {
@@ -166,6 +170,7 @@ impl Drop for Question<'_> {
             // A program that connects and leaves again and again must not keep bringing the window forward.
             if !self.answered { a.note(self.alias, false, Instant::now()); }
         }
+        if self.via_prompt { crate::autofill::ssh_question_ended(self.app); }
         changed(self.app);
     }
 }
@@ -247,6 +252,8 @@ impl SshTerminalState {
 
 fn changed(app: &AppHandle) {
     let _ = app.emit_to("main", EVENT, ());
+    // The prompt window asks the question when it can; it also hears when the question is gone.
+    let _ = app.emit_to(crate::autofill::PROMPT_LABEL, EVENT, ());
 }
 
 fn bring_forward(app: &AppHandle) {
@@ -285,11 +292,19 @@ async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Op
             }
         }
         a.next += 1;
-        a.pending = Some(Pending { id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, program, shown: None, answer });
+        a.pending = Some(Pending { via_prompt: false, id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, program, shown: None, answer });
         a.next
     };
-    let mut question = Question { app, id, alias, answered: false };
-    bring_forward(app);
+    let mut question = Question { app, id, alias, answered: false, via_prompt: false };
+    // Asked in the autofill prompt window, like a browser request: it comes up on top, takes the unlock and the
+    // answer, and hands the focus back to the terminal. The main window is only the way out when it can't be made.
+    let via_prompt = {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || crate::autofill::prepare_prompt_for_ssh(&app)).await.unwrap_or(false)
+    };
+    question.via_prompt = via_prompt;
+    if let Some(p) = state.asking().pending.as_mut().filter(|p| p.id == id) { p.via_prompt = via_prompt; }
+    if !via_prompt { bring_forward(app); }
     changed(app);
     let reply = tokio::select! {
         r = tokio::time::timeout(ASK_FOR, answered) => r,
@@ -621,6 +636,16 @@ fn from_main(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("Not available here.".into()) }
 }
 
+/// The window that answers questions: the autofill prompt window (`true`), or the main window (`false`) when the
+/// prompt couldn't be made.
+fn question_window(window: &WebviewWindow) -> Result<bool, String> {
+    match window.label() {
+        "main" => Ok(false),
+        l if l == crate::autofill::PROMPT_LABEL => Ok(true),
+        _ => Err("Not available here.".into()),
+    }
+}
+
 fn usable() -> Result<(), String> {
     if cfg!(windows) { Ok(()) } else { Err("This is only available on Windows for now.".into()) }
 }
@@ -914,8 +939,8 @@ pub struct Request {
 
 #[tauri::command]
 pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalState>, vault: State<'_, VaultState>) -> Result<Option<Request>, String> {
-    from_main(&window)?;
-    let found = state.asking().pending.as_ref().map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone(), p.program.clone()));
+    let in_prompt = question_window(&window)?;
+    let found = state.asking().pending.as_ref().filter(|p| p.via_prompt == in_prompt).map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone(), p.program.clone()));
     let Some((id, kind, alias, entry, host_key, program)) = found else { return Ok(None) };
     let locked = vault.key_copy().is_none();
     let (mut title, mut target) = (alias.clone(), String::new());
@@ -940,14 +965,14 @@ pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalS
 /// Answers the question with this id (an older answer finds nothing). Allowing needs an open vault.
 #[tauri::command]
 pub fn ssh_terminal_answer(id: u64, allow: bool, remember: bool, window: WebviewWindow, state: State<'_, SshTerminalState>, vault: State<'_, VaultState>) -> Result<(), String> {
-    from_main(&window)?;
+    let in_prompt = question_window(&window)?;
     if allow && vault.key_copy().is_none() {
         return Err(ERR_LOCKED.into());
     }
     let pending = {
         let mut a = state.asking();
         match &a.pending {
-            Some(p) if p.id == id => a.pending.take(),
+            Some(p) if p.id == id && p.via_prompt == in_prompt => a.pending.take(),
             _ => None,
         }
     };
