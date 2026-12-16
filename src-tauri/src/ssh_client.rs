@@ -546,23 +546,56 @@ impl Drop for SshHandle {
     fn drop(&mut self) { let _ = self.tx.send(Cmd::Close); }
 }
 
+/// Sends a session's output to the terminal. Output is gathered for a few milliseconds and sent as one event, not
+/// one per network packet, which would flood the webview on heavy output (the same batching the local shell has).
 #[cfg(desktop)]
-struct TauriSink { app: tauri::AppHandle, id: u32, pending: std::sync::Mutex<Vec<u8>> }
+struct TauriSink {
+    app: tauri::AppHandle,
+    id: u32,
+    pending: Arc<std::sync::Mutex<Vec<u8>>>,
+    /// A flush is already waiting to run.
+    scheduled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(desktop)]
+const BATCH_WINDOW: Duration = Duration::from_millis(4);
+#[cfg(desktop)]
+const BATCH_MAX: usize = 128 * 1024;
+
+#[cfg(desktop)]
+impl TauriSink {
+    /// Sends what is gathered so far. The lock is held while emitting, so batches reach the terminal in order.
+    fn flush(app: &tauri::AppHandle, id: u32, pending: &std::sync::Mutex<Vec<u8>>) {
+        use tauri::Emitter;
+        let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+        let text = take_utf8(&mut p);
+        if !text.is_empty() {
+            #[derive(serde::Serialize, Clone)]
+            struct Data { id: u32, data: String }
+            let _ = app.emit("terminal-data", Data { id, data: text });
+        }
+    }
+
+    fn flush_now(&self) { Self::flush(&self.app, self.id, &self.pending); }
+}
 
 #[cfg(desktop)]
 impl Sink for TauriSink {
     fn out(&self, data: &[u8]) {
-        use tauri::Emitter;
-        let text = {
+        use std::sync::atomic::Ordering;
+        let len = {
             let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             p.extend_from_slice(data);
-            take_utf8(&mut p)
+            p.len()
         };
-        if !text.is_empty() {
-            #[derive(serde::Serialize, Clone)]
-            struct Data { id: u32, data: String }
-            let _ = self.app.emit("terminal-data", Data { id: self.id, data: text });
-        }
+        if len >= BATCH_MAX { self.flush_now(); return; }
+        if self.scheduled.swap(true, Ordering::AcqRel) { return; }
+        let (app, id, pending, scheduled) = (self.app.clone(), self.id, self.pending.clone(), self.scheduled.clone());
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(BATCH_WINDOW).await;
+            scheduled.store(false, Ordering::Release);
+            Self::flush(&app, id, &pending);
+        });
     }
 }
 
@@ -572,11 +605,17 @@ pub fn start(app: tauri::AppHandle, id: u32, connect: Connect, known_path: PathB
              finished: Box<dyn FnOnce() + Send + 'static>) -> SshHandle {
     use tauri::Emitter;
     let (tx, rx) = mpsc::unbounded_channel();
-    let sink: Arc<dyn Sink> = Arc::new(TauriSink { app: app.clone(), id, pending: std::sync::Mutex::new(Vec::new()) });
+    let tauri_sink = Arc::new(TauriSink {
+        app: app.clone(), id,
+        pending: Arc::new(std::sync::Mutex::new(Vec::new())),
+        scheduled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    });
+    let sink: Arc<dyn Sink> = tauri_sink.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(msg) = run(connect, KnownHosts::new(known_path), sink.clone(), rx, cols, rows).await {
             say_err(&*sink, &msg);
         }
+        tauri_sink.flush_now(); // everything printed reaches the terminal before it hears the session ended
         finished();
         #[derive(serde::Serialize, Clone)]
         struct Exit { id: u32 }
