@@ -228,6 +228,27 @@ describe("SshTunnel", () => {
     expect(btn("Remove tunnel 1")!.disabled).toBe(true); // the only one cannot be removed (Remove in the footer forgets them all)
   });
 
+  it("asks which of several saved tunnels to open, and starts only those", async () => {
+    const two = { localPort: 8081, host: "localhost", port: 3001 };
+    status = { ...NEVER, saved: [CFG, two], lastConnected: 1 };
+    invoke.mockImplementation(async (cmd: string, args: { only?: number[] }) => {
+      if (cmd === "ssh_tunnel_start") {
+        const run = status.saved.filter((c) => !args.only || args.only.includes(c.localPort));
+        status = { ...status, phase: "on", running: run, notes: run.map(() => null) };
+      }
+      return status;
+    });
+    await render();
+    await click(btn("Connect tunnel"));
+    expect(calls("ssh_tunnel_start")).toHaveLength(0); // asked first, nothing opened yet
+    expect(document.querySelector('[data-testid="ssh-tunnel-picker"]')).toBeTruthy();
+    await click(btn("Open port 8081"));
+    await click(byText("Connect 1 tunnel"));
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: null, keepOnLock: null, only: [8080] });
+    expect(host.textContent).toContain("Tunnel open");
+    expect(host.textContent).not.toContain("127.0.0.1:8081");
+  });
+
   it("says which of the tunnels the server refused", async () => {
     status = { ...ON, saved: [CFG, { localPort: 8081, host: "localhost", port: 3001 }], running: [CFG, { localPort: 8081, host: "localhost", port: 3001 }],
                notes: [null, "The server didn't open localhost:3001."] };
