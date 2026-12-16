@@ -1,8 +1,9 @@
 import {
-  useEffect, useRef, useCallback, forwardRef, useImperativeHandle, useState,
+  useEffect, useLayoutEffect, useRef, useCallback, forwardRef, useImperativeHandle, useState,
 } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -104,12 +105,12 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     }));
 
     // Focus when this session becomes active
-    useEffect(() => {
+    // Fit before the browser paints: the pane has just changed from display:none, and fitting a frame later
+    // would show it for one frame at its old size.
+    useLayoutEffect(() => {
       if (isActive && isOpen) {
-        requestAnimationFrame(() => {
-          fitAddonRef.current?.fit();
-          termRef.current?.focus();
-        });
+        fitAddonRef.current?.fit();
+        termRef.current?.focus();
       }
     }, [isActive, isOpen]);
 
@@ -120,9 +121,9 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       const store = useAppStore.getState();
       const currentTheme = THEMES[store.themeId as ThemeId] ?? THEMES.dark;
       const term = new Terminal({
-        fontFamily:      '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace',
+        fontFamily:      '"Cascadia Code", "Cascadia Mono", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace',
         fontSize:        store.terminalFontSize,
-        lineHeight:      1.2,
+        lineHeight:      1.0,
         cursorBlink:     store.terminalCursorBlink,
         cursorStyle:     store.terminalCursorStyle,
         scrollback:      store.terminalScrollback,
@@ -141,6 +142,14 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
       term.open(containerRef.current);
+      // GPU renderer (what VS Code uses): far faster and smoother than the DOM renderer. If the GPU context is
+      // lost, or WebGL is unavailable, xterm falls back to the DOM renderer on its own.
+      let webgl: WebglAddon | undefined;
+      try {
+        webgl = new WebglAddon();
+        webgl.onContextLoss(() => { webgl?.dispose(); webgl = undefined; });
+        term.loadAddon(webgl);
+      } catch { webgl = undefined; }
       fitAddon.fit();
 
       termRef.current     = term;
@@ -215,9 +224,17 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       });
 
       // ── Input → PTY (auto-restart on any key after exit) ──────────────
+      // Input typed or pasted within the same tick goes to the shell as one call, not one IPC round-trip each.
+      let inputBuf = "";
+      const flushInput = () => {
+        const data = inputBuf;
+        inputBuf = "";
+        if (data) invoke("terminal_write", { id: sessionId, data }).catch(console.error);
+      };
       term.onData((data) => {
-        if (shellExitedRef.current) { handleRestart(); return; }
-        invoke("terminal_write", { id: sessionId, data }).catch(console.error);
+        if (shellExitedRef.current) { inputBuf = ""; handleRestart(); return; }
+        if (!inputBuf) queueMicrotask(flushInput);
+        inputBuf += data;
       });
 
       // ── Sync PTY dimensions on resize ─────────────────────────────────
@@ -282,11 +299,12 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
       });
 
       // ── Re-fit when container resizes ─────────────────────────────────
-      let fitTimer: ReturnType<typeof setTimeout>;
+      // One fit per frame: follows a drag smoothly without refitting several times within a frame.
+      let fitFrame = 0;
       const observer = new ResizeObserver(() => {
         if (containerRef.current && containerRef.current.offsetHeight > 10) {
-          clearTimeout(fitTimer);
-          fitTimer = setTimeout(() => fitAddonRef.current?.fit(), 40);
+          cancelAnimationFrame(fitFrame);
+          fitFrame = requestAnimationFrame(() => fitAddonRef.current?.fit());
         }
       });
       observer.observe(containerRef.current);
@@ -297,7 +315,8 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         unlistenExit?.();
         unlistenEnded?.();
         observer.disconnect();
-        clearTimeout(fitTimer);
+        cancelAnimationFrame(fitFrame);
+        webgl?.dispose();
         term.dispose();
         termRef.current     = null;
         fitAddonRef.current = null;
