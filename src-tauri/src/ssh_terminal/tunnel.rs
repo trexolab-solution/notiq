@@ -396,7 +396,8 @@ fn forget_saved(app: &AppHandle, vault: &VaultState, id: &str) -> Result<(), Str
     Ok(())
 }
 
-async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cfg>, keep_on_lock: bool) -> Result<(), String> {
+/// Runs `forwards`. `all` is what is kept for next time: every tunnel set up for this entry, also those not run now.
+async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cfg>, all: &[Cfg], keep_on_lock: bool) -> Result<(), String> {
     let state = app.state::<SshTerminalState>();
     let tunnels = &state.tunnels;
     let (gen, replaced) = tunnels.begin(&id, forwards.clone(), keep_on_lock)?;
@@ -412,7 +413,7 @@ async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cf
                 changed_event(app);
                 return Err("Stopped.".into());
             };
-            let _ = remember(app, vault, &id, &forwards, keep_on_lock);
+            let _ = remember(app, vault, &id, all, keep_on_lock);
             let (handle, id2) = (app.clone(), id.clone());
             let announce: Arc<dyn Fn() + Send + Sync> = { let h = app.clone(); Arc::new(move || changed_event(&h)) };
             let each = listeners.into_iter().zip(forwards).zip(notes).zip(shuts).map(|(((l, c), n), s)| (l, c, n, s)).collect();
@@ -493,21 +494,27 @@ pub fn ssh_tunnel_status(path: String, window: WebviewWindow, app: AppHandle, va
 }
 
 /// Starts the tunnels with these settings, or with the saved ones when none are given. They are kept only once it works.
+/// `only`: the local ports to run, out of those; the rest stay saved but off. When not given, all of them run.
 /// `keep_on_lock`: whether they go on running after the vault locks; when not given, the last choice (first time: yes).
 #[tauri::command]
-pub async fn ssh_tunnel_start(path: String, config: Option<Vec<Cfg>>, keep_on_lock: Option<bool>, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
+pub async fn ssh_tunnel_start(path: String, config: Option<Vec<Cfg>>, keep_on_lock: Option<bool>, only: Option<Vec<u16>>, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
     from_main(&window)?;
     let id = crate::ssh_connect::entry_id(&vault, &path)?;
-    let forwards = match config {
+    let all = match config {
         Some(c) => clean_all(c)?,
         None => saved_of(&app, &vault, &id)?.map(|s| s.forwards).filter(|f| !f.is_empty()).ok_or("There are no saved tunnel settings yet.")?,
     };
+    let forwards: Vec<Cfg> = match &only {
+        Some(ports) => all.iter().filter(|f| ports.contains(&f.local_port)).cloned().collect(),
+        None => all.clone(),
+    };
+    if forwards.is_empty() { return Err("Choose at least one tunnel to connect.".into()); }
     // Not said: as chosen last time (yes for a first run).
     let keep = match keep_on_lock {
         Some(k) => k,
         None => saved_of(&app, &vault, &id)?.map_or(true, |s| s.keep_on_lock),
     };
-    start(&app, &vault, id.clone(), forwards, keep).await?;
+    start(&app, &vault, id.clone(), forwards, &all, keep).await?;
     status_of(&app, &vault, &id)
 }
 

@@ -241,10 +241,14 @@ mod file_assoc {
 mod term {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, mpsc};
+    use std::time::{Duration, Instant};
     use portable_pty::{CommandBuilder, PtySize, native_pty_system};
     use tauri::{AppHandle, Emitter, Manager, State};
 
-    const TERMINAL_BUFFER_SIZE: usize = 4096;
+    const TERMINAL_BUFFER_SIZE: usize = 65536;
+    /// Output is gathered for this long (or up to `TERMINAL_BATCH_MAX` bytes) before it is sent to the webview.
+    const TERMINAL_BATCH_WINDOW: Duration = Duration::from_millis(4);
+    const TERMINAL_BATCH_MAX: usize = 128 * 1024;
     const TERMINAL_CHANNEL_CAPACITY: usize = 64;
     const MAX_TERMINAL_INPUT: usize = 16384; // 16 KB
     const MAX_TERMINAL_COLS: u16 = 300;
@@ -391,36 +395,53 @@ mod term {
                         return;
                     }
                 };
-                let mut buf = [0u8; TERMINAL_BUFFER_SIZE];
-                // A read can end in the middle of a multi-byte UTF-8 character
-                // (box-drawing, emoji, …). Hold those bytes back until the rest
-                // arrives, otherwise they render as U+FFFD garbage.
-                let mut pending: Vec<u8> = Vec::new();
+                // The reader only reads; a second thread coalesces what it read into few, large events. One event per
+                // 4 KB read floods the webview's IPC on heavy output (builds, `ls -R`, full-screen apps).
+                let (out_tx, out_rx) = mpsc::sync_channel::<Vec<u8>>(256);
+                let sessions_flush = Arc::clone(&sessions_arc);
+                let app_flush = app2.clone();
+                std::thread::spawn(move || {
+                    // A batch can end in the middle of a multi-byte UTF-8 character (box-drawing, emoji, …).
+                    // Hold those bytes back until the rest arrives, otherwise they render as U+FFFD garbage.
+                    let mut pending: Vec<u8> = Vec::new();
+                    while let Ok(first) = out_rx.recv() {
+                        pending.extend_from_slice(&first);
+                        let deadline = Instant::now() + TERMINAL_BATCH_WINDOW;
+                        while pending.len() < TERMINAL_BATCH_MAX {
+                            let left = deadline.saturating_duration_since(Instant::now());
+                            if left.is_zero() { break; }
+                            match out_rx.recv_timeout(left) {
+                                Ok(more) => pending.extend_from_slice(&more),
+                                Err(_) => break,
+                            }
+                        }
+                        let keep_from = match std::str::from_utf8(&pending) {
+                            Ok(_) => pending.len(),
+                            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                            Err(_) => pending.len(),
+                        };
+                        let rest = pending.split_off(keep_from);
+                        let data = String::from_utf8_lossy(&pending).into_owned();
+                        pending = rest;
+                        if !data.is_empty() {
+                            let _ = app_flush.emit("terminal-data", DataPayload { id, data });
+                        }
+                    }
+                    // Shell exited and everything it printed is out: remove the session so terminal_create can
+                    // restart, then notify the frontend.
+                    if let Ok(mut guard) = sessions_flush.lock() {
+                        guard.remove(&id);
+                    }
+                    let _ = app_flush.emit("terminal-exit", ExitPayload { id });
+                });
+
+                let mut buf = vec![0u8; TERMINAL_BUFFER_SIZE];
                 loop {
                     match std::io::Read::read(&mut reader, &mut buf) {
                         Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            pending.extend_from_slice(&buf[..n]);
-                            let keep_from = match std::str::from_utf8(&pending) {
-                                Ok(_) => pending.len(),
-                                Err(e) if e.error_len().is_none() => e.valid_up_to(),
-                                Err(_) => pending.len(),
-                            };
-                            let rest = pending.split_off(keep_from);
-                            let data = String::from_utf8_lossy(&pending).into_owned();
-                            pending = rest;
-                            if !data.is_empty() {
-                                let _ = app2.emit("terminal-data", DataPayload { id, data });
-                            }
-                        }
+                        Ok(n) => { if out_tx.send(buf[..n].to_vec()).is_err() { break; } }
                     }
                 }
-                // Shell exited: remove session first so terminal_create can restart,
-                // then notify the frontend.
-                if let Ok(mut guard) = sessions_arc.lock() {
-                    guard.remove(&id);
-                }
-                let _ = app2.emit("terminal-exit", ExitPayload { id });
             });
         }
 

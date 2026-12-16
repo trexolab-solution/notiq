@@ -58,11 +58,12 @@ const portsOf = (list: SshTunnelConfig[]) => list.map((c) => c.localPort).join("
 
 /**
  * The tunnels' buttons, for the card's top row. Never set up: one icon. Set up once: "Connect" with an edit button
- * beside it (it becomes "Disconnect" while it runs). All of an entry's tunnels connect and disconnect together.
+ * beside it (it becomes "Disconnect" while it runs). With several, Connect asks which to open; Disconnect closes them all.
  */
 export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tunnel: Tunnel; blocked: boolean; why: string | null }) {
   const { status, apply, refresh } = tunnel;
   const [editing, setEditing] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState<"toggle" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (!status) return null;
@@ -71,11 +72,12 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
   const connecting = status.phase === "connecting";
   const on = status.phase === "on";
 
-  const toggle = async () => {
+  /** `only`: the local ports to open, when the person chose some of several. */
+  const toggle = async (only?: number[]) => {
     setBusy("toggle");
     setProblem(null);
     try {
-      apply(on ? await sshTunnelStop(path) : await sshTunnelStart(path));
+      apply(on ? await sshTunnelStop(path) : await sshTunnelStart(path, undefined, undefined, only));
     } catch (e) {
       setProblem(String(e));
       void refresh();
@@ -86,6 +88,10 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
 
   const dialog = editing && (
     <TunnelDialog path={path} saved={saved} keepOnLock={status.keepOnLock !== false} running={on} onDone={(next) => { if (next) apply(next); setEditing(false); }} />
+  );
+
+  const picker = choosing && (
+    <TunnelPicker saved={saved} onCancel={() => setChoosing(false)} onConnect={(only) => { setChoosing(false); void toggle(only); }} />
   );
 
   if (saved.length === 0) {
@@ -111,7 +117,7 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
           <Button size="sm" aria-label={on ? "Disconnect tunnel" : "Connect tunnel"} aria-pressed={on}
                   icon={on ? <Square size={12} /> : <Play size={12} />}
                   loading={connecting || busy === "toggle"} loadingText={connecting ? "Connecting" : on ? "Closing" : "Connecting"}
-                  disabled={blocked} onClick={() => { void toggle(); }}
+                  disabled={blocked} onClick={() => { if (!on && many) setChoosing(true); else void toggle(); }}
                   className={`h-full rounded-none px-2.5 ${on ? "!text-[var(--color-success)]" : ""}`}>
             {on ? "Disconnect" : "Connect"}
           </Button>
@@ -124,7 +130,49 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
       </div>
       {problem && <span role="alert" className="basis-full text-xs text-[var(--color-danger)]">{problem}</span>}
       {dialog}
+      {picker}
     </>
+  );
+}
+
+/** Asks which of an entry's saved tunnels to open this time; the others stay saved and off. */
+function TunnelPicker({ saved, onCancel, onConnect }: { saved: SshTunnelConfig[]; onCancel: () => void; onConnect: (only: number[] | undefined) => void }) {
+  const [chosen, setChosen] = useState<Set<number>>(() => new Set(saved.map((c) => c.localPort)));
+  const flip = (port: number, on: boolean) => setChosen((cur) => { const next = new Set(cur); if (on) next.add(port); else next.delete(port); return next; });
+  const all = chosen.size === saved.length;
+  return (
+    <Dialog title="Connect tunnels" icon={<ArrowLeftRight size={16} />} size={460} onClose={onCancel}
+            onSubmit={(e) => { e.preventDefault(); if (chosen.size) onConnect(all ? undefined : [...chosen]); }}
+            data-testid="ssh-tunnel-picker">
+      <DialogBody message="Choose which tunnels to open now.">
+        <ul className="mt-3 flex flex-col divide-y divide-[var(--color-border)]/60" aria-label="Tunnels">
+          {saved.map((c) => (
+            <li key={c.localPort} data-ssh-tunnel-pick={c.localPort}>
+              <label className="flex cursor-pointer items-center justify-between gap-3 py-2 text-xs">
+                <span className="min-w-0 break-all">
+                  <code className="font-mono text-[var(--color-text)]">127.0.0.1:{c.localPort}</code>
+                  <span className="text-[var(--color-text-muted)]"> leads to </span>
+                  <code className="font-mono text-[var(--color-text)]">{c.host}:{c.port}</code>
+                </span>
+                <Toggle size="sm" value={chosen.has(c.localPort)} onChange={(v) => flip(c.localPort, v)} aria-label={`Open port ${c.localPort}`} />
+              </label>
+            </li>
+          ))}
+        </ul>
+        <p className={`${muted} mt-2`}>Every program on this PC can use an open port without a password.</p>
+      </DialogBody>
+      <DialogFooter start={(
+        <button type="button" className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+                onClick={() => setChosen(all ? new Set() : new Set(saved.map((c) => c.localPort)))}>
+          {all ? "Select none" : "Select all"}
+        </button>
+      )}>
+        <DialogButton cancel onClick={onCancel}>Cancel</DialogButton>
+        <DialogButton variant="primary" type="submit" disabled={chosen.size === 0}>
+          {chosen.size === 1 ? "Connect 1 tunnel" : `Connect ${chosen.size} tunnels`}
+        </DialogButton>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
