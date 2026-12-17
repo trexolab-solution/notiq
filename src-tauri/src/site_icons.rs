@@ -1,4 +1,4 @@
-//! Website icons for the vault's logins (Settings → Vault, off unless turned on).
+//! Website icons for the vault's logins (Settings → Vault, on unless turned off).
 //!
 //! How an icon is fetched and checked is in the file the phone app also uses (`mobile/core/src/icons.rs`). Here:
 //!  * the sites come from the unlocked vault, never from a window;
@@ -43,9 +43,13 @@ fn name_of(vault_id: &[u8; VAULT_ID_LEN]) -> String {
     vault_id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// On for this vault.
+/// On unless the user turned it off for this vault (the flag file then holds `off-<vault id>`).
 fn enabled_in(dir: &std::path::Path, vault_id: &[u8; VAULT_ID_LEN]) -> bool {
-    std::fs::read_to_string(dir.join(FLAG_FILE)).is_ok_and(|on| on.trim() == name_of(vault_id))
+    !std::fs::read_to_string(dir.join(FLAG_FILE)).is_ok_and(|v| v.trim() == off_mark(vault_id))
+}
+
+fn off_mark(vault_id: &[u8; VAULT_ID_LEN]) -> String {
+    format!("off-{}", name_of(vault_id))
 }
 
 fn enabled(app: &AppHandle, vault_id: &[u8; VAULT_ID_LEN]) -> bool {
@@ -103,7 +107,7 @@ fn shown(icons: SiteIcons) -> BTreeMap<String, String> {
 pub fn site_icons_enabled(app: AppHandle, state: State<'_, VaultState>) -> bool {
     match state.key_copy() {
         Some((_, vault_id)) => enabled(&app, &vault_id),
-        None => dir(&app).is_ok_and(|d| d.join(FLAG_FILE).exists()),
+        None => dir(&app).is_ok_and(|d| !std::fs::read_to_string(d.join(FLAG_FILE)).is_ok_and(|v| v.trim().starts_with("off-"))),
     }
 }
 
@@ -112,13 +116,17 @@ pub fn site_icons_set(enabled: bool, window: WebviewWindow, app: AppHandle, stat
     from_main(&window)?;
     let dir = dir(&app)?;
     let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, vault_id) = state.key_copy().ok_or(ERR_LOCKED)?;
     if enabled {
-        // As on the phone: only an unlocked app turns on something that talks to other servers.
-        let (_, vault_id) = state.key_copy().ok_or(ERR_LOCKED)?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        return std::fs::write(dir.join(FLAG_FILE), name_of(&vault_id)).map_err(|e| e.to_string());
+        return match std::fs::remove_file(dir.join(FLAG_FILE)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
     }
-    for name in [FLAG_FILE, CACHE_FILE] {
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(FLAG_FILE), off_mark(&vault_id)).map_err(|e| e.to_string())?;
+    for name in [CACHE_FILE] {
         match std::fs::remove_file(dir.join(name)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -206,14 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn it_is_on_only_for_the_vault_it_was_turned_on_with() {
+    fn it_is_on_unless_turned_off_for_this_vault() {
         let dir = std::env::temp_dir().join(format!("nq-site-flag-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(FLAG_FILE), name_of(&[3; VAULT_ID_LEN])).unwrap();
-        assert!(enabled_in(&dir, &[3; VAULT_ID_LEN]));
-        assert!(!enabled_in(&dir, &[4; VAULT_ID_LEN]));
-        std::fs::write(dir.join(FLAG_FILE), "1").unwrap();
+        assert!(enabled_in(&dir, &[3; VAULT_ID_LEN]), "on by default");
+        std::fs::write(dir.join(FLAG_FILE), off_mark(&[3; VAULT_ID_LEN])).unwrap();
         assert!(!enabled_in(&dir, &[3; VAULT_ID_LEN]));
+        assert!(enabled_in(&dir, &[4; VAULT_ID_LEN]));
+        std::fs::remove_file(dir.join(FLAG_FILE)).unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 

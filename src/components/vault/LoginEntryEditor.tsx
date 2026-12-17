@@ -3,6 +3,7 @@ import { ExternalLink, KeyRound } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Input } from "../ui/Input";
 import { useAppStore } from "../../store";
+import { useSiteIcons } from "../../lib/siteIcons";
 import { useFocusNameOnCreate } from "../../hooks/useFocusNameOnCreate";
 import { ENTRY_FOCUS_EVENT, takeEntryFocus } from "../../lib/entryFocus";
 import { CopyIconButton } from "./CopyIconButton";
@@ -49,11 +50,13 @@ export function LoginEntryEditor({ tab }: { tab: Tab }) {
     useAppStore.getState().updateTabContent(tab.id, serializeLogin({ ...entry, ...patch }));
 
   const host = hostOf(entry.url);
+  const picture = useSiteIcons((s) => (host ? s.icons[host] : undefined));
+  useEffect(() => { void useSiteIcons.getState().load(false); }, []);
 
   return (
     <EntryLayout tab={tab}>
       <SectionedForm
-        header={<EntryHeader icon={KeyRound} title="Login" tab={tab} />}
+        header={<EntryHeader icon={KeyRound} picture={picture} title="Login" tab={tab} />}
         footer={<SaveHint />}
         panels={[
           { id: "login", label: "Login", content: (<>

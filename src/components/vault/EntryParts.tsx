@@ -172,10 +172,12 @@ function EntryModeButtons({ tab }: { tab: Tab }) {
  * form's scroll area (the negative margins widen its background over the column padding), with a
  * divider once the form has scrolled under it.
  */
-export function EntryHeader({ icon: Icon, title, tab, badge }: {
+export function EntryHeader({ icon: Icon, title, tab, badge, picture }: {
   icon: LucideIcon;
   title: string;
   tab: Tab;
+  /** A finished `data:` picture (a login's website icon) shown in place of the icon. */
+  picture?: string;
   /** Small label after the title (e.g. the detected card network). */
   badge?: string | null;
 }) {
@@ -185,7 +187,9 @@ export function EntryHeader({ icon: Icon, title, tab, badge }: {
     <>
       <div data-entry-header="" className={`sticky top-0 z-20 -mx-4 px-4 @md:-mx-6 @md:px-6 -my-2 py-2 flex items-center gap-2 bg-[var(--color-editor-bg)] border-b transition-colors motion-reduce:transition-none ${
         stuck ? "border-[var(--color-border)]" : "border-transparent"}`}>
-        <Icon size={18} className="shrink-0" style={{ color: "var(--color-primary)" }} />
+        {picture
+          ? <img src={picture} alt="" aria-hidden width={18} height={18} className="shrink-0 rounded-[3px]" />
+          : <Icon size={18} className="shrink-0" style={{ color: "var(--color-primary)" }} />}
         <h1 className="min-w-0 truncate text-base font-semibold">{title}</h1>
         {badge && (
           <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
