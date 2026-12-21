@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,22 +32,36 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "adminfile",
+    id: "refresh",
     group: "new",
+    demo: "refresh",
+    title: "F5 refreshes the folder",
+    body: "In the file manager, F5 or Ctrl+R reloads the folder you are in. The window no longer reloads, so the terminal and your server connections stay open.",
+  },
+  {
+    id: "regenkey",
+    group: "new",
+    demo: "regenkey",
+    title: "Regenerate an SSH key in one step",
+    body: "A saved key now has a Regenerate key button. Type REPLACE once, then choose whether the old key is kept in Other key files or removed.",
+  },
+  {
+    id: "adminfile",
+    group: "also",
     demo: "adminfile",
     title: "Edit files that need administrator access",
     body: "Open and save protected files such as hosts. Notiq asks you first and remembers the answer for that file until you quit. The Admin chip in the status bar ends it sooner.",
   },
   {
     id: "sshfix",
-    group: "new",
+    group: "also",
     demo: "sshfix",
     title: "Blocked SSH permissions, fixed in a click",
     body: "If another account can change your SSH config, ssh refuses to run. Notiq now says which account and file it is, and Fix permissions removes that account's access.",
   },
   {
     id: "online",
-    group: "new",
+    group: "also",
     demo: "online",
     title: "Back online, back in sync",
     body: "If Notiq started without internet, it now notices when the connection returns, updates Settings and syncs your vault. No restart needed.",

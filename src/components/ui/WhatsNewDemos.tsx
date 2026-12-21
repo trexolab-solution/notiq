@@ -439,6 +439,40 @@ function BacklinksDemo() {
   );
 }
 
+/** F5 in the file manager: only the folder reloads. */
+function RefreshDemo() {
+  const s = useLoop(4, 1300);
+  return (
+    <Window title="Demo server · /home/alice/site">
+      <ul className="wn-list">
+        <li><Folder size={12} aria-hidden /> assets</li>
+        <li><FileText size={12} aria-hidden /> index.html <em>2 KB</em></li>
+        <li className="wn-fade" data-on={on(s >= 2)} data-new={on(s === 2)}><FileText size={12} aria-hidden /> report.pdf <em>310 KB</em></li>
+      </ul>
+      <p className="wn-statusbar">
+        <span className="wn-primary-chip">F5</span>{" "}
+        {s === 0 ? "3 items" : s === 1 ? "Refreshing…" : "Refreshed: new file found"}
+        {s === 1 && <Loader2 size={11} className="wn-spin" aria-hidden />}
+      </p>
+    </Window>
+  );
+}
+
+/** Regenerate: one dialog, REPLACE typed once, the old key removed or kept. */
+function RegenKeyDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="Regenerate SSH key">
+      <div className="wn-term">
+        <p className="wn-dim">Servers that trust the current key will refuse the new one until you add it.</p>
+        <p><span className="wn-dim">Type REPLACE:</span> <span className="wn-typed" data-on={on(s >= 1)}>REPLACE</span><span className="wn-caret" data-on={on(s < 2)} /></p>
+        <p className="wn-fade" data-on={on(s >= 2)}><span className="wn-ok">[x]</span> Remove the old key</p>
+        <div className="wn-actions"><span className="wn-primary" data-done={on(s >= 4)}>{s >= 4 ? <><Check size={10} aria-hidden /> New key ready</> : "Regenerate key"}</span></div>
+      </div>
+    </Window>
+  );
+}
+
 /** Saving a protected file: Notiq asks once, then it just saves. */
 function AdminFileDemo() {
   const s = useLoop(5, 1300);
@@ -492,7 +526,7 @@ function OnlineDemo() {
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+      {id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}
