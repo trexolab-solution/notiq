@@ -383,6 +383,46 @@ describe("RemoteFilesPanel", () => {
     expect(names()).toEqual(["app.log"]);
   });
 
+  /** Drags the selected b.txt and c.txt (grabbing b.txt) onto a folder row, or onto the ".." row, with real pointer events. */
+  async function dragSelectedTo(target: "projects" | "up") {
+    const original = TREE["/home/alice"];
+    TREE["/home/alice"] = [entry("notes.txt", "file", 2048), entry("projects", "dir"), entry("b.txt", "file", 3), entry("c.txt", "file", 4)];
+    fakeServer();
+    await show();
+    // The test environment has no layout: give the ".." row and every row a box, one below the other.
+    const rect = (el: Element) => {
+      const i = rows().indexOf(el as HTMLElement);
+      const top = el.matches("[data-up-row]") ? 60 : i < 0 ? -1000 : 100 + i * 32;
+      return { x: 0, y: top, left: 0, top, right: 500, bottom: top + 32, width: 500, height: 32, toJSON() { return this; } } as DOMRect;
+    };
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return rect(this); });
+    const row = (n: string) => rows().find((r) => r.dataset.name === n)!;
+    const ctrl = async (n: string) => { await act(async () => { row(n).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); }); };
+    await click(row("b.txt"));
+    await ctrl("c.txt");
+    const rowY = (n: string) => 100 + rows().indexOf(row(n)) * 32 + 16;
+    const to = target === "up" ? { clientX: 20, clientY: 76 } : { clientX: 20, clientY: rowY("projects") };
+    const ptr = (type: string, init: PointerEventInit, el: EventTarget) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, ...init }));
+    await act(async () => { ptr("pointerdown", { clientX: 20, clientY: rowY("b.txt") }, row("b.txt")); });
+    await act(async () => { ptr("pointermove", { clientX: 20, clientY: rowY("b.txt") + 12 }, document); });
+    await act(async () => { ptr("pointermove", to, document); });
+    await act(async () => { ptr("pointerup", to, document); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    spy.mockRestore();
+    TREE["/home/alice"] = original;
+    return invoke.mock.calls.filter((c) => c[0] === "sftp_move").map((c) => c[1] as Record<string, unknown>);
+  }
+
+  it("dragging one of several selected items onto a folder moves all of them", async () => {
+    const moves = await dragSelectedTo("projects");
+    expect(moves.map((m) => [m.from, m.to])).toEqual([["/home/alice/b.txt", "/home/alice/projects/b.txt"], ["/home/alice/c.txt", "/home/alice/projects/c.txt"]]);
+  });
+
+  it("dropping the selection on the \"..\" row moves all of it up one folder", async () => {
+    const moves = await dragSelectedTo("up");
+    expect(moves.map((m) => [m.from, m.to])).toEqual([["/home/alice/b.txt", "/home/b.txt"], ["/home/alice/c.txt", "/home/c.txt"]]);
+  });
+
   it("has a folder tree: open it, see the sub-folders, click one to go there", async () => {
     fakeServer();
     await show();

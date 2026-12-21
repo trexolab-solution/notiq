@@ -550,7 +550,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     setDragNames(null);
     setDragCopy(false);
     // Dropped on this PC's pane (two-pane view): downloaded into its open folder, or into the folder row it is over.
-    const local = names && document.elementsFromPoint(lastPointer.current.x, lastPointer.current.y).find((n) => n.closest("[data-local-pane]"));
+    const local = names && document.elementsFromPoint?.(lastPointer.current.x, lastPointer.current.y).find((n) => n.closest("[data-local-pane]"));
     if (names && local) {
       const pane = local.closest<HTMLElement>("[data-local-pane]")!;
       const row = local.closest<HTMLElement>("[data-local-kind='dir']");
@@ -692,7 +692,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                   <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                   onSelect={(n, m) => (n === "" ? setSelected(new Set()) : select(n, m))} empty={emptyText} />
                 ) : (
-                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onSelectAll={(all) => setSelected(all ? new Set(shown.map((x) => x.name)) : new Set())} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
+                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onSelectAll={(all) => setSelected(all ? new Set(shown.map((x) => x.name)) : new Set())} parent={path !== "/" ? (path.replace(/\/[^/]*\/?$/, "") || "/") : null} onUp={goUp} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                    empty={emptyText} />
                 )}
                 </div>

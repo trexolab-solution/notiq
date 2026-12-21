@@ -1,8 +1,9 @@
 import { useRef } from "react";
-import { ChevronDown, ChevronUp, File, FileSymlink, Folder, FolderSymlink } from "lucide-react";
+import { useDroppable } from "@dnd-kit/core";
+import { CornerLeftUp, ChevronDown, ChevronUp, File, FileSymlink, Folder, FolderSymlink } from "lucide-react";
 import { formatBytes } from "../../lib/vaultBackup";
 import { formatModified, modeString, type RemoteEntry, type SortKey, type SortState } from "../../lib/sftp";
-import { useEntryDnd } from "./useEntryDnd";
+import { useEntryDnd, type EntryDrop } from "./useEntryDnd";
 import { MARQUEE_CLASS, useMarquee, type MarqueeBox } from "./useMarquee";
 
 export type { MarqueeBox };
@@ -30,6 +31,9 @@ interface Props {
   /** Items being deleted (shown fading out) and items that just arrived or were copied (a short glow). */
   pending?: ReadonlySet<string>;
   flash?: ReadonlySet<string>;
+  /** The folder above this one (null at the top): shown as a ".." row that items can be dropped on to move them up. */
+  parent?: string | null;
+  onUp?: () => void;
   /** The empty-state text (an empty folder, or nothing matches the filter). */
   empty: string;
 }
@@ -48,6 +52,19 @@ function Header({ label, k, sort, onSort, right }: { label: string; k?: SortKey;
             className={`px-2 text-left text-[11px] font-medium uppercase tracking-wide cursor-pointer hover:text-[var(--color-text)] ${active ? "text-[var(--color-text)]" : ""} ${right ? "text-right" : ""}`}>
       {content}
     </button>
+  );
+}
+
+/** The ".." row: double-click goes up one folder, and items dropped on it move there (Ctrl or Alt held: copy). */
+function UpRow({ parent, onUp }: { parent: string; onUp?: () => void }) {
+  const drop = useDroppable({ id: `up:${parent}`, data: { dest: parent } satisfies EntryDrop });
+  return (
+    <div ref={drop.setNodeRef} data-up-row="" onDoubleClick={onUp} title="Up one folder: drop items here to move them up"
+         className={`flex items-center gap-2 h-8 px-2 text-sm cursor-default select-none text-[var(--color-text-muted)] ${drop.isOver
+           ? "bg-[var(--color-primary)]/20 ring-1 ring-inset ring-[var(--color-primary)] text-[var(--color-text)]" : "hover:bg-[var(--color-bg-tertiary)]"}`}>
+      <span className="w-[28px] grid place-items-center"><CornerLeftUp size={14} aria-hidden /></span>
+      <span>..</span>
+    </div>
   );
 }
 
@@ -88,7 +105,7 @@ function Row({ e, dir, on, dim, gone, fresh, onSelect, onOpen, onMenu }: {
 }
 
 /** The folder's listing: name, size, modified, permissions; click selects, double-click opens, drag moves. */
-export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect, onSelectAll, onOpen, onMenu, onMarquee, dragNames, pending, flash, empty }: Props) {
+export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect, onSelectAll, onOpen, onMenu, onMarquee, dragNames, pending, flash, parent, onUp, empty }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -109,6 +126,7 @@ export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect
         <Header label="Access" sort={sort} onSort={onSort} right />
       </div>
       <div ref={scroller} className="rf-scroll relative flex-1 min-h-0 overflow-y-auto" data-remote-rows="" onContextMenu={(ev) => { ev.preventDefault(); onMenu(null, ev.clientX, ev.clientY); }}>
+        {parent && <UpRow parent={parent} onUp={onUp} />}
         {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">{empty}</p>}
         {entries.map((e) => <Row key={e.name} e={e} dir={dir} on={selected.has(e.name)} dim={!!dragNames?.includes(e.name)} gone={!!pending?.has(e.name)} fresh={!!flash?.has(e.name)} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />)}
         <div ref={band} aria-hidden className={MARQUEE_CLASS} style={{ display: "none" }} />
