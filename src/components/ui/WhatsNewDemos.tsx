@@ -439,6 +439,36 @@ function BacklinksDemo() {
   );
 }
 
+/** The folder tree: open a folder, drop an item on it. */
+function FileTreeDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="Demo server">
+      <div className="wn-term">
+        <p><Folder size={11} aria-hidden /> home</p>
+        <p className="wn-fade" data-on={on(s >= 1)}>&nbsp;&nbsp;<Folder size={11} aria-hidden /> site {s >= 3 && <span className="wn-ok">+ report.pdf</span>}</p>
+        <p className="wn-fade" data-on={on(s >= 1)}>&nbsp;&nbsp;<Folder size={11} aria-hidden /> backups</p>
+        <p className="wn-fade wn-dim" data-on={on(s >= 2 && s < 3)}><Check size={10} aria-hidden /> report.pdf → site</p>
+      </div>
+    </Window>
+  );
+}
+
+/** Copy and paste on the server, and a drop on this PC's pane. */
+function FileCopyDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <Window title="Demo server · This PC">
+      <ul className="wn-list">
+        <li><FileText size={12} aria-hidden /> index.html <em>2 KB</em></li>
+        <li className="wn-fade" data-on={on(s >= 2)} data-new={on(s === 2)}><FileText size={12} aria-hidden /> index (2).html <em>2 KB</em></li>
+        <li className="wn-fade" data-on={on(s >= 4)} data-new={on(s === 4)}><Download size={12} aria-hidden /> This PC: index.html <em>2 KB</em></li>
+      </ul>
+      <p className="wn-statusbar">{s < 1 ? "Ctrl+C" : s < 3 ? "Ctrl+V: copied on the server" : "Dropped on this PC: downloaded"}</p>
+    </Window>
+  );
+}
+
 /** F5 in the file manager: only the folder reloads. */
 function RefreshDemo() {
   const s = useLoop(4, 1300);
@@ -526,7 +556,7 @@ function OnlineDemo() {
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+      {id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}

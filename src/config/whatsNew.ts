@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,15 +32,29 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "refresh",
+    id: "filetree",
     group: "new",
+    demo: "filetree",
+    title: "A folder tree in the file manager",
+    body: "The Folders button shows the server's folders as a tree. Open one, click to go there, or drop items on a folder to move them. Every row also has a checkbox.",
+  },
+  {
+    id: "filecopy",
+    group: "new",
+    demo: "filecopy",
+    title: "Copy, paste and drag between server and PC",
+    body: "Ctrl+C and Ctrl+V copy on the server, and Ctrl while dropping copies instead of moving. Drag server items onto this PC's pane to download them.",
+  },
+  {
+    id: "refresh",
+    group: "also",
     demo: "refresh",
     title: "F5 refreshes the folder",
     body: "In the file manager, F5 or Ctrl+R reloads the folder you are in. The window no longer reloads, so the terminal and your server connections stay open.",
   },
   {
     id: "regenkey",
-    group: "new",
+    group: "also",
     demo: "regenkey",
     title: "Regenerate an SSH key in one step",
     body: "A saved key now has a Regenerate key button. Type REPLACE once, then choose whether the old key is kept in Other key files or removed.",
