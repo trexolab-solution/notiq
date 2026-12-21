@@ -209,6 +209,24 @@ describe("SshEntryEditor", () => {
     expect(byText("Replace key")).toBeTruthy(); // closed again after one replacement
   });
 
+  it("regenerates in one step: type REPLACE once in the dialog, and optionally remove the old key", async () => {
+    const invoke = vi.mocked((await import("@tauri-apps/api/core")).invoke);
+    invoke.mockImplementation((async (cmd: string) => cmd === "ssh_generate_key"
+      ? { private_key: "NEWPRIV\n", public_key: "ssh-ed25519 AAAA me@h", fingerprint: "SHA256:x" } : null) as never);
+    await render(JSON.stringify({ v: 1, kind: "ssh", title: "x", fields: { host: "h", username: "me", privateKey: "OLDPRIV", publicKey: "ssh-rsa OLD" } }));
+    await click(byText("Regenerate key"));
+    const go = () => [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Regenerate key").pop() as HTMLButtonElement;
+    expect(go().disabled).toBe(true); // closed until REPLACE is typed
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { const w = q<HTMLInputElement>("#gen-replace-word")!; set.call(w, "REPLACE"); w.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(go().disabled).toBe(false);
+    await click(document.querySelector('input[type="checkbox"]'));
+    await click(go());
+    expect(priv().value).toBe("NEWPRIV\n");
+    expect(q("[data-key-files]")).toBeNull(); // the old key was removed, not listed
+    invoke.mockImplementation((async () => null) as never);
+  });
+
   it("removes a listed file with Undo", async () => {
     const files = [{ id: "a", name: "config", size: 6, value: "Host *" }, { id: "b", name: "id_rsa.pub", size: RSA_PUB.length, value: RSA_PUB }];
     await render(JSON.stringify({ v: 1, kind: "ssh", title: "x", fields: { keyFiles: JSON.stringify(files) } }));

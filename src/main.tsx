@@ -4,6 +4,10 @@ import "./App.css"; // load CSS synchronously for all windows (main + sticky not
 import { QuickErrorBoundary, QuickLoading } from "./quick/QuickErrorBoundary";
 import { PromptErrorBoundary } from "./autofill/PromptErrorBoundary";
 import { installErrorCapture } from "./lib/errorLog";
+import { installReloadBlock } from "./lib/blockReload";
+
+// F5 / Ctrl+R would reload the window and drop the terminal and file manager connections.
+installReloadBlock();
 
 const hash = window.location.hash;
 const isStickyNote = hash.startsWith("#/sticky-note/");

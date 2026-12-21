@@ -243,13 +243,14 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
 
   // ── Generate a new key pair ───────────────────────────────────────────────
 
-  const onGenerated = (gen: GeneratedKey, passphrase: string) => {
-    patch(applyGeneratedKey(currentEntry(tab).fields, gen, passphrase));
+  const onGenerated = (gen: GeneratedKey, passphrase: string, removeOld: boolean) => {
+    patch(applyGeneratedKey(currentEntry(tab).fields, gen, passphrase, Date.now(), !removeOld));
     setMode((m) => (m === "key" ? "key" : "both"));
     setGenerating(false);
     setReplaceOk(false);
     setShowKey(false);
-    announce("New key generated. Copy the public key to the server's authorized_keys.");
+    announce(removeOld ? "New key generated; the old key was removed. Copy the public key to the server's authorized_keys."
+      : "New key generated. Copy the public key to the server's authorized_keys.");
     toast.success("Key generated. Copy the public key below to the server's authorized_keys.");
   };
 
@@ -445,6 +446,10 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                       <ShieldCheck size={18} aria-hidden className="shrink-0 text-[var(--color-success)]" />
                       <p className="flex-[1_1_10rem] min-w-0 text-sm">A private key is saved</p>
+                      <Button size="sm" icon={<FilePlus2 size={12} />} disabled={!canDrop || importing} onClick={() => setGenerating(true)}
+                              className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]">
+                        Regenerate key…
+                      </Button>
                       <Button size="sm" icon={<RefreshCw size={12} />} disabled={!canDrop || importing} onClick={() => setAskReplace(true)}
                               className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]">
                         Replace key…
@@ -625,6 +630,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
         <GenerateKeyDialog
           defaultComment={defaultComment(f)}
           replacing={!!f.privateKey?.trim()}
+          confirmWord={keyToolsLocked}
           onGenerated={onGenerated}
           onClose={() => setGenerating(false)}
         />

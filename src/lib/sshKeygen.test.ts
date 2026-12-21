@@ -16,6 +16,11 @@ describe("applyGeneratedKey", () => {
       ["Previous private key", "OLDPRIV"], ["Previous public key", "ssh-rsa OLD"],
     ]);
   });
+  it("drops the old pair when asked to remove it", () => {
+    const out = applyGeneratedKey({ privateKey: "OLDPRIV", publicKey: "ssh-rsa OLD" }, gen, "", 1, false);
+    expect(out.privateKey).toBe("NEWPRIV\n");
+    expect(parseKeyFiles(out.keyFiles)).toEqual([]);
+  });
   it("does not keep empty old keys", () => {
     expect(parseKeyFiles(applyGeneratedKey({ privateKey: "  ", publicKey: "" }, gen, "").keyFiles)).toEqual([]);
   });

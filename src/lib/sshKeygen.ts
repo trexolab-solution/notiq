@@ -31,16 +31,19 @@ export function validateKeygen(v: { comment: string; pass: string; confirm: stri
  * The entry fields to write after generating a key. A private or public key that was already in the
  * entry is not thrown away: it goes into the "other key files" list (as long as there is room).
  * The passphrase is stored with the key so the terminal can answer ssh's passphrase prompt.
+ * With `keepOld` false the old pair is dropped instead of listed.
  */
-export function applyGeneratedKey(cur: Record<string, string>, gen: GeneratedKey, passphrase: string, stamp = Date.now()): Record<string, string> {
+export function applyGeneratedKey(cur: Record<string, string>, gen: GeneratedKey, passphrase: string, stamp = Date.now(), keepOld = true): Record<string, string> {
   const files = parseKeyFiles(cur.keyFiles);
   const keep = (value: string | undefined, name: string) => {
     const v = value?.trim();
     if (!v || files.length >= MAX_KEY_FILES) return;
     files.push({ id: `kf-${stamp.toString(36)}-${files.length}`, name, size: byteLength(value ?? ""), value: value ?? "" });
   };
-  keep(cur.privateKey, "Previous private key");
-  keep(cur.publicKey, "Previous public key");
+  if (keepOld) {
+    keep(cur.privateKey, "Previous private key");
+    keep(cur.publicKey, "Previous public key");
+  }
   return {
     privateKey: gen.private_key,
     publicKey: gen.public_key,

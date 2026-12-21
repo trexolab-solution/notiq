@@ -624,6 +624,19 @@ describe("RemoteFilesPanel", () => {
     expect(new Set(ids).size).toBe(2);               // under a new session id
   });
 
+  it("F5 and Ctrl+R reload the folder listing, not the window", async () => {
+    fakeServer();
+    await show();
+    const lists = () => invoke.mock.calls.filter((c) => c[0] === "sftp_list").length;
+    const before = lists();
+    let ev!: KeyboardEvent;
+    await act(async () => { ev = new KeyboardEvent("keydown", { key: "F5", bubbles: true, cancelable: true }); window.dispatchEvent(ev); });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(lists()).toBe(before + 1);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true })); });
+    expect(lists()).toBe(before + 2);
+  });
+
   it("Ctrl+F focuses the Filter box instead of the web view's find, and Esc clears it", async () => {
     fakeServer();
     await show();

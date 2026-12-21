@@ -17,6 +17,7 @@ import { RemoteTrashSheet } from "./RemoteTrashSheet";
 import type { EntryDrag, EntryDrop } from "./useEntryDnd";
 import { RemoteTransfers } from "./RemoteTransfers";
 import { toast } from "../../lib/toast";
+import { isReloadKey } from "../../lib/blockReload";
 import { getFilesPrefs, setFilesPrefs, type FilesView, type GridSize } from "../../lib/filesPrefs";
 import { getFileName, joinPath } from "../../lib/pathUtils";
 import type { SshTarget } from "../../lib/sshConnect";
@@ -168,6 +169,19 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [phase, active, viewing, locked]);
+
+  // F5 and Ctrl+R reload this folder (the window itself never reloads: see lib/blockReload). Not while a dialog is
+  // open, an open file's editor has the focus, or the panel is behind the lock curtain.
+  useEffect(() => {
+    if (phase !== "ready" || !active || viewing || locked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isReloadKey(e) || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      void load(pathRef.current);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [phase, active, viewing, locked, load, pathRef]);
 
   // ── what is shown ────────────────────────────────────────────────────────────
 
