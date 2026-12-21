@@ -383,6 +383,52 @@ describe("RemoteFilesPanel", () => {
     expect(names()).toEqual(["app.log"]);
   });
 
+  it("has a folder tree: open it, see the sub-folders, click one to go there", async () => {
+    fakeServer();
+    await show();
+    expect(document.querySelector("[data-testid='remote-tree']")).toBeNull();
+    await click(button("Show folders"));
+    const tree = document.querySelector("[data-testid='remote-tree']")!;
+    expect(tree.textContent).toContain("projects");
+    await click(tree.querySelector("[data-tree-path='/home/alice/projects']")!);
+    expect(invoke).toHaveBeenCalledWith("sftp_list", expect.objectContaining({ path: "/home/alice/projects" }));
+    expect(names()).toEqual(["app.log"]);
+    await click(button("Hide folders"));
+    expect(document.querySelector("[data-testid='remote-tree']")).toBeNull();
+  });
+
+  it("has checkboxes: one per row to add or remove it, and one in the header for all", async () => {
+    fakeServer();
+    await show();
+    const box = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label='${label}']`)!;
+    const picked = () => rows().filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.name);
+    await click(box("Select projects"));
+    await click(box("Select notes.txt"));
+    expect(picked()).toEqual(["projects", "notes.txt"]);   // a checkbox adds without clearing
+    await click(box("Select projects"));
+    expect(picked()).toEqual(["notes.txt"]);
+    await click(box("Select all"));
+    expect(picked()).toEqual(["projects", "notes.txt"]);
+    await click(box("Select all"));
+    expect(picked()).toEqual([]);
+  });
+
+  it("this PC's pane: Ctrl+A and the arrow keys select, like the server's list", async () => {
+    fakeServer();
+    await show();
+    await click(button("Show this PC beside the server"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const grid = document.querySelector<HTMLElement>("[aria-label='Files on this PC']")!;
+    const key = async (k: string, init: KeyboardEventInit = {}) => { await act(async () => { grid.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); }); };
+    const picked = () => [...grid.querySelectorAll<HTMLElement>("[role=row]")].filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.localName);
+    await key("a", { ctrlKey: true });
+    expect(picked()).toEqual(["site", "a.txt"]);
+    await key("Home");
+    expect(picked()).toEqual(["site"]);
+    await key("ArrowDown", { shiftKey: true });
+    expect(picked()).toEqual(["site", "a.txt"]);
+  });
+
   it("copies an item and pastes a copy: into another folder, and into the same one with a free name", async () => {
     fakeServer();
     await show();

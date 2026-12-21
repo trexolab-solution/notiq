@@ -37,6 +37,7 @@ import { useSftpSession } from "./panel/useSftpSession";
 import { useTransfers, type ConflictMemo } from "./panel/useTransfers";
 import { RemoteListSkeleton, useDelayed } from "./RemoteSkeleton";
 import { LocalPane } from "./LocalPane";
+import { RemoteTree } from "./RemoteTree";
 import { formatBytes } from "../../lib/vaultBackup";
 import { joinLocal, planSync, remoteLister, type SyncPlan } from "../../lib/localFiles";
 import type { MoveChoice, Prompt } from "./panel/types";
@@ -127,12 +128,20 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const [trashTick, setTrashTick] = useState(0);
   /** The items being dragged (to move them into a folder). */
   const [dragNames, setDragNames] = useState<string[] | null>(null);
+  /** The folder tree beside the list (remembered). */
+  const [tree, setTreeState] = useState(() => { try { return localStorage.getItem("pref:filesTree") === "1"; } catch { return false; } });
+  const setTree = (v: boolean) => { setTreeState(v); try { localStorage.setItem("pref:filesTree", v ? "1" : "0"); } catch { /* storage unavailable */ } };
+  /** Where the pointer was last seen while dragging (to tell whether an item was dropped on this PC's pane). */
+  const lastPointer = useRef({ x: 0, y: 0 });
   /** Ctrl or Alt is held while dragging: the drop copies instead of moving. */
   const copyKey = useRef(false);
   const [dragCopy, setDragCopy] = useState(false);
   useEffect(() => {
     if (!dragNames) return;
-    const on = (e: KeyboardEvent | PointerEvent) => { copyKey.current = e.ctrlKey || e.altKey; setDragCopy(copyKey.current); };
+    const on = (e: KeyboardEvent | PointerEvent) => {
+      copyKey.current = e.ctrlKey || e.altKey; setDragCopy(copyKey.current);
+      if ("clientX" in e) lastPointer.current = { x: e.clientX, y: e.clientY };
+    };
     window.addEventListener("keydown", on); window.addEventListener("keyup", on); window.addEventListener("pointermove", on);
     return () => { window.removeEventListener("keydown", on); window.removeEventListener("keyup", on); window.removeEventListener("pointermove", on); };
   }, [dragNames]);
@@ -195,6 +204,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   // ── what is shown ────────────────────────────────────────────────────────────
 
   const shown = useMemo(() => sortEntries(visibleEntries(entries, filter, showHidden), sort), [entries, filter, showHidden, sort]);
+  /** The open folder's sub-folders, for the tree. */
+  const here = useMemo(() => entries.filter((e) => e.kind === "dir" && (showHidden || !e.name.startsWith("."))).map((e) => e.name), [entries, showHidden]);
   const picked = useMemo(() => shown.filter((e) => selected.has(e.name)), [shown, selected]);
   const pickedFiles = picked.filter((e) => e.kind !== "other");
   const ready = phase === "ready";
@@ -538,6 +549,15 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     const copying = copyKey.current;
     setDragNames(null);
     setDragCopy(false);
+    // Dropped on this PC's pane (two-pane view): downloaded into its open folder, or into the folder row it is over.
+    const local = names && document.elementsFromPoint(lastPointer.current.x, lastPointer.current.y).find((n) => n.closest("[data-local-pane]"));
+    if (names && local) {
+      const pane = local.closest<HTMLElement>("[data-local-pane]")!;
+      const row = local.closest<HTMLElement>("[data-local-kind='dir']");
+      const base = pane.dataset.localDir ?? "";
+      const into = base ? (row?.dataset.localName ? joinLocal(base, row.dataset.localName) : base) : "";
+      if (into) { void download(shown.filter((x) => names.includes(x.name)), into); return; }
+    }
     const dest = (e.over?.data.current as EntryDrop | undefined)?.dest;
     if (!names || !dest || dest === pathRef.current) return;
     const movable = names.filter((n) => joinRemote(pathRef.current, n) !== dest);
@@ -661,18 +681,21 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                                       onRename={() => setPrompt({ kind: "rename", entry: picked[0] })}
                                       onPermissions={() => setPrompt({ kind: "perms", entry: picked[0] })}
                                       onDelete={() => askDelete(picked)} onToggleHidden={() => setShowHidden((v) => !v)}
-                                      onView={setView} onPopOut={onPopOut} dual={dual} onToggleDual={() => setDual(!dual)}
+                                      onView={setView} onPopOut={onPopOut} dual={dual} tree={tree} onToggleTree={() => setTree(!tree)} onToggleDual={() => setDual(!dual)}
                                       onOpenTerminal={onOpenTerminal && (() => onOpenTerminal({ path: target.path, auth: target.auth, title }))} />
 
                 {/* While an action runs the list is dimmed (still scrollable); a second action is ignored until it ends. */}
-                <div className={`flex flex-col flex-1 min-h-0 transition-opacity duration-150 ${working && !pendingDel.size ? "opacity-55" : ""}`} aria-busy={!!working} data-testid="remote-list">
+                <div className="flex flex-1 min-w-0 min-h-0">
+                {tree && ready && <RemoteTree session={sid.current} current={path} here={here} showHidden={showHidden} onNavigate={navigate} />}
+                <div className={`flex flex-col flex-1 min-w-0 min-h-0 transition-opacity duration-150 ${working && !pendingDel.size ? "opacity-55" : ""}`} aria-busy={!!working} data-testid="remote-list">
                 {showSkeleton ? <RemoteListSkeleton view={view === "grid" ? "grid" : "list"} size={gridSize} /> : view === "grid" ? (
                   <RemoteFileGrid entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} size={gridSize} onSize={setGridSize} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                   onSelect={(n, m) => (n === "" ? setSelected(new Set()) : select(n, m))} empty={emptyText} />
                 ) : (
-                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
+                  <RemoteFileTable entries={shown} dir={path} selected={selected} sort={sort} onSort={sortBy} onSelect={select} onSelectAll={(all) => setSelected(all ? new Set(shown.map((x) => x.name)) : new Set())} onOpen={openEntry} onMenu={openMenu} onMarquee={marquee} dragNames={dragNames} pending={pendingDel} flash={flash}
                                    empty={emptyText} />
                 )}
+                </div>
                 </div>
                 <DragOverlay dropAnimation={null}>
                   {dragNames && (

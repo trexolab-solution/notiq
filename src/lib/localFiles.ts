@@ -10,6 +10,8 @@ export interface LocalEntry { name: string; kind: "dir" | "file" | "other"; size
 export interface LocalListing { path: string; parent: string | null; entries: LocalEntry[] }
 
 export const localList = (path: string) => invoke<LocalListing>("local_list", { path });
+/** Moves (or copies) items, given as full paths, into a folder on this PC. Nothing is replaced. */
+export const localTransfer = (items: string[], dest: string, copy: boolean) => invoke<void>("local_transfer", { items, dest, copy });
 export const localRoots = () => invoke<string[]>("local_roots");
 export const localHome = () => invoke<string>("local_home");
 

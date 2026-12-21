@@ -1,6 +1,6 @@
-//! This computer's folders, for the file manager's two-pane view (this PC beside the server). Read-only: names,
-//! kinds, sizes and modified times of one folder, the home folder, and the drives on Windows. Uploads and downloads
-//! go through the SFTP commands.
+//! This computer's folders, for the file manager's two-pane view (this PC beside the server): names, kinds, sizes and
+//! modified times of one folder, the home folder, and the drives on Windows, and moving or copying items between its
+//! folders (dragging inside the pane). Uploads and downloads go through the SFTP commands.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -77,6 +77,44 @@ pub async fn local_list(path: String) -> Result<LocalListing, String> {
     tauri::async_runtime::spawn_blocking(move || list(Path::new(&path))).await.map_err(|e| e.to_string())?
 }
 
+/// Copies a file, or a folder with everything in it.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir(to)?;
+        for e in std::fs::read_dir(from)? { let e = e?; copy_tree(&e.path(), &to.join(e.file_name()))?; }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// Moves (or, with `copy`, copies) each of `items` (full paths) into the folder `dest`. Nothing is replaced: a name
+/// that is already taken there stops with an error, and a folder can't go into itself. Items done before an error stay done.
+fn transfer(items: &[String], dest: &Path, copy: bool) -> Result<(), String> {
+    if !dest.is_dir() { return Err("That folder doesn't exist.".into()); }
+    for item in items {
+        let from = Path::new(item);
+        let name = from.file_name().ok_or("That item has no name.")?;
+        let to = dest.join(name);
+        let shown = name.to_string_lossy();
+        if to == from { continue; }
+        if to.exists() { return Err(format!("\u{201c}{shown}\u{201d} already exists in that folder.")); }
+        if from.is_dir() && to.starts_with(from) { return Err(format!("\u{201c}{shown}\u{201d} can't go into itself.")); }
+        let done = if copy { copy_tree(from, &to) } else {
+            // A rename fails across drives; then copy, and remove the original only after the copy worked.
+            std::fs::rename(from, &to).or_else(|_| copy_tree(from, &to).and_then(|_| if from.is_dir() { std::fs::remove_dir_all(from) } else { std::fs::remove_file(from) }))
+        };
+        done.map_err(|e| format!("Couldn't {} \u{201c}{shown}\u{201d}: {e}", if copy { "copy" } else { "move" }))?;
+    }
+    Ok(())
+}
+
+/// Moves or copies items (full paths) into a folder on this PC.
+#[tauri::command]
+pub async fn local_transfer(items: Vec<String>, dest: String, copy: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || transfer(&items, Path::new(&dest), copy)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn local_roots() -> Vec<String> { roots() }
 
@@ -86,6 +124,35 @@ pub fn local_home() -> String { home().to_string_lossy().into_owned() }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp(tag: &str) -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let d = std::env::temp_dir().join(format!("notiq-local-{tag}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn moves_and_copies_files_and_folders_but_never_replaces() {
+        let root = temp("xfer");
+        let (a, b) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(a.join("dir/inner")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("f.txt"), "x").unwrap();
+        std::fs::write(a.join("dir/inner/g.txt"), "y").unwrap();
+        let items = vec![a.join("f.txt").to_string_lossy().into_owned(), a.join("dir").to_string_lossy().into_owned()];
+        transfer(&items, &b, true).unwrap();
+        assert!(a.join("f.txt").exists() && b.join("f.txt").exists() && b.join("dir/inner/g.txt").exists());
+        let again = transfer(&items, &b, true).unwrap_err();
+        assert!(again.contains("already exists"));
+        std::fs::remove_dir_all(&b).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        transfer(&items, &b, false).unwrap();
+        assert!(!a.join("f.txt").exists() && !a.join("dir").exists() && b.join("dir/inner/g.txt").exists());
+        let into_self = transfer(&[b.join("dir").to_string_lossy().into_owned()], &b.join("dir/inner"), false).unwrap_err();
+        assert!(into_self.contains("into itself"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn lists_a_folder_with_kinds_sizes_and_hidden_names() {

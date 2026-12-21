@@ -7,7 +7,7 @@ import { MARQUEE_CLASS, useMarquee, type MarqueeBox } from "./useMarquee";
 
 export type { MarqueeBox };
 
-const COLUMNS = "grid-cols-[minmax(0,1fr)_88px_150px_88px]";
+const COLUMNS = "grid-cols-[28px_minmax(0,1fr)_88px_150px_88px]";
 
 interface Props {
   entries: RemoteEntry[];
@@ -18,6 +18,8 @@ interface Props {
   onSort: (key: SortKey) => void;
   /** Click on a row: `mode` says whether Ctrl/Cmd (toggle) or Shift (range) was held. */
   onSelect: (name: string, mode: "single" | "toggle" | "range") => void;
+  /** The header checkbox: select every item (`true`) or none. */
+  onSelectAll?: (all: boolean) => void;
   onOpen: (entry: RemoteEntry) => void;
   /** Right-click on a row (`entry`) or on the empty space below the rows (`null`), at screen position x, y. */
   onMenu: (entry: RemoteEntry | null, x: number, y: number) => void;
@@ -66,6 +68,10 @@ function Row({ e, dir, on, dim, gone, fresh, onSelect, onOpen, onMenu }: {
          className={`rf-cols grid ${COLUMNS} items-center h-8 text-sm cursor-default select-none ${gone ? "rf-pending" : fresh ? "rf-flash" : ""} ${dnd.dragging || dim ? "opacity-40" : ""} ${dnd.over
            ? "bg-[var(--color-primary)]/20 ring-1 ring-inset ring-[var(--color-primary)]"
            : on ? "bg-[var(--color-primary)]/15 text-[var(--color-text)]" : "hover:bg-[var(--color-bg-tertiary)]"}`}>
+      <div role="gridcell" className="grid place-items-center">
+        <input type="checkbox" checked={on} aria-label={`Select ${e.name}`} tabIndex={-1} className="cursor-pointer accent-[var(--color-primary)]"
+               onPointerDown={(ev) => ev.stopPropagation()} onClick={(ev) => { ev.stopPropagation(); onSelect(e.name, "toggle"); }} onChange={() => {}} />
+      </div>
       <div role="gridcell" className="flex items-center gap-2 px-2 min-w-0">
         <span className={e.kind === "dir" ? "text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}><Glyph e={e} /></span>
         <span className="rf-name truncate">{e.name}</span>
@@ -82,7 +88,7 @@ function Row({ e, dir, on, dim, gone, fresh, onSelect, onOpen, onMenu }: {
 }
 
 /** The folder's listing: name, size, modified, permissions; click selects, double-click opens, drag moves. */
-export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect, onOpen, onMenu, onMarquee, dragNames, pending, flash, empty }: Props) {
+export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect, onSelectAll, onOpen, onMenu, onMarquee, dragNames, pending, flash, empty }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -91,6 +97,12 @@ export function RemoteFileTable({ entries, dir, selected, sort, onSort, onSelect
   return (
     <div role="grid" aria-label="Remote files" aria-multiselectable className="flex flex-col min-h-0 flex-1">
       <div role="row" className={`rf-cols rf-head grid ${COLUMNS} items-center h-7 shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)] border-b border-[var(--color-border)]`}>
+        <div role="columnheader" className="grid place-items-center">
+          <input type="checkbox" aria-label="Select all" tabIndex={-1} className="cursor-pointer accent-[var(--color-primary)]"
+                 checked={entries.length > 0 && entries.every((e) => selected.has(e.name))}
+                 ref={(el) => { if (el) el.indeterminate = selected.size > 0 && !entries.every((e) => selected.has(e.name)); }}
+                 onChange={(ev) => onSelectAll?.(ev.target.checked)} />
+        </div>
         <Header label="Name" k="name" sort={sort} onSort={onSort} />
         <Header label="Size" k="size" sort={sort} onSort={onSort} right />
         <Header label="Modified" k="mtime" sort={sort} onSort={onSort} />

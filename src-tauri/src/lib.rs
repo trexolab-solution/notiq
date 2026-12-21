@@ -906,6 +906,7 @@ pub fn run() {
         sftp_client::sftp_download,
         sftp_client::sftp_download_zip,
         local_list::local_list,
+        local_list::local_transfer,
         local_list::local_roots,
         local_list::local_home,
         sftp_client::sftp_upload,
