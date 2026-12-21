@@ -46,6 +46,7 @@ function fakeServer() {
       case "sftp_download": return 2048;
       case "sftp_upload": return 7;
       case "sftp_move": return args.to;
+      case "sftp_copy": return args.to;
       case "clipboard_files": return osClipboard;
       case "clipboard_stash": return `C:/Temp/notiq-paste/abc/${args.name}`;
       case "sftp_read": return { data: btoa("hello"), mtime: 1_700_000_000 };
@@ -380,6 +381,39 @@ describe("RemoteFilesPanel", () => {
     expect(button("Forward").disabled).toBe(false);
     await click(button("Forward"));
     expect(names()).toEqual(["app.log"]);
+  });
+
+  it("copies an item and pastes a copy: into another folder, and into the same one with a free name", async () => {
+    fakeServer();
+    await show();
+    await click(rows()[1]);                       // notes.txt
+    await click(button("Copy"));
+    await click(button("Paste"));                 // same folder: the server picks "notes (2).txt"
+    expect(invoke).toHaveBeenCalledWith("sftp_copy", expect.objectContaining({ from: "/home/alice/notes.txt", to: "/home/alice/notes.txt", onConflict: "keep_both" }));
+    await act(async () => { rows()[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    await click(button("Paste"));                 // the copy stays marked
+    expect(invoke).toHaveBeenCalledWith("sftp_copy", expect.objectContaining({ from: "/home/alice/notes.txt", to: "/home/alice/projects/notes.txt", onConflict: "fail" }));
+    expect(invoke).not.toHaveBeenCalledWith("sftp_move", expect.anything());
+  });
+
+  it("Ctrl+C copies the selection, and the arrow keys, Shift and Home/End move it", async () => {
+    fakeServer();
+    await show();
+    const root = document.querySelector<HTMLElement>("[data-testid='remote-files']")!;
+    const key = async (k: string, init: KeyboardEventInit = {}) => { await act(async () => { root.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); }); };
+    const picked = () => rows().filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.name);
+    await click(rows()[0]);
+    await key("ArrowDown");
+    expect(picked()).toEqual([names()[1]]);
+    await key("ArrowUp", { shiftKey: true });
+    expect(picked()).toEqual([names()[0], names()[1]]); // Shift extends from where the arrows started
+    await key("End");
+    expect(picked()).toEqual([names()[names().length - 1]]);
+    await key("Home");
+    expect(picked()).toEqual([names()[0]]);
+    await key("c", { ctrlKey: true });
+    await click(button("Paste"));
+    expect(invoke).toHaveBeenCalledWith("sftp_copy", expect.objectContaining({ from: `/home/alice/${names()[0]}` }));
   });
 
   it("cuts an item and pastes it into another folder (a move)", async () => {

@@ -23,7 +23,7 @@ import { getFileName, joinPath } from "../../lib/pathUtils";
 import type { SshTarget } from "../../lib/sshConnect";
 import {
   archiveStem, archiveTarget, type ArchiveTools, clipboardFiles, clipboardStash, defaultArchiveName, joinRemote, parentRemote, sftpArchiveTools, sftpCancel, sftpCompress, sftpDownload, sftpDownloadZip, zipDownloadName, sftpErrorMessage, sftpExtract,
-  sftpChmod, sftpMkdir, sftpMove, sftpRemove, sftpRename, sftpTrash, sftpTrashList, sftpUpload, sftpWrite, sortEntries, visibleEntries, isConnectionError, SFTP_EXISTS, SFTP_TRASH_FAILED,
+  sftpChmod, sftpCopy, sftpMkdir, sftpMove, sftpRemove, sftpRename, sftpTrash, sftpTrashList, sftpUpload, sftpWrite, sortEntries, visibleEntries, isConnectionError, SFTP_EXISTS, SFTP_TRASH_FAILED,
   type RemoteEntry, type SortKey, type SortState,
 } from "../../lib/sftp";
 import { deleteMessage, deleteTitle } from "./panel/deleteText";
@@ -119,7 +119,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const [viewing, setViewing] = useState<{ entry: RemoteEntry; dir: string } | null>(null);
   const { copy } = useCopyToClipboard();
   /** Items cut for moving: where they are and their names. */
-  const [clip, setClip] = useState<{ dir: string; names: string[]; /** What the system clipboard held when these were cut. */ osSig: string } | null>(null);
+  const [clip, setClip] = useState<{ dir: string; names: string[]; /** Cut moves them on paste; copy leaves them and pastes a copy. */ mode: "cut" | "copy"; /** What the system clipboard held when these were cut. */ osSig: string } | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   /** What a running action (delete, move, rename…) is doing, for the status bar; empty when idle. */
   const [working, setWorking] = useState("");
@@ -127,6 +127,15 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const [trashTick, setTrashTick] = useState(0);
   /** The items being dragged (to move them into a folder). */
   const [dragNames, setDragNames] = useState<string[] | null>(null);
+  /** Ctrl or Alt is held while dragging: the drop copies instead of moving. */
+  const copyKey = useRef(false);
+  const [dragCopy, setDragCopy] = useState(false);
+  useEffect(() => {
+    if (!dragNames) return;
+    const on = (e: KeyboardEvent | PointerEvent) => { copyKey.current = e.ctrlKey || e.altKey; setDragCopy(copyKey.current); };
+    window.addEventListener("keydown", on); window.addEventListener("keyup", on); window.addEventListener("pointermove", on);
+    return () => { window.removeEventListener("keydown", on); window.removeEventListener("keyup", on); window.removeEventListener("pointermove", on); };
+  }, [dragNames]);
   /** This PC beside the server, and what a "Sync to server" would upload (asked before it starts). */
   const [dual, setDualState] = useState(() => getFilesPrefs().dualPane);
   const setDual = (v: boolean) => { setDualState(v); setFilesPrefs({ dualPane: v }); };
@@ -217,7 +226,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     anchor.current = names[0] ?? null;
     setSelected(new Set(additive ? [...base, ...names] : names));
   };
+  /** The item the arrow keys move from: the one last clicked or reached by a key. */
+  const cursor = useRef<string | null>(null);
   const select = (name: string, mode: "single" | "toggle" | "range") => {
+    cursor.current = name;
     if (mode === "range" && anchor.current) {
       const a = shown.findIndex((e) => e.name === anchor.current), b = shown.findIndex((e) => e.name === name);
       if (a >= 0 && b >= 0) { setSelected(new Set(shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((e) => e.name))); return; }
@@ -227,6 +239,21 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       if (mode === "toggle") { const n = new Set(prev); if (n.has(name)) n.delete(name); else n.add(name); return n; }
       return new Set([name]);
     });
+  };
+
+  /** Arrow keys, Home and End move the selection (with Shift they extend it), like a file explorer. */
+  const moveCursor = (e: React.KeyboardEvent): boolean => {
+    const k = e.key;
+    const next = k === "ArrowDown" || (view === "grid" && k === "ArrowRight");
+    const prev = k === "ArrowUp" || (view === "grid" && k === "ArrowLeft");
+    if (!(next || prev || k === "Home" || k === "End") || e.altKey || e.ctrlKey || e.metaKey || !shown.length) return false;
+    const at = shown.findIndex((x) => x.name === (cursor.current ?? picked[picked.length - 1]?.name));
+    const i = k === "Home" ? 0 : k === "End" ? shown.length - 1
+      : next ? (at < 0 ? 0 : Math.min(at + 1, shown.length - 1)) : (at < 0 ? shown.length - 1 : Math.max(at - 1, 0));
+    const name = shown[i].name;
+    select(name, e.shiftKey ? "range" : "single");
+    rootEl.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "nearest" });
+    return true;
   };
 
   const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: false }));
@@ -414,16 +441,42 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       }
     }
   }, `Moved ${names.length === 1 ? `\u201c${names[0]}\u201d` : `${names.length} items`}`, `Moving ${names.length === 1 ? `“${names[0]}”` : `${names.length} items`}…`).then(() => { if (getFilesPrefs().useTrash) void refreshTrash(); }); // a replaced item went to the Trash
-  /** Cut marks items for moving; paste (in another folder) moves them there. */
-  const cut = async (list: RemoteEntry[]) => {
+  /** Copies items into `dest` on the server (`from` may be `dest` itself: the copy then gets a free name, `a (2).txt`). */
+  const copyTo = (names: string[], from: string, dest: string) => act(async () => {
+    let remembered: MoveChoice["choice"] | null = null;
+    for (let i = 0; i < names.length; i++) {
+      const n = names[i], src = joinRemote(from, n), dst = joinRemote(dest, n);
+      let policy: "fail" | "replace" | "keep_both" = from === dest ? "keep_both" : "fail";
+      for (;;) {
+        try { await sftpCopy(sid.current, src, dst, policy, getFilesPrefs().useTrash); break; }
+        catch (e) {
+          if (sftpErrorMessage(e) !== SFTP_EXISTS) throw e;
+          const c: MoveChoice = remembered ? { choice: remembered, all: true } : await askMoveConflict(n, names.length - i > 1);
+          if (c.all) remembered = c.choice;
+          if (c.choice === "skip") break;
+          policy = c.choice;
+        }
+      }
+    }
+  }, `Copied ${names.length === 1 ? `\u201c${names[0]}\u201d` : `${names.length} items`}`, `Copying ${names.length === 1 ? `“${names[0]}”` : `${names.length} items`}…`).then(() => { if (getFilesPrefs().useTrash) void refreshTrash(); });
+  /** Cut marks items for moving; paste (in another folder) moves them there. Copy marks them; paste puts a copy there. */
+  const mark = async (list: RemoteEntry[], mode: "cut" | "copy") => {
     if (!list.length) return;
-    setClip({ dir: pathRef.current, names: list.map((e) => e.name), osSig: (await osFiles()).join("\n") });
+    setClip({ dir: pathRef.current, names: list.map((e) => e.name), mode, osSig: (await osFiles()).join("\n") });
   };
+  const cut = (list: RemoteEntry[]) => mark(list, "cut");
+  const copyItems = (list: RemoteEntry[]) => mark(list, "copy");
   /** Paste: files copied in the system's file explorer are uploaded into `dest`; otherwise items cut here are moved into it. */
   const paste = async (dest: string, pasted: File[] = []) => {
     const os = await osFiles();
     if (lockedRef.current) return;
     if (os.length && os.join("\n") !== clip?.osSig) { void upload(os, dest); return; }
+    if (clip?.mode === "copy") {
+      // A copy stays marked, so it can be pasted into several folders.
+      const c = clip;
+      void copyTo(c.names, c.dir, dest).then(() => { if (pathRef.current === dest) void load(dest).then(() => flashItems(c.names)); });
+      return;
+    }
     if (clip && clip.dir !== dest) {
       const c = clip; setClip(null);
       void moveTo(c.names, c.dir, dest).then(() => { if (pathRef.current === dest) flashItems(c.names); });
@@ -438,7 +491,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       } catch (e) { toast.error(typeof e === "string" ? e : "Couldn't paste that."); }
       return;
     }
-    toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy files in File Explorer, copy an image, or cut items here first.");
+    toast.info(clip ? "Those items are already in this folder." : "Nothing to paste. Copy or cut items here first, or copy files in File Explorer.");
   };
   /** "Sync to server": compare this PC's folder with the open one, then ask before uploading what is new or changed. */
   const startSync = async (localDir: string) => {
@@ -475,16 +528,23 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
 
   const onDragStart = (e: DragStartEvent) => {
     const name = (e.active.data.current as EntryDrag).name;
+    const a = e.activatorEvent as PointerEvent | undefined;
+    copyKey.current = !!(a && (a.ctrlKey || a.altKey)); setDragCopy(copyKey.current);
     if (selected.has(name)) setDragNames(picked.map((x) => x.name));
     else { select(name, "single"); setDragNames([name]); }
   };
   const onDragEnd = (e: DragEndEvent) => {
     const names = dragNames;
+    const copying = copyKey.current;
     setDragNames(null);
+    setDragCopy(false);
     const dest = (e.over?.data.current as EntryDrop | undefined)?.dest;
     if (!names || !dest || dest === pathRef.current) return;
     const movable = names.filter((n) => joinRemote(pathRef.current, n) !== dest);
-    if (movable.length) void moveTo(movable, pathRef.current, dest);
+    if (!movable.length) return;
+    // Ctrl (Option on a Mac) held when you let go copies instead of moving, like VS Code's explorer.
+    if (copying) void copyTo(movable, pathRef.current, dest).then(() => { void load(pathRef.current); });
+    else void moveTo(movable, pathRef.current, dest);
   };
 
   /**
@@ -539,6 +599,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); goForward(); }
     else if (e.key === "Backspace" || (e.altKey && e.key === "ArrowUp")) { e.preventDefault(); goUp(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x" && picked.length) { e.preventDefault(); cut(picked); }
+    else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "c" && picked.length) { e.preventDefault(); void copyItems(picked); }
+    else if (moveCursor(e)) e.preventDefault();
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(shown.map((x) => x.name))); }
   };
 
@@ -549,7 +611,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
       : "Nothing matches the filter.";
   const count = entries.length;
   const status = !ready ? "" : working ? working : loading ? "Loading…"
-    : `${count} item${count === 1 ? "" : "s"}${picked.length ? ` · ${picked.length} selected` : ""}${clip ? ` · ${clip.names.length} cut` : ""}`;
+    : `${count} item${count === 1 ? "" : "s"}${picked.length ? ` · ${picked.length} selected` : ""}${clip ? ` · ${clip.names.length} ${clip.mode === "copy" ? "copied" : "cut"}` : ""}`;
 
   const running = transfers.filter((t) => t.state === "running").length;
   const curtainNote = replace || moveConflict ? "A transfer is waiting for your answer. Unlock to give it."
@@ -595,7 +657,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                                       onUpload={() => void chooseUpload()} onUploadFolder={() => void chooseUploadFolder()}
                                       onDownload={() => void download(pickedFiles)}
                                       onNewFolder={() => setPrompt({ kind: "folder" })} onNewFile={() => setPrompt({ kind: "file" })}
-                                      onCut={() => void cut(picked)} onPaste={() => void paste(path)}
+                                      onCut={() => void cut(picked)} onCopy={() => void copyItems(picked)} onPaste={() => void paste(path)}
                                       onRename={() => setPrompt({ kind: "rename", entry: picked[0] })}
                                       onPermissions={() => setPrompt({ kind: "perms", entry: picked[0] })}
                                       onDelete={() => askDelete(picked)} onToggleHidden={() => setShowHidden((v) => !v)}
@@ -617,7 +679,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
                     <div className="relative">
                       {dragNames.length > 1 && <span aria-hidden className="absolute inset-0 translate-x-1 translate-y-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]" />}
                       <div className="relative px-2.5 py-1.5 rounded-md text-sm shadow-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-[var(--color-text)] whitespace-nowrap">
-                        {dragNames.length === 1 ? dragNames[0] : `${dragNames.length} items`}
+                        {dragCopy ? "Copy " : ""}{dragNames.length === 1 ? dragNames[0] : `${dragNames.length} items`}
                       </div>
                     </div>
                   )}
@@ -647,7 +709,7 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
 
       {!locked && <>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={remoteMenuItems(menu.entry, {
-        path, selected, picked, trashOn, chooseUpload, chooseUploadFolder, setPrompt, paste, load, copy: copyText, setShowTrash, openEntry, download, cut,
+        path, selected, picked, trashOn, chooseUpload, chooseUploadFolder, setPrompt, paste, load, copy: copyText, setShowTrash, openEntry, download, cut, copyItems,
         askDelete, askDeleteForever, showProperties: (items) => setPrompt({ kind: "props", items }),
         tools, compress: (list) => setPrompt({ kind: "compress", items: list }), extractHere: (e) => void extract(e, "here"), extractToFolder: (e) => void extract(e, "folder"),
       })} onClose={() => setMenu(null)} label={menu.entry ? `Actions for ${menu.entry.name}` : "Folder actions"} />}

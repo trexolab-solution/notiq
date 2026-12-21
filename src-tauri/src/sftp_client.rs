@@ -78,6 +78,11 @@ impl OnConflict {
     }
 }
 
+/// The shell command that copies `from` to `to` (a folder with everything in it, keeping times and permissions).
+fn copy_script(from: &str, to: &str) -> String {
+    format!("cp -a -- {} {}", archive::quote(from), archive::quote(to))
+}
+
 /// `name (2).ext` for `n = 2`: the number goes before the extension (a leading dot isn't one).
 fn numbered(name: &str, n: u32) -> String {
     match name.rfind('.') {
@@ -847,6 +852,13 @@ impl Sftp {
         let from = from.trim_end_matches('/');
         let to = to.trim_end_matches('/');
         if to == from || to.starts_with(&format!("{from}/")) { return Err("A folder can't be moved into itself.".into()); }
+        let target = self.free_target(to, on, use_trash).await?;
+        self.sftp.rename(from, target.as_str()).await.map_err(nice)?;
+        Ok(target)
+    }
+
+    /// Where an item headed for `to` goes: `to` itself when it is free, else what `on` decides (see [`OnConflict`]).
+    async fn free_target(&self, to: &str, on: OnConflict, use_trash: bool) -> Result<String, String> {
         let mut target = to.to_string();
         if self.sftp.try_exists(to).await.unwrap_or(false) {
             match on {
@@ -866,7 +878,26 @@ impl Sftp {
                 }
             }
         }
-        self.sftp.rename(from, target.as_str()).await.map_err(nice)?;
+        Ok(target)
+    }
+
+    /// Copies `from` (a file or a whole folder) to `to` on the server, with the server's own `cp`, so nothing travels
+    /// through this PC. A taken name is handled like a move does ([`OnConflict`]); pasting into the same folder with
+    /// `KeepBoth` makes `name (2).ext`. Returns where the copy is.
+    pub async fn copy_item(&self, from: &str, to: &str, on: OnConflict, use_trash: bool) -> Result<String, String> {
+        let from = from.trim_end_matches('/');
+        let to = to.trim_end_matches('/');
+        if to.starts_with(&format!("{from}/")) { return Err("A folder can't be copied into itself.".into()); }
+        if to == from && on == OnConflict::Replace { return Err("An item can't replace itself.".into()); }
+        let target = self.free_target(to, on, use_trash).await?;
+        let script = copy_script(from, &target);
+        let never = AtomicBool::new(false);
+        let (code, out) = self.run_script(&script, &never).await
+            .map_err(|e| if e.starts_with("The server doesn't allow") { "The server doesn't allow running commands, so it can't copy here.".to_string() } else { e })?;
+        if code != 0 {
+            let why = out.trim();
+            return Err(if why.is_empty() { "The server couldn't copy it.".into() } else { format!("The server couldn't copy it: {why}") });
+        }
         Ok(target)
     }
 
@@ -1192,6 +1223,13 @@ mod commands {
         }).await
     }
 
+    /// Copies an item on the server; `on_conflict` as for a move. Returns the path of the copy.
+    #[tauri::command]
+    pub async fn sftp_copy(id: u32, from: String, to: String, on_conflict: String, use_trash: bool, state: State<'_, SftpState>) -> Result<String, String> {
+        let on = OnConflict::parse(&on_conflict).ok_or("Unknown conflict choice.")?;
+        state.session(id)?.copy_item(&from, &to, on, use_trash).await
+    }
+
     /// Moves an item; `on_conflict`: `fail`, `replace` or `keep_both`. Returns the path it ended up at.
     #[tauri::command]
     pub async fn sftp_move(id: u32, from: String, to: String, on_conflict: String, use_trash: bool, state: State<'_, SftpState>) -> Result<String, String> {
@@ -1357,6 +1395,11 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_copy_command_quotes_both_paths_and_keeps_a_folder_whole() {
+        assert_eq!(copy_script("/home/a b/it's", "/home/x/it's (2)"), r"cp -a -- '/home/a b/it'\''s' '/home/x/it'\''s (2)'");
     }
 
     struct Fixture { port: u16, fp: String, root: PathBuf }

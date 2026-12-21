@@ -22,6 +22,8 @@ export interface RemoteMenuActions {
   openEntry: (e: RemoteEntry) => void;
   download: (items: RemoteEntry[]) => Promise<void>;
   cut: (list: RemoteEntry[]) => unknown;
+  /** Marks items for copying; paste puts a copy in the folder you open. */
+  copyItems: (list: RemoteEntry[]) => unknown;
   askDelete: (list: RemoteEntry[]) => void;
   askDeleteForever: (list: RemoteEntry[]) => void;
   /** Opens Properties for these items (the open folder itself when given its own path and no entry). */
@@ -80,6 +82,7 @@ export function remoteMenuItems(entry: RemoteEntry | null, a: RemoteMenuActions)
     ],
     [
       { type: "item", label: "Cut", icon: <Scissors size={13} />, shortcut: "Ctrl+X", onClick: () => a.cut(group) },
+      { type: "item", label: "Copy", icon: <Copy size={13} />, shortcut: "Ctrl+C", onClick: () => a.copyItems(group) },
       ...(folder ? [{ type: "item" as const, label: "Paste into folder", icon: <ClipboardPaste size={13} />, onClick: () => void a.paste(joinRemote(path, entry.name)) }] : []),
       { type: "item", label: "Rename…", icon: <Pencil size={13} />, shortcut: "F2", disabled: !one, onClick: () => a.setPrompt({ kind: "rename", entry }) },
       { type: "item", label: "Copy path", icon: <Copy size={13} />, disabled: !one, onClick: () => void a.copy(joinRemote(path, entry.name)) },

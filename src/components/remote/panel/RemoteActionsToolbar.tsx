@@ -1,4 +1,4 @@
-import { ClipboardPaste, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, SquareTerminal, Trash2, Upload, Columns2 } from "lucide-react";
+import { ClipboardPaste, Copy, Download, Eye, EyeOff, FilePlus, FileX, FolderPlus, FolderUp, Pencil, Scissors, ShieldCheck, SquareArrowOutUpRight, SquareTerminal, Trash2, Upload, Columns2 } from "lucide-react";
 import { RowIconButton } from "../../vault/ListEditor";
 import { ViewSwitcher } from "../ViewSwitcher";
 import type { FilesView } from "../../../lib/filesPrefs";
@@ -7,7 +7,7 @@ import type { RemoteEntry } from "../../../lib/sftp";
 /** The "File actions" toolbar: upload / download, new, cut / paste, rename / permissions / delete, and view options. */
 export function RemoteActionsToolbar({
   picked, pickedFiles, trashOn, showHidden, view, onUpload, onUploadFolder, onDownload, onNewFolder, onNewFile,
-  onCut, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut, onOpenTerminal, dual, onToggleDual,
+  onCut, onCopy, onPaste, onRename, onPermissions, onDelete, onToggleHidden, onView, onPopOut, onOpenTerminal, dual, onToggleDual,
 }: {
   picked: RemoteEntry[];
   pickedFiles: RemoteEntry[];
@@ -20,6 +20,7 @@ export function RemoteActionsToolbar({
   onNewFolder: () => void;
   onNewFile: () => void;
   onCut: () => void;
+  onCopy: () => void;
   onPaste: () => void;
   onRename: () => void;
   onPermissions: () => void;
@@ -43,7 +44,8 @@ export function RemoteActionsToolbar({
       <RowIconButton label="New file" icon={<FilePlus size={15} />} onClick={onNewFile} />
       <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
       <RowIconButton label="Cut" tooltip="Cut (Ctrl+X): then open a folder and paste" icon={<Scissors size={15} />} disabled={picked.length === 0} onClick={onCut} />
-      <RowIconButton label="Paste" tooltip="Paste (Ctrl+V): uploads files copied in File Explorer, or moves the items you cut"
+      <RowIconButton label="Copy" tooltip="Copy (Ctrl+C): then open a folder and paste" icon={<Copy size={15} />} disabled={picked.length === 0} onClick={onCopy} />
+      <RowIconButton label="Paste" tooltip="Paste (Ctrl+V): uploads files copied in File Explorer, copies the items you copied, or moves the items you cut"
                      icon={<ClipboardPaste size={15} />} onClick={onPaste} />
       <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
       <RowIconButton label="Rename" tooltip="Rename (F2)" icon={<Pencil size={15} />} disabled={picked.length !== 1} onClick={onRename} />

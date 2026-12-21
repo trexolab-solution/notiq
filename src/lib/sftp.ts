@@ -125,6 +125,10 @@ export type MoveConflict = "fail" | "replace" | "keep_both";
 export const sftpMove = (id: number, from: string, to: string, onConflict: MoveConflict, useTrash: boolean) =>
   invoke<string>("sftp_move", { id, from, to, onConflict, useTrash });
 
+/** Copies an item on the server (a folder with all it holds). Returns where the copy is. */
+export const sftpCopy = (id: number, from: string, to: string, onConflict: MoveConflict, useTrash: boolean) =>
+  invoke<string>("sftp_copy", { id, from, to, onConflict, useTrash });
+
 /** Full paths of the files copied in the system's file explorer (empty when there are none, or off Windows). */
 export const clipboardFiles = () => invoke<string[]>("clipboard_files");
 /** Saves pasted bytes (a screenshot, an image copied from a page) as a temp file and returns its path, so it can be uploaded. */
