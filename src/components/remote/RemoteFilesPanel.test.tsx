@@ -61,7 +61,8 @@ function fakeServer() {
 
 async function show() {
   await act(async () => { root.render(<RemoteFilesPanel target={target} />); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  // The connection and the first listing take a few ticks: wait for the rows (a slow machine needs more than one).
+  for (let i = 0; i < 40 && !document.querySelector("[data-remote-rows] [role=row]"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 }
 
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-remote-rows] [role=row]")];
@@ -398,6 +399,8 @@ describe("RemoteFilesPanel", () => {
     const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return rect(this); });
     const row = (n: string) => rows().find((r) => r.dataset.name === n)!;
     const ctrl = async (n: string) => { await act(async () => { row(n).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); }); };
+    // A listing that is still being reloaded would clear the selection: let it settle first.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     await click(row("b.txt"));
     await ctrl("c.txt");
     const rowY = (n: string) => 100 + rows().indexOf(row(n)) * 32 + 16;
@@ -407,7 +410,10 @@ describe("RemoteFilesPanel", () => {
     await act(async () => { ptr("pointermove", { clientX: 20, clientY: rowY("b.txt") + 12 }, document); });
     await act(async () => { ptr("pointermove", to, document); });
     await act(async () => { ptr("pointerup", to, document); });
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    // The moves run one after another: wait until both have been asked for (a slow machine needs more than one tick).
+    for (let i = 0; i < 100 && invoke.mock.calls.filter((c) => c[0] === "sftp_move").length < 2; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    // dnd-kit keeps swallowing clicks for 50 ms after a drop (the click a real mouse sends): do not leak that into the next test.
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
     spy.mockRestore();
     TREE["/home/alice"] = original;
     return invoke.mock.calls.filter((c) => c[0] === "sftp_move").map((c) => c[1] as Record<string, unknown>);
