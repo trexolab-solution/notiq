@@ -175,13 +175,13 @@ export function VaultExplorer({ root, items, trash, loading, error, reload }: Pr
     else void A.trashEntry(root, node.rel, false);
   }, [root]);
 
-  const bulkMove = useCallback(async (dest: string) => {
-    const rels = pickedItems.map((i) => i.rel);
+  const moveRels = useCallback(async (rels: string[], dest: string) => {
     const moved = await A.moveMany(root, items, rels, dest);
     moved.forEach(([from, to]) => remap(from, to));
     if (dest) expandAll([...ancestorsOf(dest), dest]);
     setChecked(new Set());
-  }, [expandAll, items, pickedItems, remap, root]);
+  }, [expandAll, items, remap, root]);
+  const bulkMove = useCallback((dest: string) => moveRels(pickedItems.map((i) => i.rel), dest), [moveRels, pickedItems]);
 
   const doMove = useCallback(async (rel: string, dest: string) => {
     const to = await A.moveEntry(root, items, rel, dest);
@@ -386,6 +386,7 @@ export function VaultExplorer({ root, items, trash, loading, error, reload }: Pr
               onTrashChecked={() => setConfirmBulkTrash(true)}
               onMenu={openMenu}
               onMove={(rel, dest) => void doMove(rel, dest)}
+              onMoveMany={(rels, dest) => void moveRels(rels, dest)}
               marks={marks}
             />
           </div>

@@ -64,6 +64,8 @@ interface Props {
   onTrashChecked?: () => void;
   onMenu: (key: string | null, node: TreeNode | null, x: number, y: number) => void;
   onMove: (rel: string, destFolder: string) => void;
+  /** Dropping a ticked row moves every ticked row (not just the one grabbed). */
+  onMoveMany?: (rels: string[], destFolder: string) => void;
   /** "Changed by sync" markers by lower-cased rel (dots on rows and collapsed folders). */
   marks?: Map<string, SyncMarker>;
 }
@@ -271,6 +273,12 @@ export function VaultTree(p: Props) {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearHover = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); hoverTimer.current = null; };
 
+  /** What a drag of `d` carries: every ticked row when the grabbed one is ticked, else just itself. Rows inside a ticked folder travel with it. */
+  const draggedGroup = (d: DragData): string[] => {
+    if (!checked || !checked.has(d.rel) || checked.size < 2) return [d.rel];
+    const all = [...checked];
+    return all.filter((r) => !all.some((o) => o !== r && r.toLowerCase().startsWith(o.toLowerCase() + "/")));
+  };
   const onDragStart = (e: DragStartEvent) => setDragging((e.active.data.current as DragData) ?? null);
   const onDragOver = (e: DragOverEvent) => {
     clearHover();
@@ -286,7 +294,10 @@ export function VaultTree(p: Props) {
     const d = e.active.data.current as DragData | undefined;
     const folder = (e.over?.data.current as DropData | undefined)?.folder;
     setDragging(null); setDropFolder(null);
-    if (d && folder !== undefined && canMoveTo(d.rel, folder)) p.onMove(d.rel, folder);
+    if (!d || folder === undefined || !canMoveTo(d.rel, folder)) return;
+    const group = draggedGroup(d);
+    if (group.length > 1 && p.onMoveMany) p.onMoveMany(group.filter((r) => canMoveTo(r, folder)), folder);
+    else p.onMove(d.rel, folder);
   };
   const onDragCancel = () => { clearHover(); setDragging(null); setDropFolder(null); };
   useEffect(() => clearHover, []);
@@ -470,7 +481,7 @@ export function VaultTree(p: Props) {
         {dragging && (
           <div className="vt-drag-ghost">
             <EntryIcon kind={dragging.kind} />
-            <span className="truncate">{dragging.name}</span>
+            <span className="truncate">{draggedGroup(dragging).length > 1 ? `${draggedGroup(dragging).length} items` : dragging.name}</span>
           </div>
         )}
       </DragOverlay>
