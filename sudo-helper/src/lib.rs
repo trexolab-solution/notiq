@@ -5,7 +5,10 @@
 //! that travelled back to it, so whatever sits between it and Notiq can't change what runs.
 
 pub mod book;
+pub mod checks;
 pub mod daemon;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod protocol;
 pub mod request;
 

@@ -1,7 +1,12 @@
 # AI sudo: approve an AI agent's root commands from Notiq
 
 Status, 2026-12-22: **phase 1 is built.** Phase 2 has begun: the request, its signature and the helper's book of
-waiting requests (`sudo-helper/`). Nothing runs as root yet.
+waiting requests, the daemon, `notiq-run` and the bridge (`sudo-helper/`), tested on Linux with the test standing in
+for Notiq. Missing: Notiq's side (key, watching, dialog), the install command and the security review.
+
+Known limit of the file check: it covers files named in the arguments. Files a program opens by itself (a Makefile in
+the folder) and files inside a folder given as an argument are not checked, so the dialog must show the folder and say
+so.
 
 Decided for phase 2: the helper is socket-activated and exits when idle; approving asks for the master password or
 Windows Hello, on by default.

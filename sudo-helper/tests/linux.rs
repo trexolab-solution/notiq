@@ -1,0 +1,179 @@
+//! The real programs on a real Linux, with this test standing in for Notiq. Needs root; says so and passes without.
+
+#![cfg(target_os = "linux")]
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
+
+use ed25519_dalek::SigningKey;
+use notiq_sudo::protocol::{FromClient, ToClient};
+use notiq_sudo::{sign, Request};
+
+struct Helper {
+    child: Child,
+    dir: PathBuf,
+    socket: PathBuf,
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn key() -> SigningKey {
+    SigningKey::from_bytes(&[5; 32])
+}
+
+fn start() -> Helper {
+    let dir = std::env::temp_dir().join(format!("notiq-sudo-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let hex: String = key()
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    for (name, text) in [("approvers", hex.as_str()), ("server_id", "test-server")] {
+        std::fs::write(dir.join(name), text).unwrap();
+        std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let socket = dir.join("s");
+    let child = Command::new(env!("CARGO_BIN_EXE_notiq-sudod"))
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--config")
+        .arg(&dir)
+        .spawn()
+        .unwrap();
+    for _ in 0..200 {
+        if UnixStream::connect(&socket).is_ok() {
+            return Helper { child, dir, socket };
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the helper didn't start");
+}
+
+fn ask(helper: &Helper, cwd: &Path, argv: &[&str]) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_notiq-run"))
+        .arg("--socket")
+        .arg(&helper.socket)
+        .arg("--")
+        .args(argv)
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// What Notiq does, through the bridge it would use.
+fn answer(helper: &Helper, approve: bool) -> Request {
+    let mut bridge = Command::new(env!("CARGO_BIN_EXE_notiq-sudod"))
+        .args(["bridge", "--socket"])
+        .arg(&helper.socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = BufReader::new(bridge.stdout.take().unwrap()).lines();
+    let mut to = bridge.stdin.take().unwrap();
+    let request = loop {
+        let line = said.next().unwrap().unwrap();
+        if let ToClient::Waiting { requests } = serde_json::from_str(&line).unwrap() {
+            if let Some(first) = requests.into_iter().next() {
+                break first;
+            }
+        }
+    };
+    let reply = if approve {
+        let signature = sign(&request, &key()).to_vec();
+        FromClient::Approve {
+            id: request.request_id,
+            signature,
+        }
+    } else {
+        FromClient::Deny {
+            id: request.request_id,
+        }
+    };
+    writeln!(to, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
+    while !said.next().unwrap().unwrap().contains("answered") {}
+    drop(to);
+    let _ = bridge.wait();
+    request
+}
+
+fn text(output: &Output) -> (String, String) {
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn asked_approved_and_run_as_root() {
+    // SAFETY: only reads who we are.
+    if unsafe { libc::geteuid() } != 0 {
+        eprintln!("skipped: needs root");
+        return;
+    }
+    let helper = start();
+    let root = Path::new("/");
+
+    let run = ask(&helper, root, &["id", "-u"]);
+    let request = answer(&helper, true);
+    assert_eq!(request.argv, ["/usr/bin/id", "-u"]);
+    assert_eq!(request.requester_uid, 0);
+    let done = run.wait_with_output().unwrap();
+    assert_eq!(
+        (done.status.code(), text(&done).0.trim()),
+        (Some(0), "0"),
+        "{}",
+        text(&done).1
+    );
+
+    let run = ask(&helper, root, &["sh", "-c", "echo no >&2; exit 7"]);
+    answer(&helper, true);
+    let done = run.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(7));
+    assert!(text(&done).1.ends_with("no\n"));
+
+    let run = ask(&helper, root, &["id"]);
+    answer(&helper, false);
+    let done = run.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(126));
+    assert!(text(&done).1.contains("denied"));
+
+    // A script someone else can rewrite is never asked about.
+    let script = helper.dir.join("deploy.sh");
+    std::fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let path = script.to_str().unwrap();
+    for argv in [
+        vec![path],
+        vec!["sh", path],
+        vec!["sh", "/tmp/not-there-yet.sh"],
+    ] {
+        let done = ask(&helper, root, &argv).wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(126), "{argv:?} {}", text(&done).1);
+    }
+
+    // The same script, made root's own, can be asked for; changed to shared while waiting, it does not run.
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = ask(&helper, root, &["sh", path]);
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o777)).unwrap();
+    answer(&helper, true);
+    let done = run.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(126));
+    assert_eq!(text(&done).0, "");
+}

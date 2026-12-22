@@ -53,3 +53,5 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
       - name: Sudo helper tests
         run: cargo test --manifest-path sudo-helper/Cargo.toml
+      - name: Sudo helper end to end, as root
+        run: sudo env "PATH=$PATH" "HOME=$HOME" CARGO_TARGET_DIR=/tmp/notiq-sudo-root cargo test --manifest-path sudo-helper/Cargo.toml --test linux
