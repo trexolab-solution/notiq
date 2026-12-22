@@ -5,9 +5,12 @@ import { QuickErrorBoundary, QuickLoading } from "./quick/QuickErrorBoundary";
 import { PromptErrorBoundary } from "./autofill/PromptErrorBoundary";
 import { installErrorCapture } from "./lib/errorLog";
 import { installReloadBlock } from "./lib/blockReload";
+import { installGlobalTooltips } from "./lib/globalTooltip";
 
 // F5 / Ctrl+R would reload the window and drop the terminal and file manager connections.
 installReloadBlock();
+// Every `title` is shown by the app's own hover, not the webview's.
+installGlobalTooltips();
 
 const hash = window.location.hash;
 const isStickyNote = hash.startsWith("#/sticky-note/");

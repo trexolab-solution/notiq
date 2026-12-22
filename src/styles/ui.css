@@ -388,3 +388,4 @@
 }
 @media (prefers-reduced-motion: reduce) { .remote-sheet { animation: none; } }
 .nq-avatar-picture { width: 66%; height: 66%; object-fit: contain; border-radius: 3px; background: #fff; }
+.app-tooltip--global .app-tooltip-label { white-space: pre-line; overflow-wrap: anywhere; }
