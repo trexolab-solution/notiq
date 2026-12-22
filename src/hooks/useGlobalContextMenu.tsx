@@ -11,7 +11,7 @@ import { aiContinue, aiSummarize, aiFixGrammar, aiGenerateTitle, aiFixMermaid } 
 import { mermaidFenceAt } from "../lib/ai/context";
 import { aiBlockedFor } from "../lib/ai/access";
 import { classifyContextTarget } from "../lib/contextMenu/target";
-import { buildEditorMenu, buildPreviewMenu, buildTabStripMenu, buildVaultLockedMenu, withImageItems } from "../lib/contextMenu/items";
+import { buildEditorMenu, buildPreviewMenu, buildTabStripMenu, buildVaultLockedMenu, buildImageMenu } from "../lib/contextMenu/items";
 import { buildTextFieldMenu, textFieldAt } from "../lib/contextMenu/textField";
 import { monacoEditActions, monacoEditState } from "../lib/contextMenu/monacoActions";
 import type { ContextMenuItem } from "../components/ui/ContextMenu";
@@ -60,12 +60,7 @@ export function useGlobalContextMenu(opts: Options) {
       e.preventDefault();
 
       const picture = (area === "editor" || area === "preview") ? t?.closest("img") : null;
-      const items = withImageItems(buildFor(area, t, e, ref.current), picture ? () => {
-        copyImage(picture).then(
-          () => { toast.success("Image copied"); },
-          (err: unknown) => { console.error("copy-image failed", err); toast.error("Couldn't copy this image"); },
-        );
-      } : undefined);
+      const items = picture ? imageItems(picture, area) : buildFor(area, t, e, ref.current);
       setCtxMenu(items.length ? { x: e.clientX, y: e.clientY, items, keepFocus: area === "text-field" } : null);
     };
 
@@ -74,6 +69,20 @@ export function useGlobalContextMenu(opts: Options) {
   }, []); // Stable — reads from ref.current
 
   return { ctxMenu, closeCtxMenu: () => setCtxMenu(null) };
+}
+
+function imageItems(picture: HTMLImageElement, area: string): ContextMenuItem[] {
+  // In the preview a linked picture also offers its link.
+  const link = area === "preview" ? picture.closest("a[href]")?.getAttribute("href") : null;
+  return buildImageMenu({
+    copyImage: () => {
+      copyImage(picture).then(
+        () => { toast.success("Image copied"); },
+        (err: unknown) => { console.error("copy-image failed", err); toast.error("Couldn't copy this image"); },
+      );
+    },
+    copyLink: link ? () => { void writeText(link); } : undefined,
+  });
 }
 
 interface Ctx extends Options {
@@ -116,8 +125,7 @@ function editorItems(ed: MonacoEditor.ICodeEditor, e: MouseEvent, c: Ctx): Conte
   // click point (when nothing is selected) so cursor-based actions like
   // "Fix Mermaid" operate where the user actually right-clicked.
   const sel0 = ed.getSelection();
-  // Not on a picture: moving the caret there would swap it for its markdown.
-  if ((!sel0 || sel0.isEmpty()) && !(e.target instanceof HTMLImageElement)) {
+  if (!sel0 || sel0.isEmpty()) {
     const tgt = ed.getTargetAtClientPoint?.(e.clientX, e.clientY);
     if (tgt?.position) ed.setPosition(tgt.position);
   }

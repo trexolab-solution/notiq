@@ -7,7 +7,11 @@ import type { EditActions, EditState } from "./items";
 export function monacoEditState(ed: MonacoEditor.ICodeEditor): EditState {
   const sel = ed.getSelection();
   const model = ed.getModel();
+  // Both exist on every text model but are not in Monaco's published types.
+  const history = model as unknown as { canUndo?: () => boolean; canRedo?: () => boolean } | null;
   return {
+    canUndo: history?.canUndo?.(),
+    canRedo: history?.canRedo?.(),
     hasSelection: sel ? !sel.isEmpty() : false,
     readOnly: !!ed.getRawOptions().readOnly,
     isEmpty: !model || model.getValueLength() === 0,

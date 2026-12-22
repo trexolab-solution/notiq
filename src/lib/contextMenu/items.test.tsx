@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContextMenuItem } from "../../components/ui/ContextMenu";
 import {
-  buildEditItems, buildEditorMenu, buildPreviewMenu, buildTabMenu, buildTabStripMenu, withImageItems,
+  buildEditItems, buildEditorMenu, buildPreviewMenu, buildTabMenu, buildTabStripMenu, buildImageMenu,
   buildTerminalMenu, buildVaultLockedMenu, joinGroups,
 } from "./items";
 
@@ -19,36 +19,30 @@ describe("joinGroups", () => {
 });
 
 describe("buildEditItems", () => {
-  it("disables Cut / Copy without a selection", () => {
-    const m = buildEditItems({ hasSelection: false }, allEdit);
-    expect(labels(m)).toEqual(["Cut", "Copy", "Paste", "---", "Undo", "Redo", "---", "Select All"]);
-    expect(find(m, "Cut")?.disabled).toBe(true);
-    expect(find(m, "Copy")?.disabled).toBe(true);
-    expect(find(m, "Paste")?.disabled).toBe(false);
+  it("has no Cut / Copy without a selection", () => {
+    expect(labels(buildEditItems({ hasSelection: false }, allEdit))).toEqual(["Paste", "---", "Undo", "Redo", "---", "Select All"]);
   });
 
-  it("read-only: no Undo/Redo, Cut and Paste disabled, Copy still works", () => {
-    const m = buildEditItems({ hasSelection: true, readOnly: true }, allEdit);
-    expect(labels(m)).not.toContain("Undo");
-    expect(find(m, "Cut")?.disabled).toBe(true);
-    expect(find(m, "Paste")?.disabled).toBe(true);
-    expect(find(m, "Copy")?.disabled).toBe(false);
+  it("read-only: only what reads", () => {
+    expect(labels(buildEditItems({ hasSelection: true, readOnly: true }, allEdit))).toEqual(["Copy", "---", "Select All"]);
   });
 
   it("never copies a password field", () => {
-    const m = buildEditItems({ hasSelection: true, secret: true }, allEdit);
-    expect(find(m, "Cut")?.disabled).toBe(true);
-    expect(find(m, "Copy")?.disabled).toBe(true);
-    expect(find(m, "Paste")?.disabled).toBe(false);
+    expect(labels(buildEditItems({ hasSelection: true, secret: true }, allEdit))).toEqual(["Paste", "---", "Undo", "Redo", "---", "Select All"]);
   });
 
   it("leaves out actions that weren't passed (e.g. Paste without clipboard access)", () => {
-    const m = buildEditItems({ hasSelection: true }, { copy: noop, selectAll: noop });
-    expect(labels(m)).toEqual(["Copy", "---", "Select All"]);
+    expect(labels(buildEditItems({ hasSelection: true }, { copy: noop, selectAll: noop }))).toEqual(["Copy", "---", "Select All"]);
   });
 
-  it("disables Select All on empty text", () => {
-    expect(find(buildEditItems({ hasSelection: false, isEmpty: true }, allEdit), "Select All")?.disabled).toBe(true);
+  it("shows Undo / Redo only when there is something to undo or redo", () => {
+    const m = labels(buildEditItems({ hasSelection: false, canUndo: true, canRedo: false }, allEdit));
+    expect(m).toContain("Undo");
+    expect(m).not.toContain("Redo");
+  });
+
+  it("has no Select All on empty text", () => {
+    expect(labels(buildEditItems({ hasSelection: false, isEmpty: true }, allEdit))).not.toContain("Select All");
   });
 });
 
@@ -83,18 +77,17 @@ describe("buildEditorMenu", () => {
   });
 });
 
-describe("withImageItems", () => {
-  it("adds Copy Image only when a picture was clicked", () => {
-    const base = buildPreviewMenu({ hasSelection: false }, { copy: () => {}, selectAll: () => {}, copyLink: () => {} });
-    expect(labels(withImageItems(base, () => {}))[0]).toBe("Copy Image");
-    expect(withImageItems(base)).toEqual(base);
+describe("buildImageMenu", () => {
+  it("has only the picture's own actions", () => {
+    expect(labels(buildImageMenu({ copyImage: noop }))).toEqual(["Copy Image"]);
+    expect(labels(buildImageMenu({ copyImage: noop, copyLink: noop }))).toEqual(["Copy Image", "Copy Link Address"]);
   });
 });
 
 describe("buildPreviewMenu", () => {
   const a = { copy: noop, selectAll: noop, copyLink: noop };
   it("is read-only text actions, with Copy Link only on a link", () => {
-    expect(labels(buildPreviewMenu({ hasSelection: false }, a))).toEqual(["Copy", "---", "Select All"]);
+    expect(labels(buildPreviewMenu({ hasSelection: false }, a))).toEqual(["Select All"]);
     expect(labels(buildPreviewMenu({ hasSelection: true, linkHref: "https://x.y" }, a))[0]).toBe("Copy Link Address");
     expect(labels(buildPreviewMenu({ hasSelection: true }, a))).not.toContain("Paste");
   });
@@ -130,9 +123,8 @@ describe("other surfaces", () => {
     expect(labels(buildVaultLockedMenu(true, noop))).toEqual(["Unlock Vault"]);
     expect(labels(buildVaultLockedMenu(false, noop))).toEqual(["Create Vault"]);
   });
-  it("terminal has copy / paste / select all / clear and no Cut", () => {
+  it("terminal has no Cut, and Copy only with a selection", () => {
     const m = buildTerminalMenu({ hasSelection: false }, { copy: noop, paste: noop, selectAll: noop, clear: noop });
-    expect(labels(m)).toEqual(["Copy", "Paste", "---", "Select All", "---", "Clear"]);
-    expect(find(m, "Copy")?.disabled).toBe(true);
+    expect(labels(m)).toEqual(["Paste", "---", "Select All", "---", "Clear"]);
   });
 });

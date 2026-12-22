@@ -3,7 +3,7 @@
  * their review bar, context menu, "insert into note"), answered by the Live (CodeMirror) editor. So those tools work
  * in both editors without a second copy of each.
  */
-import { redo, selectAll, undo } from "@codemirror/commands";
+import { redo, redoDepth, selectAll, undo, undoDepth } from "@codemirror/commands";
 import { Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import type * as monaco from "monaco-editor";
@@ -85,6 +85,8 @@ export function createLiveAdapter(tabId: string): LiveAdapter {
   const model = {
     uri: { path: `/${tabId}` },
     getValue: () => doc().toString(),
+    canUndo: () => undoDepth(view!.state) > 0,
+    canRedo: () => redoDepth(view!.state) > 0,
     getValueLength: () => doc().length,
     getValueInRange: (r: Span) => { const { from, to } = offsets(r); return view!.state.sliceDoc(from, to); },
     getValueLengthInRange: (r: Span) => { const { from, to } = offsets(r); return to - from; },

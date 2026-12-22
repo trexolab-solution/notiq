@@ -34,6 +34,9 @@ export interface EditState {
   secret?: boolean;
   /** No text at all: Select all has nothing to select. */
   isEmpty?: boolean;
+  /** False when the history has nothing that way; unknown (a plain text box) counts as yes. */
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 export interface EditActions {
@@ -46,20 +49,20 @@ export interface EditActions {
   selectAll?: Action;
 }
 
-/** Clipboard / history / selection groups shared by every text surface. */
+/** Clipboard / history / selection groups shared by every text surface: only what can be done right now. */
 export function buildEditItems(s: EditState, a: EditActions): ContextMenuItem[] {
   const ro = !!s.readOnly;
   return joinGroups(
     [
-      ...item("Cut",   <Scissors size={13} />,  a.cut,   { shortcut: "Ctrl+X", disabled: !s.hasSelection || ro || !!s.secret }),
-      ...item("Copy",  <Copy size={13} />,      a.copy,  { shortcut: "Ctrl+C", disabled: !s.hasSelection || !!s.secret }),
-      ...item("Paste", <Clipboard size={13} />, a.paste, { shortcut: "Ctrl+V", disabled: ro }),
+      ...item("Cut",   <Scissors size={13} />,  s.hasSelection && !ro && !s.secret ? a.cut : undefined, { shortcut: "Ctrl+X" }),
+      ...item("Copy",  <Copy size={13} />,      s.hasSelection && !s.secret ? a.copy : undefined,       { shortcut: "Ctrl+C" }),
+      ...item("Paste", <Clipboard size={13} />, ro ? undefined : a.paste,                                { shortcut: "Ctrl+V" }),
     ],
     ro ? [] : [
-      ...item("Undo", <RotateCcw size={13} />, a.undo, { shortcut: "Ctrl+Z" }),
-      ...item("Redo", <RotateCw size={13} />,  a.redo, { shortcut: "Ctrl+Y" }),
+      ...item("Undo", <RotateCcw size={13} />, s.canUndo === false ? undefined : a.undo, { shortcut: "Ctrl+Z" }),
+      ...item("Redo", <RotateCw size={13} />,  s.canRedo === false ? undefined : a.redo, { shortcut: "Ctrl+Y" }),
     ],
-    item("Select All", <SquareMousePointer size={13} />, a.selectAll, { shortcut: "Ctrl+A", disabled: !!s.isEmpty }),
+    item("Select All", <SquareMousePointer size={13} />, s.isEmpty ? undefined : a.selectAll, { shortcut: "Ctrl+A" }),
   );
 }
 
@@ -106,10 +109,10 @@ export function buildEditorMenu(s: EditorMenuState, a: EditorMenuActions): Conte
   return joinGroups(
     buildEditItems(s, a),
     [
-      ...item("Find", <Search size={13} />, a.find, { shortcut: "Ctrl+F" }),
-      ...(ro ? [] : item("Replace", <Replace size={13} />, a.replace, { shortcut: "Ctrl+H" })),
+      ...item("Find", <Search size={13} />, s.isEmpty ? undefined : a.find, { shortcut: "Ctrl+F" }),
+      ...(ro ? [] : item("Replace", <Replace size={13} />, s.isEmpty ? undefined : a.replace, { shortcut: "Ctrl+H" })),
     ],
-    ro ? [] : item("Format Document", <AlignLeft size={13} />, a.format, { shortcut: "Shift+Alt+F" }),
+    ro || s.isEmpty ? [] : item("Format Document", <AlignLeft size={13} />, a.format, { shortcut: "Shift+Alt+F" }),
     ai,
   );
 }
@@ -129,9 +132,12 @@ export function buildPreviewMenu(s: PreviewMenuState, a: { copy: Action; selectA
   );
 }
 
-/** A right-clicked picture gets "Copy Image" above the menu of the surface it is on. */
-export function withImageItems(menu: ContextMenuItem[], copyImage?: Action): ContextMenuItem[] {
-  return joinGroups(item("Copy Image", <Image size={13} />, copyImage), menu);
+/** A right-clicked picture: only what applies to the picture itself, none of the text actions. */
+export function buildImageMenu(a: { copyImage: Action; copyLink?: Action }): ContextMenuItem[] {
+  return [
+    ...item("Copy Image", <Image size={13} />, a.copyImage),
+    ...item("Copy Link Address", <Link size={13} />, a.copyLink),
+  ];
 }
 
 // ── Tab strip ───────────────────────────────────────────────────────────────
