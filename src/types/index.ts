@@ -1,4 +1,4 @@
-export type EditorMode = "markdown" | "preview" | "split";
+export type EditorMode = "markdown" | "preview" | "split" | "live";
 /** "settings" is the singleton Settings editor tab (no file, never dirty, no content). */
 export type TabKind    = "note" | "whiteboard" | "settings" | "files";
 

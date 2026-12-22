@@ -18,6 +18,7 @@ import { displayPathOf } from "../../lib/vault";
 import { LockedNoteView } from "../vault/LockedNoteView";
 
 // Monaco and the markdown renderer (react-markdown, katex, highlight.js) are heavy; load them on first use.
+const LiveMarkdownEditor = lazy(() => import("./live/LiveMarkdownEditor"));
 const MonacoMarkdownEditor = lazy(() =>
   import("./MonacoMarkdownEditor").then((m) => ({ default: m.MonacoMarkdownEditor }))
 );
@@ -193,6 +194,14 @@ export const EditorContainer = React.memo(function EditorContainer() {
     <div data-tour="editor" className="flex flex-col flex-1 min-h-0 overflow-hidden">
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {effectiveMode === "markdown" && MonacoPane}
+
+        {effectiveMode === "live" && (
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col bg-[var(--color-editor-bg)]">
+            <Suspense fallback={<PaneFallback />}>
+              <LiveMarkdownEditor key={id} tabId={id} content={content} />
+            </Suspense>
+          </div>
+        )}
 
         {effectiveMode === "preview" && (
           <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
