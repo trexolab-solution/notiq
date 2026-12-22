@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Clock } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
-import { ARM_MS, CommandBlock, Facts, ReasonNote, type Row } from "./SshTerminalApproval";
+import { ARM_MS, CommandBlock, Details, OptionCheck, ReasonNote, ServerLine, type Row } from "./SshTerminalApproval";
 import { onSudoChanged, sudoAnswer, sudoPending, type SudoAsk } from "../../lib/sudo";
 
 /** The moment in this computer's own time zone, with the zone named. */
@@ -59,42 +60,37 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   };
 
   const rows: Row[] = [
-    ["Entry", ask.title], ["Server", ask.target],
-    ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid}) on the server`],
-    ["Runs as", ask.runAs], ["Folder", ask.folder], ["Asked at", askedAt(ask.askedAt)],
+    ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid})`],
+    ["Runs as", ask.runAs], ["Asked at", askedAt(ask.askedAt)],
   ];
   const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
   return (
-    <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]" title={`Run as ${ask.runAs} on the server?`}
+    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]" title={`Run as ${ask.runAs}?`}
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
-      <DialogBody message="A program on this server asks to run this command.">
+      <DialogBody>
         <div className="flex flex-col gap-3">
-          <CommandBlock command={ask.command} />
+          <ServerLine title={ask.title} target={ask.target} />
+          <div>
+            <CommandBlock command={ask.command} />
+            <p className="m-0 mt-1.5 break-all text-xs text-[var(--color-text-muted)]">
+              in <span className="font-mono">{ask.folder}</span>. Files it opens by itself are not checked.
+            </p>
+          </div>
           {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
-          <Facts rows={rows} />
-          <p className="m-0 rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs text-[var(--color-text-muted)]">
-            Notiq checks the files named in the command. Files it opens by itself, such as a Makefile in the folder, are not checked.
-          </p>
-          <label className="flex flex-col gap-1.5 border-t border-[var(--color-border)] pt-3 text-xs font-medium text-[var(--color-text)]">
+          <Details rows={rows} />
+          <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
-            <PasswordInput autoComplete="current-password" placeholder="Needed to run it" value={password} onChange={(e) => setPassword(e.target.value)}
+            <PasswordInput autoComplete="current-password" placeholder="Required to approve" value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && ready) void answer(true); }} />
           </label>
-          <label className="flex items-start gap-2 text-xs text-[var(--color-text)]">
-            <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            <span>Don't ask again for this same command: 5 more runs within 10 minutes</span>
-          </label>
-          {remember && (
-            <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">
-              Those runs get {ask.runAs} without you seeing them. Files the command opens by itself can change in between.
-            </p>
-          )}
+          <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"
+                       hint="5 more times, for 10 minutes"
+                       warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
-          <p className="m-0 text-xs tabular-nums text-[var(--color-text-muted)]">Expires in {left}</p>
         </div>
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter start={<span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--color-text-muted)]"><Clock size={13} aria-hidden />Expires in {left}</span>}>
         <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
         <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>Run as {ask.runAs}</DialogButton>
       </DialogFooter>

@@ -30,7 +30,7 @@ describe("SudoApproval", () => {
     await act(async () => { root.render(<SudoApproval />); });
     await flush();
     expect(document.body.textContent).toContain("/usr/bin/id -u");
-    expect(document.body.textContent).toContain("Run as root on the server?");
+    expect(document.body.textContent).toContain("Run as root?");
     expect(document.body.textContent).toContain("alpha (user id 1000)");
     expect(document.body.textContent).toContain("check the user");
     await act(() => new Promise<void>((r) => setTimeout(r, ARM_MS + 20)));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SquareTerminal } from "lucide-react";
-import { Dialog, DialogBody, DialogButton, DialogCheckbox, DialogFooter } from "../ui/Dialog";
+import { Check, ChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { Tooltip } from "../ui/Tooltip";
 import { useVaultStore } from "../../store/vaultStore";
@@ -84,17 +84,20 @@ function LockedBanner({ busy, onDeny }: { busy: boolean; onDeny: () => void }) {
 /** A row's third part, when there is one, is shown in a tooltip over the value. */
 export type Row = [term: string, value: string, hint?: { path: string | null }];
 
+/** Values that are compared character by character are set in the code font; names and sentences are not. */
+const EXACT = new Set(["Server", "Folder", "Terminal name", "Key of", "Key type", "Fingerprint"]);
+
 export function Facts({ rows }: { rows: Row[] }) {
   return (
-    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+    <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2.5 text-xs">
       {rows.map(([term, value, hint]) => (
         <div key={term} className="contents">
-          <dt className="text-[var(--color-text-muted)]">{term}</dt>
-          <dd className="m-0 min-w-0 break-all font-mono">
+          <dt className="whitespace-nowrap text-[var(--color-text-muted)]">{term}</dt>
+          <dd className={`m-0 min-w-0 break-words text-[var(--color-text)] ${EXACT.has(term) ? "break-all font-mono" : ""}`}>
             {hint ? (
               <Tooltip content={hint.path ?? "Notiq could not find out which program this is."}
                        description="As far as Notiq could tell. It can't be checked, so allow only what you started yourself.">
-                <span tabIndex={0} data-testid="ssh-terminal-program">{value}</span>
+                <span tabIndex={0} data-testid="ssh-terminal-program" className="cursor-help underline decoration-dotted underline-offset-2">{value}</span>
               </Tooltip>
             ) : value}
           </dd>
@@ -104,20 +107,75 @@ export function Facts({ rows }: { rows: Row[] }) {
   );
 }
 
+/** Which server this is about: the one thing to check besides the command. */
+export function ServerLine({ title, target }: { title: string; target: string }) {
+  return (
+    <div className="flex items-baseline gap-2 text-[13px]">
+      <span className="shrink-0 font-semibold text-[var(--color-text)]">{title}</span>
+      <span className="min-w-0 break-all font-mono text-xs text-[var(--color-text-muted)]">{target}</span>
+    </div>
+  );
+}
+
+/** Everything else there is to know, folded away until asked for. */
+export function Details({ rows }: { rows: Row[] }) {
+  return (
+    <details className="group text-xs">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={13} aria-hidden className="transition-transform group-open:rotate-90" />
+        Details
+      </summary>
+      <div className="mt-2"><Facts rows={rows} /></div>
+    </details>
+  );
+}
+
 /** An agent's command, whole and as it is (the app refuses one with characters that can't be seen). */
 export function CommandBlock({ command }: { command: string }) {
   return (
     <pre tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
-         className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 font-mono text-xs">{command}</pre>
+         className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2.5 font-mono text-[13px] leading-relaxed text-[var(--color-text)] select-text">{command}</pre>
   );
 }
 
 /** Why the agent says it wants this. Its own words, and said to be: the command is what runs. */
 export function ReasonNote({ reason }: { reason: string }) {
   return (
-    <div data-testid="ssh-run-reason" className="rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs">
+    <div data-testid="ssh-run-reason" className="text-xs">
       <div className="text-[var(--color-text-muted)]">Why, in the AI's words (not checked by Notiq)</div>
-      <div className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[var(--color-text)]">{reason}</div>
+      <div className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--color-text)]">{reason}</div>
+    </div>
+  );
+}
+
+/** One choice with what it means under it, and what it gives away once ticked. The whole box is clickable. */
+export function OptionCheck({ checked, onChange, label, hint, warning, warningTestId }: {
+  checked: boolean; onChange: (on: boolean) => void; label: string; hint?: string; warning?: string; warningTestId?: string;
+}) {
+  const risky = checked && !!warning;
+  return (
+    <div className={`rounded-lg border transition-colors ${risky
+      ? "border-[var(--color-warning)] bg-[color-mix(in_srgb,var(--color-warning)_8%,transparent)]"
+      : "border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)]"}`}>
+      <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5">
+        {/* Drawn from the theme: the native empty box is white on a dark dialog. */}
+        <span className="relative mt-px flex size-4 shrink-0">
+          <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}
+                 className="peer m-0 size-4 cursor-pointer appearance-none rounded border border-[var(--color-text-muted)] bg-transparent transition-colors checked:border-[var(--color-primary)] checked:bg-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]" />
+          <Check size={12} strokeWidth={3} aria-hidden
+                 className="pointer-events-none absolute top-0.5 left-0.5 text-[var(--color-bg)] opacity-0 peer-checked:opacity-100" />
+        </span>
+        <span className="min-w-0 text-[13px] leading-snug text-[var(--color-text)]">
+          {label}
+          {hint && <span className="mt-0.5 block text-xs text-[var(--color-text-muted)]">{hint}</span>}
+        </span>
+      </label>
+      {risky && (
+        <p role="alert" data-testid={warningTestId} className="m-0 flex items-start gap-2.5 px-3 pb-2.5 text-xs leading-relaxed text-[var(--color-text)]">
+          <TriangleAlert size={16} aria-hidden className="mt-px shrink-0 text-[var(--color-warning)]" />
+          <span>{warning}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -125,17 +183,18 @@ export function ReasonNote({ reason }: { reason: string }) {
 /** Running a server's commands unasked is chosen here, with what that gives away said as soon as it is ticked. */
 export function AutoApprove({ alias, checked, onChange }: { alias: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
-    <>
-      <DialogCheckbox checked={checked} onChange={onChange} label={`Auto-approve commands on "${alias}"`} />
-      {checked && (
-        <p role="alert" data-testid="ssh-auto-warning"
-           className="m-0 rounded-md border border-[var(--color-warning,#d97706)] px-2 py-1.5 text-xs text-[var(--color-text)]">
-          <strong>Warning:</strong> AI agents will run any command on this server without showing it to you, including ones
-          that delete data or stop services. That can't be undone. It lasts until the vault locks or Notiq quits; you can
-          stop it sooner in Settings, Vault.
-        </p>
-      )}
-    </>
+    <OptionCheck checked={checked} onChange={onChange} label={`Auto-approve commands on "${alias}"`}
+                 hint="Until the vault locks or Notiq quits"
+                 warningTestId="ssh-auto-warning"
+                 warning="AI agents will run any command on this server without showing it to you, including ones that delete data or stop services. That can't be undone. You can stop it sooner in Settings, Vault." />
+  );
+}
+
+/** The one choice of a connection request. */
+export function RememberConnection({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <OptionCheck checked={checked} onChange={onChange} label="Don't ask again for 10 minutes"
+                 hint="Applies to any program on this PC that connects to this server" />
   );
 }
 
@@ -175,17 +234,21 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
   const rows = approvalRows(request);
 
   return (
-    <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]"
+    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]"
             title={words.title}
             onClose={deny} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody
         message={words.about}
         detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
-        {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
-        {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
-        <Facts rows={rows} />
-        {request.kind === "connect" && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
-        {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={setRemember} />}
+        <div className="flex flex-col gap-3">
+          <ServerLine title={request.title} target={request.target} />
+          {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
+          {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
+          {/* A new server's fingerprint is what is being decided, so it is never folded away. */}
+          {trust ? <Facts rows={rows} /> : <Details rows={rows} />}
+          {request.kind === "connect" && <RememberConnection checked={remember} onChange={setRemember} />}
+          {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={setRemember} />}
+        </div>
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel disabled={busy} onClick={once(deny)}>{words.deny}</DialogButton>
