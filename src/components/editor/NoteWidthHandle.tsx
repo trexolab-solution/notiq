@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { GripVertical } from "lucide-react";
 import { restoreNoteWidth, setNoteWidth } from "../../lib/noteWidth";
 
 /**
@@ -38,7 +39,7 @@ export function NoteWidthHandle({ fallback }: { fallback: string }) {
       onPointerCancel={stop}
       onDoubleClick={() => { setNoteWidth(null); window.dispatchEvent(new Event("resize")); }}
     >
-      <span aria-hidden />
+      <span aria-hidden><GripVertical size={12} /></span>
     </div>
   );
 }

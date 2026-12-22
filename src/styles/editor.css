@@ -31,14 +31,19 @@
   content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px;
   background: var(--color-primary); opacity: 0; transition: opacity .15s;
 }
-/* The grip: a slim bar that is always there, so it can be found. */
+/* The grip: faint until the pointer is on it, but always there so it can be found. */
 .note-width-handle span {
-  position: relative; width: 4px; height: 48px; border-radius: 2px;
-  background: color-mix(in srgb, var(--color-primary) 70%, var(--color-border));
-  transition: background .15s;
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 10px; height: 40px; border-radius: 5px;
+  color: var(--color-text-muted);
+  background: var(--color-bg-secondary); border: 1px solid var(--color-border);
+  opacity: .85;
+  transition: opacity .15s, color .15s, background .15s, border-color .15s;
 }
 .note-width-handle:hover::before, .note-width-handle:active::before { opacity: .5; }
-.note-width-handle:hover span, .note-width-handle:active span { background: var(--color-primary); }
+.note-width-handle:hover span, .note-width-handle:active span {
+  opacity: 1; color: var(--color-bg); background: var(--color-primary); border-color: var(--color-primary);
+}
 
 /* ══════════════════════════════════════════════════════════════════════════════
    TYPOGRAPHY — markdown preview
