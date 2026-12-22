@@ -81,13 +81,14 @@ export class CheckboxWidget extends WidgetType {
 
 /** An image drawn in place of `![alt](url)`; only addresses the page can load (http, https, data) are drawn. */
 class ImageWidget extends WidgetType {
-  constructor(readonly src: string, readonly alt: string) { super(); }
-  eq(o: ImageWidget) { return o.src === this.src && o.alt === this.alt; }
+  constructor(readonly src: string, readonly alt: string, readonly title = "") { super(); }
+  eq(o: ImageWidget) { return o.src === this.src && o.alt === this.alt && o.title === this.title; }
   toDOM() {
     const img = document.createElement("img");
     img.className = "cm-live-image";
     img.src = this.src;
     img.alt = this.alt;
+    img.title = this.title || this.alt;   // shown on hover, like Preview
     img.addEventListener("error", () => { img.replaceWith(Object.assign(document.createElement("span"), { className: "cm-live-image-missing", textContent: this.alt || "image not found" })); });
     return img;
   }
@@ -293,10 +294,12 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           if (marks.length >= 2 && !touches(state, node.from, node.to, focused)) {
             const alt = doc.sliceString(marks[0].to, marks[1].from);
             const label = node.node.getChild("LinkLabel");
+            const titled = node.node.getChild("LinkTitle");
+            const title = titled ? doc.sliceString(titled.from + 1, titled.to - 1) : "";
             const key = (label ? doc.sliceString(label.from + 1, label.to - 1) : "") || alt;
             const raw = url ? doc.sliceString(url.from, url.to) : refs.get(key.toLowerCase());
             const src = raw ? resolve(raw.replace(/^<|>$/g, "")) : null;
-            if (src) out.push(Decoration.replace({ widget: new ImageWidget(src, alt) }).range(node.from, node.to));
+            if (src) out.push(Decoration.replace({ widget: new ImageWidget(src, alt, title) }).range(node.from, node.to));
           }
           return false;
         }
