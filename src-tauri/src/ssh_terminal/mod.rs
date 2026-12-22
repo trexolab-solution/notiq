@@ -84,6 +84,9 @@ struct Settings {
     /// Entries the person turned off; every other SSH entry is on while the feature is.
     #[serde(default)]
     off: BTreeSet<String>,
+    /// Lines taken out of the SSH config when Notiq quit (entry id to user), to be put back when it starts.
+    #[serde(default)]
+    relink: BTreeMap<String, String>,
 }
 
 impl Settings {
@@ -115,6 +118,46 @@ fn drop_gone(settings: &mut Settings, live: impl Fn(&str) -> bool, ssh: &Path) -
     let before = settings.entries.len();
     settings.entries.retain(|id, item| live(id) || config::remove(ssh, &item.alias).is_err());
     settings.entries.len() != before
+}
+
+/// Takes this program's lines out of the SSH config and notes which, so `ssh <name>` isn't offered while Notiq
+/// can't answer it.
+fn unlink(settings: &mut Settings, ssh: &Path, exe: &Path) {
+    for (id, item) in &settings.entries {
+        let Some(user) = config::user_of(ssh, &item.alias, exe) else { continue };
+        if config::remove(ssh, &item.alias).is_ok() {
+            settings.relink.insert(id.clone(), user);
+        }
+    }
+}
+
+/// Puts back what [`unlink`] took out, for entries still on. A line that can't be written stays out.
+fn relink(settings: &mut Settings, ssh: &Path, dir: &Path, exe: &Path) {
+    for (id, user) in std::mem::take(&mut settings.relink) {
+        let Some(item) = settings.entries.get(&id).filter(|_| settings.enabled) else { continue };
+        let block = HostBlock { alias: item.alias.clone(), user, proxy_exe: exe.to_path_buf(), known_hosts: dir.join(KNOWN_FILE) };
+        if let Err(e) = config::add(ssh, &block) {
+            eprintln!("ssh terminal: couldn't put {} back in the SSH config: {e}", item.alias);
+        }
+    }
+}
+
+/// Run `change` on the saved settings with the SSH folder and this program's path, and save what it changed.
+fn on_config(app: &AppHandle, change: impl FnOnce(&mut Settings, &Path, &Path, &Path)) {
+    let (Ok(dir), Ok(ssh), Ok(exe)) = (data_dir(app), ssh_dir(app), std::env::current_exe()) else { return };
+    let state = app.state::<SshTerminalState>();
+    let _files = state.files();
+    let mut settings = Settings::load(&dir);
+    let before = settings.clone();
+    change(&mut settings, &ssh, &dir, &exe);
+    if settings != before {
+        if let Err(e) = settings.save(&dir) { eprintln!("ssh terminal: couldn't save the settings: {e}"); }
+    }
+}
+
+/// Notiq is quitting.
+pub fn quitting(app: &AppHandle) {
+    on_config(app, |settings, ssh, _, exe| unlink(settings, ssh, exe));
 }
 
 /// Turns on the SSH entries (id, title) that are neither on nor turned off. Returns whether any were.
@@ -742,6 +785,7 @@ pub fn start(app: &AppHandle) {
         // A question waiting for the vault shows its details once it is open.
         changed(&handle);
     });
+    on_config(app, relink);
     if cfg!(windows) && data_dir(app).is_ok_and(|d| Settings::load(&d).enabled) {
         let _ = listen(app);
     }
@@ -1193,5 +1237,24 @@ mod auto_tests {
         assert!(!s.entries.contains_key("b"));
         assert!(!take_in(&mut s, found()));
         assert!(!take_in(&mut Settings::default(), found()));
+    }
+
+    #[test]
+    fn quitting_takes_its_own_ssh_config_lines_out_and_starting_puts_them_back() {
+        let root = std::env::temp_dir().join(format!("notiq-relink-{}", rand::random::<u64>()));
+        let (ssh, exe) = (root.join(".ssh"), root.join("notiq.exe"));
+        let mut s = Settings { enabled: true, ..Default::default() };
+        s.entries.insert("a".into(), Item { alias: "web".into(), last_connected: None });
+        let block = HostBlock { alias: "web".into(), user: "alice".into(), proxy_exe: exe.clone(), known_hosts: root.join(KNOWN_FILE) };
+        config::add(&ssh, &block).unwrap();
+
+        unlink(&mut s, &ssh, &root.join("other.exe"));
+        assert!(s.relink.is_empty());
+        unlink(&mut s, &ssh, &exe);
+        assert_eq!(config::state(&ssh, &block).unwrap(), ConfigState::Absent);
+        relink(&mut s, &ssh, &root, &exe);
+        assert_eq!(config::state(&ssh, &block).unwrap(), ConfigState::Added);
+        assert!(s.relink.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

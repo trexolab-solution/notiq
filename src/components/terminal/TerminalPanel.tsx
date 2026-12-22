@@ -231,8 +231,13 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
 
     // First-open: create initial tab with one pane.
     // A saved-server request that opened the panel replaces the default local shell.
+    // Once per empty panel: the development build runs effects twice, and a second run would add a local shell
+    // next to the server's tab and take the focus from it.
+    const startedRef = useRef(false);
     useEffect(() => {
-      if (!isOpen || tabs.length > 0) return;
+      if (tabs.length > 0) { startedRef.current = false; return; }
+      if (!isOpen || startedRef.current) return;
+      startedRef.current = true;
       const early = takePendingSsh();
       const input = early ? null : takePendingTerminalInput(); // a command from a note: typed into the new shell
       if (early) handleNewSshTab(early);

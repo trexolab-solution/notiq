@@ -855,6 +855,17 @@ pub fn state(ssh_dir: &Path, block: &HostBlock) -> Result<ConfigState, String> {
     })
 }
 
+/// The user of the block for `alias`, when there is one and it runs the program `exe` (another build's is left alone).
+pub fn user_of(ssh_dir: &Path, alias: &str, exe: &Path) -> Option<String> {
+    let owned = Owned::parse(&read_text(&ssh_dir.join(OWNED)).ok()??).ok()?;
+    let body = &owned.blocks.iter().find(|(a, _)| a == alias)?.1;
+    let exe = config_path(exe, "program").ok()?;
+    if !body.contains(&format!("ProxyCommand \"{exe}\" ")) {
+        return None;
+    }
+    body.lines().find_map(|l| l.trim().strip_prefix("User ")).map(str::to_string)
+}
+
 /// Adds the block, or replaces the one with the same alias.
 pub fn add(ssh_dir: &Path, block: &HostBlock) -> Result<(), String> {
     let body = render(block)?;

@@ -1286,10 +1286,15 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(context)
+        .build(context)
         .unwrap_or_else(|e| {
             eprintln!("Fatal: failed to run Tauri application: {}", e);
             std::process::exit(1);
+        })
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                ssh_terminal::quitting(app);
+            }
         });
 }
 
