@@ -4,8 +4,8 @@ import { KeyRound } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { Dialog, DialogBody, DialogFooter, DialogButton, DialogText } from "../ui/Dialog";
 import { Input } from "../ui/Input";
+import { PasswordInput } from "../ui/PasswordInput";
 import { SegmentedControl } from "../ui/SegmentedControl";
-import { RevealButton } from "./EntryParts";
 import { CONFIRM_WORD } from "./TypeToConfirmDialog";
 import { validateKeygen, type GeneratedKey, type KeyKind } from "../../lib/sshKeygen";
 
@@ -25,20 +25,17 @@ const hint = "text-[11px] text-[var(--color-text-muted)]";
 const invalid = "!border-[var(--color-danger,#e5534b)]";
 
 /** One labelled field: required mark, helper text, and an error that replaces the helper. */
-function Field({ id, text, required, help, error, action, children }: {
-  id: string; text: string; required?: boolean; help?: ReactNode; error?: string; action?: ReactNode; children: ReactNode;
+function Field({ id, text, required, help, error, children }: {
+  id: string; text: string; required?: boolean; help?: ReactNode; error?: string; children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2 min-h-[22px]">
-        <label htmlFor={id} className={label}>
-          {text}
-          {required
-            ? <span aria-hidden className="ml-0.5 text-[var(--color-danger,#e5534b)]">*</span>
-            : <span className="ml-1.5 font-normal text-[var(--color-text-muted)]">Optional</span>}
-        </label>
-        {action}
-      </div>
+      <label htmlFor={id} className={label}>
+        {text}
+        {required
+          ? <span aria-hidden className="ml-0.5 text-[var(--color-danger,#e5534b)]">*</span>
+          : <span className="ml-1.5 font-normal text-[var(--color-text-muted)]">Optional</span>}
+      </label>
       {children}
       {error
         ? <p id={`${id}-msg`} className="text-[11px] text-[var(--color-danger,#e5534b)]" role="alert">{error}</p>
@@ -53,7 +50,6 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
   const [comment, setComment] = useState(defaultComment);
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [showPass, setShowPass] = useState(false);
   const [touched, setTouched] = useState({ comment: false, confirm: false });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -125,15 +121,14 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
 
           <div className="flex flex-col gap-4">
             <Field id="gen-pass" text="Passphrase"
-                   help="Encrypts the private key. It is saved in this entry so the terminal can fill it in."
-                   action={pass ? <RevealButton shown={showPass} onToggle={() => setShowPass((v) => !v)} name="passphrase" /> : undefined}>
-              <Input id="gen-pass" type={showPass ? "text" : "password"} value={pass} autoComplete="new-password" spellCheck={false}
+                   help="Encrypts the private key. It is saved in this entry so the terminal can fill it in.">
+              <PasswordInput id="gen-pass" value={pass} autoComplete="new-password" spellCheck={false}
                      disabled={busy} aria-describedby="gen-pass-msg" className="font-mono"
                      onChange={(e) => setPass(e.target.value)} />
             </Field>
             {pass && (
               <Field id="gen-confirm" text="Confirm passphrase" required error={confirmError}>
-                <Input id="gen-confirm" type={showPass ? "text" : "password"} value={confirm} autoComplete="new-password" spellCheck={false}
+                <PasswordInput id="gen-confirm" value={confirm} autoComplete="new-password" spellCheck={false}
                        disabled={busy} aria-required="true" aria-invalid={!!confirmError || undefined} aria-describedby="gen-confirm-msg"
                        className={`font-mono ${confirmError ? invalid : ""}`}
                        onChange={(e) => setConfirm(e.target.value)}
