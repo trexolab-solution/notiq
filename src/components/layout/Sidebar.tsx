@@ -17,13 +17,10 @@ export const Sidebar = React.memo(function Sidebar({ onNewWhiteboard }: SidebarP
   // "Review" on a sync result opens the vault panel on its Recently synced view.
   const reviewRequest = useSyncMarkersStore((s) => s.reviewRequest);
   useEffect(() => { if (reviewRequest > 0) setVaultOpen(true); }, [reviewRequest]);
-  // Ctrl+B shows / hides the side panel (like VS Code). In the code editor Ctrl+B is Bold, so there it only
-  // toggles with Ctrl+Shift+B, which works from anywhere.
+  // Ctrl+Shift+B shows / hides the side panel. Plain Ctrl+B is left to the editors, where it is Bold.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "b") return;
-      const inEditor = e.target instanceof Element && !!e.target.closest(".monaco-editor");
-      if (inEditor && !e.shiftKey) return;
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "b") return;
       e.preventDefault();
       setVaultOpen((v) => !v);
     };
@@ -47,7 +44,7 @@ export const Sidebar = React.memo(function Sidebar({ onNewWhiteboard }: SidebarP
           </button>
         </Tooltip>
 
-        <Tooltip content="Secure Vault" shortcut="Ctrl+B" placement="right">
+        <Tooltip content="Secure Vault" shortcut="Ctrl+Shift+B" placement="right">
           <button
             className={`activity-btn${vaultOpen ? " is-active" : ""}`}
             aria-label="Secure Vault"

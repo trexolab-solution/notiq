@@ -102,7 +102,7 @@ export const ALL_SHORTCUTS: ShortcutEntry[] = [
   { section: "App",    key: "Ctrl+,",       label: "Open settings" },
   { section: "App",    key: "Ctrl+⇧+P",    label: "Command palette" },
   { section: "App",    key: "Ctrl+K",      label: "Quick switcher (outside the editor)" },
-  { section: "App",    key: "Ctrl+B",       label: "Show / hide the side panel" },
+  { section: "App",    key: "Ctrl+Shift+B", label: "Show / hide the side panel" },
   { section: "App",    key: "Ctrl+⇧+B",    label: "Show / hide the side panel while typing in the editor" },
   { section: "App",    key: "Ctrl+⇧+F",    label: "Search in notes" },
   { section: "File",   key: "Ctrl+N",       label: "New note" },
