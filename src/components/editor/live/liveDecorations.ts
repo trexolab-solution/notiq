@@ -46,7 +46,6 @@ export const LINES = {
   calloutTitle: line("cm-live-callout-title"),
   frontmatter: line("cm-live-frontmatter"),
   fenceEnd: line("cm-live-fence-end"),
-  refDef: line("cm-live-refdef"),
   footdef: line("cm-live-footdef"),
   term: line("cm-live-dt"),
   definition: line("cm-live-dd"),
@@ -308,13 +307,7 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
         }
         if (name === "LinkReference") {
           if (FOOTDEF.test(doc.lineAt(node.from).text)) return false;
-          // A definition only says where a link goes: hidden (a thin line is left to click) until the cursor is on it.
-          if (touches(state, node.from, node.to, focused)) out.push(MARKS.dim.range(node.from, node.to));
-          else for (let n = doc.lineAt(node.from).number; n <= doc.lineAt(node.to).number; n++) {
-            const l = doc.line(n);
-            const from = Math.max(l.from, node.from), to = Math.min(l.to, node.to);
-            if (to > from) out.push(HIDE.range(from, to), LINES.refDef.range(l.from));
-          }
+          out.push(MARKS.dim.range(node.from, node.to));   // hidden altogether by liveBlocks until the cursor is there
           return false;
         }
         if (name === "Link" && node.node.getChild("LinkLabel")) {

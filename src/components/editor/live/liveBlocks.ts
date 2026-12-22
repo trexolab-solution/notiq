@@ -194,6 +194,25 @@ export function blockDecorations(state: EditorState): DecorationSet {
       }
     },
   });
+  // `[label]: url` lines only say where links go. They are taken out whole, with the blank line above, so no gap is left.
+  const defs: [number, number][] = [];   // first and last line of each run
+  tree.iterate({
+    enter(node) {
+      if (node.name !== "LinkReference") return;
+      const first = doc.lineAt(node.from), last = doc.lineAt(node.to);
+      if (node.node.parent?.name !== "Document" || /^\s*\[\^/.test(first.text)) return false;
+      const run = defs[defs.length - 1];
+      let gap = run ? run[1] + 1 : 0;
+      while (run && gap < first.number && !doc.line(gap).text.trim()) gap++;
+      if (run && gap >= first.number) run[1] = last.number; else defs.push([first.number, last.number]);
+      return false;
+    },
+  });
+  for (const [a, b] of defs) {
+    const above = a > 1 && !doc.line(a - 1).text.trim() ? a - 1 : a;
+    const from = doc.line(above).from, to = doc.line(b).to;
+    if (!selectionTouches(state, from, to)) out.push(Decoration.replace({ block: true }).range(from, to));
+  }
   const skipped = (pos: number) => inCode.some(([a, b]) => pos >= a && pos <= b);
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n);

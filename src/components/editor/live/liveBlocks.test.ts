@@ -51,4 +51,12 @@ describe("live blocks", () => {
     const el = new HtmlWidget('<div><img src="a.png">hi</div>', (s) => "https://r.test/" + s).toDOM();
     expect(el.querySelector("img")?.getAttribute("src")).toBe("https://r.test/a.png");
   });
+
+  it("takes a run of link definitions out whole, with the blank line above, until the cursor is in it", () => {
+    const doc = "see [a][g]\n\n[g]: https://x.test\n\n[h]: https://y.test\n\nend";
+    const ranges: [number, number][] = [];
+    blockDecorations(state(doc)).between(0, doc.length, (f, t) => { ranges.push([f, t]); });
+    expect(ranges).toEqual([[11, doc.indexOf("\n\nend")]]);
+    expect(widgets(state(doc, doc.indexOf("https"))).length).toBe(0);
+  });
 });
