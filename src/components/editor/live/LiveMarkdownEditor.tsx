@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor";
 import { applyFormat, detectActiveFormats, MarkdownToolbar, type FormatAction } from "../MarkdownToolbar";
 import { registerEditor, unregisterEditor } from "../../../lib/activeEditor";
@@ -11,7 +11,7 @@ import { isVaultPath } from "../../../lib/vault";
 import { isVaultImageSrc } from "../../../lib/vaultImages";
 import { vaultImageCache } from "../VaultImage";
 import { createLiveAdapter } from "./liveAdapter";
-import { Annotation, EditorState, type Extension } from "@codemirror/state";
+import { Annotation, EditorSelection, EditorState, type Extension, type StateEffect } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -56,14 +56,15 @@ function toggleWrap(mark: string) {
       if (before === mark && after === mark) {
         return { changes: [{ from: r.from - mark.length, to: r.from }, { from: r.to, to: r.to + mark.length }], range: r.map(state.changes([{ from: r.from - mark.length, to: r.from }, { from: r.to, to: r.to + mark.length }]), -1) };
       }
-      return { changes: [{ from: r.from, insert: mark }, { from: r.to, insert: mark }], range: r.extend(r.from + mark.length, r.to + mark.length) };
+      // The same text stays selected, now inside the marks; with no selection the cursor lands between them.
+      return { changes: [{ from: r.from, insert: mark }, { from: r.to, insert: mark }], range: EditorSelection.range(r.anchor + mark.length, r.head + mark.length) };
     }));
     return true;
   };
 }
 
 /** Where each tab was left, for this session: switching tabs builds a new editor. */
-const places = new Map<string, { anchor: number; head: number; top: number }>();
+const places = new Map<string, { anchor: number; head: number; scroll?: StateEffect<unknown> }>();
 
 /** The same keys as the Source editor's (Ctrl+B, I, E are above). */
 const FORMAT_KEYS: [string, FormatAction][] = [
@@ -89,7 +90,8 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
   const [activeFormats, setActiveFormats] = useState<Set<FormatAction>>(new Set());
 
   // One editor per tab: switching tabs builds a fresh state (and so a fresh undo history).
-  useEffect(() => {
+  // A layout effect, so the cleanup still finds the editor on the page and can read where it is scrolled to.
+  useLayoutEffect(() => {
     if (!host.current) return;
     const adapter = createLiveAdapter(tabId);
     const editor = adapter.editor;
@@ -136,19 +138,15 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
         }
       }),
     ];
-    const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: content, extensions }) });
+    const saved = places.get(tabId);
+    const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: content, extensions }), scrollTo: saved?.scroll });
     view.current = v;
     adapter.attach(v);
     editorRef.current = editor;
     registerEditor(editor);
     const detachToolbar = attachSelectionToolbar(editor, monaco);
 
-    const saved = places.get(tabId);
-    let frame = 0;
-    if (saved) {
-      v.dispatch({ selection: { anchor: Math.min(saved.anchor, v.state.doc.length), head: Math.min(saved.head, v.state.doc.length) } });
-      frame = requestAnimationFrame(() => { v.scrollDOM.scrollTop = saved.top; });
-    }
+    if (saved) v.dispatch({ selection: { anchor: Math.min(saved.anchor, v.state.doc.length), head: Math.min(saved.head, v.state.doc.length) } });
 
     // A pasted picture is written to disk (or into the vault) and linked, as in the Source editor.
     const onPaste = async (e: ClipboardEvent) => {
@@ -167,14 +165,16 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
     const node = host.current;
     node.addEventListener("paste", onPaste, { capture: true });
 
-    let top = 0;
-    const onScroll = () => { top = v.scrollDOM.scrollTop; };
+    // An editor that never scrolled keeps the saved place: React may run this effect twice, and the first run
+    // goes before the place is applied.
+    let scrolled = false;
+    const onScroll = () => { scrolled = true; };
     v.scrollDOM.addEventListener("scroll", onScroll);
 
     return () => {
       const { anchor, head } = v.state.selection.main;
-      places.set(tabId, { anchor, head, top });
-      cancelAnimationFrame(frame);
+      places.set(tabId, { anchor, head, scroll: scrolled ? v.scrollSnapshot() : saved?.scroll });
+      v.scrollDOM.removeEventListener("scroll", onScroll);
       node.removeEventListener("paste", onPaste, { capture: true });
       detachToolbar();
       unregisterEditor(editor);
