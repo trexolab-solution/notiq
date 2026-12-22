@@ -62,15 +62,15 @@ const click = async (el: Element | null) => { expect(el).toBeTruthy(); await act
 const live = () => q('[data-ssh-live] [role="status"]')!.textContent ?? "";
 const stored = () => JSON.parse(useAppStore.getState().tabs[0].content) as { title: string; fields: Record<string, string>; custom: unknown[] };
 const priv = () => q<HTMLTextAreaElement>("#ssh-key")!;
-/** Opens the saved key for changes: "Replace key…", then the typed confirmation. */
+/** Opens the saved key for changes: "Import new key…", then the typed confirmation. */
 async function unlockKey() {
-  await click(byText("Replace key"));
+  await click(byText("Import new key"));
   await act(async () => {
     const word = q<HTMLInputElement>("#confirm-word")!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(word, "REPLACE");
     word.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await click(byText("Continue"));
+  await click(byText("Choose key file")); // the picker opens; nothing is picked unless the test says so
 }
 const pub = () => q<HTMLTextAreaElement>("#ssh-pub")!;
 
@@ -194,8 +194,8 @@ describe("SshEntryEditor", () => {
     // With a key saved, Generate and Import are closed until the replacement is confirmed by typing.
     expect(byText("Import files")).toBeUndefined();
     expect(byText("Generate key")).toBeUndefined();
-    await click(byText("Replace key"));
-    const confirm = () => byText("Continue") as HTMLButtonElement;
+    await click(byText("Import new key"));
+    const confirm = () => byText("Choose key file") as HTMLButtonElement;
     expect(confirm().disabled).toBe(true);
     await act(async () => {
       const word = q<HTMLInputElement>("#confirm-word")!;
@@ -203,10 +203,9 @@ describe("SshEntryEditor", () => {
       word.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await click(confirm());
-    await click(byText("Import files"));
     expect(priv().value).toBe(ED25519_PRIV);
     expect(q("[data-key-files]")!.textContent).toContain("Previous private key");
-    expect(byText("Replace key")).toBeTruthy(); // closed again after one replacement
+    expect(byText("Import new key")).toBeTruthy(); // closed again after one replacement
   });
 
   it("regenerates in one step: type REPLACE once in the dialog, and optionally remove the old key", async () => {
@@ -216,7 +215,8 @@ describe("SshEntryEditor", () => {
     await render(JSON.stringify({ v: 1, kind: "ssh", title: "x", fields: { host: "h", username: "me", privateKey: "OLDPRIV", publicKey: "ssh-rsa OLD" } }));
     await click(byText("Regenerate key"));
     const go = () => [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Regenerate key").pop() as HTMLButtonElement;
-    expect(go().disabled).toBe(true); // closed until REPLACE is typed
+    await act(async () => { go().click(); }); // pressed too early: it says what is missing and changes nothing
+    expect(document.body.textContent).toContain("Type REPLACE (in capitals) to confirm.");
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     await act(async () => { const w = q<HTMLInputElement>("#gen-replace-word")!; set.call(w, "REPLACE"); w.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(go().disabled).toBe(false);

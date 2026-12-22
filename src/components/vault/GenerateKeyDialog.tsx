@@ -67,9 +67,19 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
   const commentError = touched.comment ? errors.comment : undefined;
   const confirmError = touched.confirm || confirm ? errors.confirm : undefined;
 
+  /** Pressed with something still missing: say what, and go there (the button is never silently dead). */
+  const [asked, setAsked] = useState(false);
+  const wordError = asked && !wordOk ? `Type ${CONFIRM_WORD} (in capitals) to confirm.` : undefined;
+
   const run = async () => {
-    if (!valid) { setTouched({ comment: true, confirm: true }); return; }
-    if (!wordOk) return;
+    if (!valid || !wordOk) {
+      setTouched({ comment: true, confirm: true });
+      setAsked(true);
+      const missing = document.getElementById(errors.comment ? "gen-comment" : errors.confirm ? "gen-confirm" : "gen-replace-word");
+      missing?.scrollIntoView?.({ block: "nearest" });
+      missing?.focus();
+      return;
+    }
     setBusy(true);
     setFailure("");
     try {
@@ -148,11 +158,12 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
                 </span>
               </label>
               {confirmWord && (
-                <label className="flex flex-col gap-1.5 text-xs text-[var(--color-text-muted)]" htmlFor="gen-replace-word">
-                  Type {CONFIRM_WORD} to continue
-                  <Input id="gen-replace-word" value={typed} spellCheck={false} autoComplete="off" disabled={busy} className="font-mono"
+                <Field id="gen-replace-word" text={`Type ${CONFIRM_WORD} to confirm`} required error={wordError}>
+                  <Input id="gen-replace-word" value={typed} spellCheck={false} autoComplete="off"
+                         disabled={busy} aria-required="true" aria-invalid={!!wordError || undefined}
+                         className={`font-mono ${wordError ? invalid : ""}`}
                          onChange={(e) => setTyped(e.target.value)} />
-                </label>
+                </Field>
               )}
             </div>
           )}
@@ -161,7 +172,7 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel onClick={onClose} disabled={busy}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" loading={busy} loadingText="Generating…" disabled={!valid || !wordOk}>
+        <DialogButton variant="primary" type="submit" loading={busy} loadingText="Generating…">
           {replacing ? "Regenerate key" : "Generate key"}
         </DialogButton>
       </DialogFooter>

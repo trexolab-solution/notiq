@@ -145,7 +145,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
   const [importing, setImporting] = useState(false);
   const [generating, setGenerating] = useState(false);
   /** With a private key saved, Generate and Import stay closed until the replacement is confirmed. */
-  const [askReplace, setAskReplace] = useState(false);
+  /** "import": the file picker opens right after the confirmation. */
+  const [askReplace, setAskReplace] = useState<false | "import" | "unlock">(false);
   const [replaceOk, setReplaceOk] = useState(false);
   /** The key in the box is being typed or pasted now, into what was an empty field: nothing saved is at stake. */
   const [authoring, setAuthoring] = useState(false);
@@ -202,10 +203,12 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
       const fields: Record<string, string> = { privateKey: r.privateKey, publicKey: r.publicKey, keyFiles: serializeKeyFiles(r.files) };
       if (r.toPrivate || r.toPublic) { fields.auth = "key"; setMode((m) => (m === "key" ? "key" : "both")); }
       save({ ...cur, fields: { ...cur.fields, ...fields } });
+      const replaced = r.toPrivate && !!cur.fields.privateKey?.trim();
       if (r.toPrivate) setReplaceOk(false); // one confirmation, one replacement
       const failText = failed.length ? ` ${failed.length} file${failed.length === 1 ? "" : "s"} couldn't be imported.` : "";
       announce(importSummary(r) + failText);
-      if (r.toPrivate || r.toPublic || r.added.length) toast.success(r.toPrivate && !r.toPublic && !r.added.length ? "Private key imported" : "Key files imported");
+      if (r.toPrivate || r.toPublic || r.added.length) toast.success(replaced ? "Private key replaced. The old one is in “Other key files”."
+        : r.toPrivate && !r.toPublic && !r.added.length ? "Private key imported" : "Key files imported");
     } finally {
       busy.current = false;
       setImporting(false);
@@ -270,7 +273,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
 
   /** Puts a listed file into its field; the field's old value takes the file's place in the list. */
   const promoteFile = (file: KeyFile, as: "private" | "public") => {
-    if (as === "private" && keyToolsLocked) { setAskReplace(true); return; }
+    if (as === "private" && keyToolsLocked) { setAskReplace("unlock"); return; }
     const cur = currentEntry(tab);
     const field = as === "private" ? "privateKey" : "publicKey";
     const old = cur.fields[field] ?? "";
@@ -441,8 +444,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
             <SubGroup title="SSH key pair" hint={readOnly || keyToolsLocked ? undefined : "Paste a key, import the files, or generate a new pair."}>
               <div ref={rootRef} className="flex flex-col gap-4">
                 {!readOnly && (keyToolsLocked ? (
-                  <DropZone id={`ssh-keys-${tab.id}`} enabled={canDrop} hoverLabel="Choose Replace key first" hoverIcon={<KeyRound size={14} />} className="!border-solid !border"
-                            onDrop={() => toast.info("A key is already saved. Choose Replace key first.")}>
+                  <DropZone id={`ssh-keys-${tab.id}`} enabled={canDrop} hoverLabel="Choose Import new key first" hoverIcon={<KeyRound size={14} />} className="!border-solid !border"
+                            onDrop={() => toast.info("A key is already saved. Choose Import new key first.")}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                       <ShieldCheck size={18} aria-hidden className="shrink-0 text-[var(--color-success)]" />
                       <p className="flex-[1_1_10rem] min-w-0 text-sm">A private key is saved</p>
@@ -450,13 +453,20 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
                               className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]">
                         Regenerate key…
                       </Button>
-                      <Button size="sm" icon={<RefreshCw size={12} />} disabled={!canDrop || importing} onClick={() => setAskReplace(true)}
+                      <Button size="sm" icon={<RefreshCw size={12} />} disabled={!canDrop || importing} onClick={() => setAskReplace("import")}
                               className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]">
-                        Replace key…
+                        Import new key…
                       </Button>
                     </div>
                   </DropZone>
-                ) : (
+                ) : (<>
+                    {replaceOk && hasKey && (
+                      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-[var(--color-warning)] px-3 py-2">
+                        <TriangleAlert size={16} aria-hidden className="shrink-0 text-[var(--color-warning)]" />
+                        <p className="flex-[1_1_12rem] min-w-0 text-xs">Nothing has changed yet. Your current key stays until you import, paste or generate a new one.</p>
+                        <Button size="sm" className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]" onClick={() => setReplaceOk(false)}>Keep current key</Button>
+                      </div>
+                    )}
                     <DropZone id={`ssh-keys-${tab.id}`} enabled={canDrop} onDrop={(p) => { void importPaths(p); }}
                               hoverLabel={importing ? "Still importing…" : "Drop to import key files"} hoverIcon={<ArrowDownToLine size={14} />}>
                       <div className="flex flex-col gap-1.5 px-3 py-2.5">
@@ -471,16 +481,13 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
                                 aria-describedby="ssh-import-hint" className="shrink-0 border border-[var(--color-border)] bg-[var(--color-bg-secondary)] !text-[var(--color-text)]" onClick={() => { void pick(); }}>
                           Import files…
                         </Button>
-                        {replaceOk && hasKey && (
-                          <Button size="sm" className="shrink-0" onClick={() => setReplaceOk(false)}>Keep current key</Button>
-                        )}
                         </div>
                         <p id="ssh-import-hint" className="text-[11px] pl-[30px] text-[var(--color-text-muted)]">
                           e.g. id_ed25519 and id_ed25519.pub. Each key goes to its field below; any other file is kept in a list.
                         </p>
                       </div>
                     </DropZone>
-                ))}
+                </>))}
                 <ImportErrors errors={errors} onDismiss={(k) => setErrors((es) => es.filter((e) => e.key !== k))} />
 
                 <KeyField id="ssh-key" text="Private key"
@@ -620,9 +627,15 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
       {askReplace && (
         <TypeToConfirmDialog
           title="Replace the saved SSH key?"
-          message={`Servers that trust the current key of “${currentEntry(tab).title.trim() || sshLabel(f) || "this server"}” will refuse a new one until you add its public key to their authorized_keys. Keep another way to sign in until you have done that.`}
-          confirmLabel="Continue"
-          onConfirm={() => { setAskReplace(false); setReplaceOk(true); announce("You can now generate or import a new key."); }}
+          message={`Servers that trust the current key of “${currentEntry(tab).title.trim() || sshLabel(f) || "this server"}” will refuse a new one until you add its public key to their authorized_keys. Keep another way to sign in until you have done that.${askReplace === "import" ? " Next you choose the new key file; nothing changes until you do." : ""}`}
+          confirmLabel={askReplace === "import" ? "Choose key file…" : "Continue"}
+          onConfirm={() => {
+            const thenPick = askReplace === "import";
+            setAskReplace(false);
+            setReplaceOk(true);
+            announce("You can now generate or import a new key.");
+            if (thenPick) void pick();
+          }}
           onClose={() => setAskReplace(false)}
         />
       )}
