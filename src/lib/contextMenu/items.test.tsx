@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContextMenuItem } from "../../components/ui/ContextMenu";
 import {
-  buildEditItems, buildEditorMenu, buildPreviewMenu, buildTabMenu, buildTabStripMenu,
+  buildEditItems, buildEditorMenu, buildPreviewMenu, buildTabMenu, buildTabStripMenu, withImageItems,
   buildTerminalMenu, buildVaultLockedMenu, joinGroups,
 } from "./items";
 
@@ -80,6 +80,14 @@ describe("buildEditorMenu", () => {
 
   it("hides Format Document when no formatter is registered", () => {
     expect(labels(buildEditorMenu(base, { ...actions, format: undefined }))).not.toContain("Format Document");
+  });
+});
+
+describe("withImageItems", () => {
+  it("adds Copy Image only when a picture was clicked", () => {
+    const base = buildPreviewMenu({ hasSelection: false }, { copy: () => {}, selectAll: () => {}, copyLink: () => {} });
+    expect(labels(withImageItems(base, () => {}))[0]).toBe("Copy Image");
+    expect(withImageItems(base)).toEqual(base);
   });
 });
 

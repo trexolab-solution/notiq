@@ -3,7 +3,7 @@
 // make sense there: an action the caller doesn't pass is left out, and one that
 // can't run right now (no selection, read-only, …) is disabled.
 import {
-  AlignLeft, Clipboard, Copy, FilePlus, Files, FileText, FolderOpen, Heading, Link, Lock, LockOpen,
+  AlignLeft, Clipboard, Copy, FilePlus, Files, FileText, FolderOpen, Heading, Image, Link, Lock, LockOpen,
   PenLine, Pencil, Pin, PinOff, Replace, RotateCcw, RotateCw, Scissors, Search, SpellCheck,
   SquareMousePointer, SquarePen, Trash2, Workflow, X,
 } from "lucide-react";
@@ -127,6 +127,11 @@ export function buildPreviewMenu(s: PreviewMenuState, a: { copy: Action; selectA
     s.linkHref ? item("Copy Link Address", <Link size={13} />, a.copyLink) : [],
     buildEditItems({ hasSelection: s.hasSelection, readOnly: true }, { copy: a.copy, selectAll: a.selectAll }),
   );
+}
+
+/** A right-clicked picture gets "Copy Image" above the menu of the surface it is on. */
+export function withImageItems(menu: ContextMenuItem[], copyImage?: Action): ContextMenuItem[] {
+  return joinGroups(item("Copy Image", <Image size={13} />, copyImage), menu);
 }
 
 // ── Tab strip ───────────────────────────────────────────────────────────────

@@ -5,11 +5,13 @@ import { useAppStore } from "../store";
 import { useVaultStore } from "../store/vaultStore";
 import { isMarkdownLike } from "../lib/language";
 import { getEditorFromTarget } from "../lib/activeEditor";
+import { copyImage } from "../lib/copyImage";
+import { toast } from "../lib/toast";
 import { aiContinue, aiSummarize, aiFixGrammar, aiGenerateTitle, aiFixMermaid } from "../lib/ai/actions";
 import { mermaidFenceAt } from "../lib/ai/context";
 import { aiBlockedFor } from "../lib/ai/access";
 import { classifyContextTarget } from "../lib/contextMenu/target";
-import { buildEditorMenu, buildPreviewMenu, buildTabStripMenu, buildVaultLockedMenu } from "../lib/contextMenu/items";
+import { buildEditorMenu, buildPreviewMenu, buildTabStripMenu, buildVaultLockedMenu, withImageItems } from "../lib/contextMenu/items";
 import { buildTextFieldMenu, textFieldAt } from "../lib/contextMenu/textField";
 import { monacoEditActions, monacoEditState } from "../lib/contextMenu/monacoActions";
 import type { ContextMenuItem } from "../components/ui/ContextMenu";
@@ -57,7 +59,13 @@ export function useGlobalContextMenu(opts: Options) {
       if (area !== "editor" && e.defaultPrevented) return;
       e.preventDefault();
 
-      const items = buildFor(area, t, e, ref.current);
+      const picture = (area === "editor" || area === "preview") ? t?.closest("img") : null;
+      const items = withImageItems(buildFor(area, t, e, ref.current), picture ? () => {
+        copyImage(picture).then(
+          () => { toast.success("Image copied"); },
+          (err: unknown) => { console.error("copy-image failed", err); toast.error("Couldn't copy this image"); },
+        );
+      } : undefined);
       setCtxMenu(items.length ? { x: e.clientX, y: e.clientY, items, keepFocus: area === "text-field" } : null);
     };
 
@@ -108,7 +116,8 @@ function editorItems(ed: MonacoEditor.ICodeEditor, e: MouseEvent, c: Ctx): Conte
   // click point (when nothing is selected) so cursor-based actions like
   // "Fix Mermaid" operate where the user actually right-clicked.
   const sel0 = ed.getSelection();
-  if (!sel0 || sel0.isEmpty()) {
+  // Not on a picture: moving the caret there would swap it for its markdown.
+  if ((!sel0 || sel0.isEmpty()) && !(e.target instanceof HTMLImageElement)) {
     const tgt = ed.getTargetAtClientPoint?.(e.clientX, e.clientY);
     if (tgt?.position) ed.setPosition(tgt.position);
   }
