@@ -21,15 +21,27 @@
 
 .note-width-handle {
   position: absolute; top: 0; bottom: 0; z-index: 5;
-  width: 8px; cursor: col-resize; touch-action: none;
+  display: flex; align-items: center; justify-content: center;
+  width: 16px; cursor: col-resize; touch-action: none;
+  color: var(--color-primary);
   /* At the column's right edge, and never over the scrollbar. */
-  left: min(calc(50% + min(var(--note-width, var(--note-width-fallback)), 100%) / 2 - 8px), calc(100% - 22px));
+  left: min(calc(50% + min(var(--note-width, var(--note-width-fallback)), 100%) / 2 - 16px), calc(100% - 30px));
 }
-.note-width-handle::after {
-  content: ""; position: absolute; top: 50%; left: 3px; width: 2px; height: 40px; margin-top: -20px;
-  border-radius: 2px; background: var(--color-border); opacity: 0; transition: opacity .15s;
+/* The column's edge, drawn while the handle is in use. */
+.note-width-handle::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px;
+  background: var(--color-primary); opacity: 0; transition: opacity .15s;
 }
-.note-width-handle:hover::after, .note-width-handle:active::after { opacity: 1; background: var(--color-primary); }
+/* The grip: always there, so it can be found. */
+.note-width-handle svg {
+  position: relative; box-sizing: content-box; padding: 12px 1px; border-radius: 9px;
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-secondary));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .25);
+  transition: color .15s, border-color .15s;
+}
+.note-width-handle:hover::before, .note-width-handle:active::before { opacity: .5; }
+.note-width-handle:hover svg, .note-width-handle:active svg { color: var(--color-bg); background: var(--color-primary); border-color: var(--color-primary); }
 
 /* ══════════════════════════════════════════════════════════════════════════════
    TYPOGRAPHY — markdown preview
