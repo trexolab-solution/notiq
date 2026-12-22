@@ -7,6 +7,8 @@ import { Section } from "./EntryParts";
 import { useDock } from "./DockedPanel";
 import { ServerDetailsButton } from "./ServerDetailsButton";
 import { ServerPopover } from "./ServerPopover";
+import { Toggle } from "../ui/Toggle";
+import { isOverviewOn, setOverviewOn } from "../../lib/overviewEnabled";
 import { TrustHost } from "../remote/panel/ConnectionStatus";
 import { newSessionId } from "../remote/panel/types";
 import { SshAuthChoiceDialog } from "../terminal/SshAuthChoiceDialog";
@@ -272,7 +274,7 @@ function Skeleton() {
 
 /**
  * "Server overview" section of a saved SSH entry: CPU, memory, swap and disks with graphs; the basics are behind the
- * "i" button. Once in view it connects by itself with the only saved sign-in method, the preferred one or the one last
+ * "i" button. Off until the user turns it on for this server (remembered on this device). Once on and in view it connects by itself with the only saved sign-in method, the preferred one or the one last
  * used; after a failure it waits for a click. An unknown host key is never accepted without the user.
  * Once connected it stays connected: while it is not shown (another section or tab, a minimised window) it reads
  * only now and then to keep the session (lib/overviewKeepAlive holds it when the form is unmounted). The connection
@@ -298,6 +300,8 @@ export function ServerOverview({ tab, name, fields, pref }: { tab: Tab; name: st
   const [mem, setMem] = useState<number[]>([]);
   const [updated, setUpdated] = useState<Date | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [enabled, setEnabled] = useState(() => isOverviewOn(tab.filePath));
+  useEffect(() => { setEnabled(isOverviewOn(tab.filePath)); }, [tab.filePath]);
   /** About to connect by itself. */
   const [pending, setPending] = useState(false);
 
@@ -415,7 +419,17 @@ export function ServerOverview({ tab, name, fields, pref }: { tab: Tab; name: st
   }, [tab.id, poll, stop]);
 
   // Not allowed any more (unsaved changes, vault locked, details missing): close.
-  const canRun = visible && !blocked;
+  const canRun = visible && !blocked && enabled;
+  const toggle = (on: boolean) => {
+    setOverviewOn(tab.filePath, on);
+    setEnabled(on);
+    if (tab.filePath) heldPaths.delete(tab.filePath); // turning it on again is a fresh try
+    if (on) return;
+    setChoosing(false);
+    stop();
+    setReading(null); setCpu([]); setMem([]); setUpdated(null);
+    setPhase({ kind: "idle" });
+  };
   useEffect(() => {
     if (!blocked) return;
     if (stop()) setPhase({ kind: "stopped", why: blocked });
@@ -520,17 +534,24 @@ export function ServerOverview({ tab, name, fields, pref }: { tab: Tab; name: st
       <span role="status" className="sr-only" data-overview-announce="">{announce}</span>
       {reading && visible && <DisksButton reading={reading} />}
       {reading && visible && <ServerDetailsButton reading={reading} />}
-      {!live && !connecting && (reading || phase.kind === "failed" || phase.kind === "unsupported") ? (
+      {enabled && !live && !connecting && (reading || phase.kind === "failed" || phase.kind === "unsupported") ? (
         <Button size="sm" icon={<RefreshCw size={12} />} disabled={!!blocked} title={blocked ?? undefined} onClick={start}
                 className="border border-[var(--color-border)]">
           {phase.kind === "failed" ? "Try again" : "Connect"}
         </Button>
       ) : null}
+      <Toggle size="sm" value={enabled} onChange={toggle} disabled={!tab.filePath} aria-label="Server overview" />
     </div>
   );
 
   let body: React.ReactNode;
-  if (phase.kind === "trust") {
+  if (!enabled) {
+    body = (
+      <p className="rounded-lg border border-dashed border-[var(--color-border)] px-4 py-4 text-center text-xs text-[var(--color-text-muted)]" data-overview-off="">
+        Turned off. Turn it on to sign in to {label} and see its CPU, memory and disk usage (Linux servers). Notiq remembers your choice for this server.
+      </p>
+    );
+  } else if (phase.kind === "trust") {
     body = <TrustHost host={phase.host} onTrust={() => { void connect(phase.auth, phase.host); }}
                       onDecline={() => setPhase({ kind: "failed", message: "You didn't trust this server's key, so nothing was sent to it." })} />;
   } else if (phase.kind === "unsupported") {
@@ -593,7 +614,7 @@ export function ServerOverview({ tab, name, fields, pref }: { tab: Tab; name: st
   return (
     <div ref={rootRef} className="contents">
       <Section title="Server overview" aside={aside}
-               hint={statusLine ?? (place === "side" ? undefined : "Read over SSH. It stays connected until you close this tab, lock the vault or hide Notiq.")}>
+               hint={statusLine ?? (place === "side" || !enabled ? undefined : "Read over SSH. It stays connected until you close this tab, lock the vault or hide Notiq.")}>
         {body}
       </Section>
       {choosing && (

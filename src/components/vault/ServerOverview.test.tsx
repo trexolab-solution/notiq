@@ -26,6 +26,7 @@ type Reading = import("../../lib/serverOverview").ServerReading;
 type AuthPreference = import("../../lib/sshPreferredAuth").AuthPreference;
 
 const PATH = "C:/vault/SSH/Prod.nqv";
+const { isOverviewOn, setOverviewOn } = await import("../../lib/overviewEnabled");
 const PASSWORD_ONLY = { host: "srv.example.com", username: "root", password: "s3cret-pw" };
 const BOTH = { ...PASSWORD_ONLY, privateKey: ED25519_PRIV };
 const makeTab = (over: Partial<Tab> = {}) => ({ id: "t1", title: "Prod.nqv", filePath: PATH, content: "", isDirty: false, vaultExt: "ssh", ...over } as unknown as Tab);
@@ -75,6 +76,7 @@ beforeEach(() => {
   invoke.mockReset();
   windowOnScreen = true;
   localStorage.clear();
+  setOverviewOn(PATH, true); // off until asked for; most tests are about what it does once on
   backend();
   clearHeldOverviews(); // after backend(): closing a kept session calls it
   invoke.mockClear(); // that close belongs to the test before
@@ -97,6 +99,22 @@ afterEach(() => {
 });
 
 describe("ServerOverview", () => {
+  it("is off until turned on, and remembers the choice", async () => {
+    setOverviewOn(PATH, false);
+    await render();
+    await flush(5000);
+    expect(calls("server_overview_open")).toHaveLength(0);
+    expect(q("[data-overview-off]")).toBeTruthy();
+    await click(q('[role="switch"]'));
+    await flush(5000);
+    expect(calls("server_overview_open")).toHaveLength(1);
+    expect(isOverviewOn(PATH)).toBe(true);
+    await click(q('[role="switch"]'));
+    expect(calls("server_overview_close")).toHaveLength(1);
+    expect(q("[data-overview-off]")).toBeTruthy();
+    expect(isOverviewOn(PATH)).toBe(false);
+  });
+
   it("connects by itself once it has been in view for a moment, with a skeleton until the first reading", async () => {
     let release: (r: Reading) => void = () => {};
     backend(() => new Promise<Reading>((r) => { release = r; }));

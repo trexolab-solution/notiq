@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownToLine, CircleCheck, FilePlus2, FileUp, FolderOpen, KeyRound, RefreshCw, ShieldCheck, SquareTerminal, Terminal, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDownToLine, CircleCheck, Download, FilePlus2, FileUp, FolderOpen, KeyRound, RefreshCw, ShieldCheck, SquareTerminal, Terminal, Trash2, TriangleAlert } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { Button } from "../ui/Button";
@@ -12,6 +12,8 @@ import { useFocusNameOnCreate } from "../../hooks/useFocusNameOnCreate";
 import { useVaultStore } from "../../store/vaultStore";
 import { useAutoHide } from "../../hooks/useAutoHide";
 import { CopyIconButton } from "./CopyIconButton";
+import { PasswordPrompt } from "./PasswordPrompt";
+import { downloadKey, keyFileName } from "../../lib/downloadKey";
 import { CustomFieldsEditor } from "./CustomFieldsEditor";
 import { AttachmentsPanel } from "./AttachmentsPanel";
 import { ServerOverview } from "./ServerOverview";
@@ -141,6 +143,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
   const closeViewer = useCallback((shown: boolean) => { if (!shown) setViewing(null); }, []);
   useAutoHide(viewingSecret, closeViewer);
   const [confirmClear, setConfirmClear] = useState(false);
+  /** Downloading the private key asks for the master password first. */
+  const [askDownload, setAskDownload] = useState(false);
   const [errors, setErrors] = useState<ImportError[]>([]);
   const [importing, setImporting] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -160,6 +164,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
   const undoToast = useUndoToast();
   const unlocked = useVaultStore((s) => s.unlocked);
   const active = useAppStore((s) => s.activeTabId === tab.id);
+  // Left the tab or locked the vault: the question goes.
+  useEffect(() => { if (!active || !unlocked) setAskDownload(false); }, [active, unlocked]);
 
   const save = (next: SecretEntry) => useAppStore.getState().updateTabContent(tab.id, serializeSecret(next));
   /** Applies several field changes in one write, on top of what the tab holds now. */
@@ -255,6 +261,18 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
     announce(removeOld ? "New key generated; the old key was removed. Copy the public key to the server's authorized_keys."
       : "New key generated. Copy the public key to the server's authorized_keys.");
     toast.success("Key generated. Copy the public key below to the server's authorized_keys.");
+  };
+
+  const download = async (side: "private" | "public") => {
+    const cur = currentEntry(tab).fields;
+    const text = side === "private" ? cur.privateKey ?? "" : cur.publicKey ?? "";
+    try {
+      if (await downloadKey(keyFileName(side, cur.publicKey ?? "", cur.privateKey ?? ""), text)) {
+        toast.success(side === "private" ? "Private key saved. Keep that file safe: it is not protected by the vault." : "Public key saved");
+      }
+    } catch (e) {
+      toast.error(`Couldn't save the key: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   // ── Other key files ────────────────────────────────────────────────────────
@@ -357,13 +375,20 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
       <CopyIconButton value={command ?? ""} label="ssh command" />
     </div>
   );
-  const commandBox = (wide: boolean) => !command ? null : wide ? (
+  const passwordCopy = f.password ? (
+    <CopyIconButton value={f.password} label="password" icon={<KeyRound size={14} />}
+                    className="!p-0 h-8 w-8 justify-center shrink-0 border border-[var(--color-border)]" />
+  ) : null;
+  const commandBox = (wide: boolean) =>!command ? null : wide ? (
     <section className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)]/25 p-4">
       <h2 className="text-sm font-semibold">Quick connect</h2>
       {commandStrip(true)}
-      <div className="grid grid-cols-2 gap-2 [&>*]:w-full [&_button]:w-full">
-        {serverAction(true, "terminal")}
-        {serverAction(true, "files")}
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto] gap-2 [&>*]:w-full [&_button]:w-full [&_button]:whitespace-nowrap">
+          {serverAction(true, "terminal")}
+          {serverAction(true, "files")}
+        </div>
+        {passwordCopy}
       </div>
       {blocked && why("terminal") && (
         <p className="text-xs text-[var(--color-text-muted)]">
@@ -376,6 +401,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
       {commandStrip(false)}
       {serverAction(false, "terminal")}
       {serverAction(false, "files")}
+      {passwordCopy}
     </div>
   );
 
@@ -494,6 +520,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
                           actions={<>
                             <RevealButton shown={showKey} onToggle={() => setShowKey((v) => !v)} name="private key" />
                             <CopyIconButton value={normalizeKey(f.privateKey ?? "")} label="private key" />
+                            <RowIconButton label="Download private key" tooltip="Download private key" icon={<Download size={13} />}
+                                           disabled={!hasKey} onClick={() => setAskDownload(true)} />
                             {!readOnly && !keyToolsLocked && (
                               <RowIconButton danger label="Clear private key" tooltip="Clear private key" icon={<Trash2 size={13} />}
                                              disabled={!f.privateKey?.trim()} onClick={() => setConfirmClear(true)} />
@@ -531,7 +559,11 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
                 )}
 
                 <KeyField id="ssh-pub" text="Public key" hint="· optional, for authorized_keys"
-                          actions={<CopyIconButton value={(f.publicKey ?? "").trim()} label="public key" />}
+                          actions={<>
+                            <CopyIconButton value={(f.publicKey ?? "").trim()} label="public key" />
+                            <RowIconButton label="Download public key" tooltip="Download public key" icon={<Download size={13} />}
+                                           disabled={!pubHasText || pubBad} onClick={() => { void download("public"); }} />
+                          </>}
                           footer={pubHasText && (<>
                             {pubBad ? (
                               <StatusLine tone="bad" icon={TriangleAlert}>
@@ -646,6 +678,13 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
           confirmWord={keyToolsLocked}
           onGenerated={onGenerated}
           onClose={() => setGenerating(false)}
+        />
+      )}
+      {askDownload && (
+        <PasswordPrompt
+          reason="Needed to download the private key. The saved file is outside the vault: anyone who gets it can use it (unless it has a passphrase)."
+          onCancel={() => setAskDownload(false)}
+          onVerified={() => { setAskDownload(false); void download("private"); }}
         />
       )}
       {confirmClear && (

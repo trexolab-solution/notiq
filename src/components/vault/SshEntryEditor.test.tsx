@@ -47,6 +47,7 @@ const { clearDropTargets, dropAt } = await import("../../lib/dropTargets");
 const { VAULT_HIDE_SECRETS_EVENT } = await import("../../hooks/useAutoHide");
 type Tab = import("../../types").Tab;
 
+const { setOverviewOn } = await import("../../lib/overviewEnabled");
 const PATH = "C:/vault/SSH/Prod.nqv";
 /** An entry saved by an older version: no public key, key files or custom fields. */
 const OLD = JSON.stringify({ v: 1, kind: "ssh", title: "Prod", fields: { host: "srv.example.com", username: "root", privateKey: ED25519_PRIV, passphrase: "", auth: "key" } });
@@ -83,6 +84,7 @@ function Host() {
 async function render(content = OLD) {
   useEntryUi.setState({ editing: {}, sections: {} });
   setEntryEditing("t1", true);
+  setOverviewOn(PATH, true); // the server overview is off until asked for
   useAppStore.setState({ tabs: [makeTab(content)], activeTabId: "t1" });
   await act(async () => { root.render(<Host />); });
   await flush();
@@ -186,6 +188,12 @@ describe("SshEntryEditor", () => {
     expect(errs[1]).toMatch(/Folders/);
     await click(btn("Dismiss error for photo.bin"));
     expect(document.querySelectorAll("[data-import-error]")).toHaveLength(1);
+  });
+
+  it("asks for the master password before the private key can be downloaded", async () => {
+    await render();
+    await click(btn("Download private key"));
+    expect(document.body.textContent).toContain("Confirm your master password");
   });
 
   it("keeps the replaced key when a new private key is imported", async () => {
