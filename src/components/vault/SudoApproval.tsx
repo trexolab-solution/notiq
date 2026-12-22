@@ -22,7 +22,7 @@ export function SudoApproval() {
   // A request runs out on its own; nothing else would say so.
   useEffect(() => {
     if (!asks.length) return;
-    const t = setInterval(() => { void refresh(); }, 2000);
+    const t = setInterval(() => { void refresh(); }, 1000);
     return () => clearInterval(t);
   }, [asks.length, refresh]);
 
@@ -53,21 +53,27 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     }
   };
 
-  const rows: Row[] = [["Entry", ask.title], ["Server", ask.target], ["Runs as", ask.runAs], ["Folder", ask.folder], ["Asked by user id", String(ask.uid)]];
+  const rows: Row[] = [["Entry", ask.title], ["Server", ask.target], ["Folder", ask.folder], ["Runs as", ask.runAs], ["Asked by", `user id ${ask.uid}`]];
+  const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
   return (
     <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]" title={`Run as ${ask.runAs} on the server?`}
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
-      <DialogBody message="A program on this server asks to run this command."
-                  detail="Notiq checks the files named in the command. Files it opens by itself, such as a Makefile in the folder, are not checked.">
-        <CommandBlock command={ask.command} />
-        <Facts rows={rows} />
-        <label className="block text-xs text-[var(--color-text-muted)]">
-          Master password
-          <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
-                         onKeyDown={(e) => { if (e.key === "Enter" && ready) void answer(true); }} />
-        </label>
-        {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
+      <DialogBody message="A program on this server asks to run this command.">
+        <div className="flex flex-col gap-3">
+          <CommandBlock command={ask.command} />
+          <Facts rows={rows} />
+          <p className="m-0 rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs text-[var(--color-text-muted)]">
+            Notiq checks the files named in the command. Files it opens by itself, such as a Makefile in the folder, are not checked.
+          </p>
+          <label className="flex flex-col gap-1.5 border-t border-[var(--color-border)] pt-3 text-xs font-medium text-[var(--color-text)]">
+            Master password
+            <PasswordInput autoComplete="current-password" placeholder="Needed to run it" value={password} onChange={(e) => setPassword(e.target.value)}
+                           onKeyDown={(e) => { if (e.key === "Enter" && ready) void answer(true); }} />
+          </label>
+          {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
+          <p className="m-0 text-xs tabular-nums text-[var(--color-text-muted)]">Expires in {left}</p>
+        </div>
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
