@@ -81,7 +81,7 @@ fn list(app: &AppHandle) -> Result<String, String> {
     let settings = open_settings(app)?;
     let mut names: Vec<&str> = settings.entries.values().map(|i| i.alias.as_str()).collect();
     names.sort_unstable();
-    Ok(if names.is_empty() { "No server has terminal access turned on in Notiq.".into() } else { names.join("\n") })
+    Ok(if names.is_empty() { "No server has terminal access turned on. In Notiq, open the server's entry, Connection, \"Use from your own terminal\", and turn it on.".into() } else { names.join("\n") })
 }
 
 async fn run(app: &AppHandle, server: &str, command: &str, timeout: Option<u64>, program: Option<super::who::Program>) -> Result<String, String> {

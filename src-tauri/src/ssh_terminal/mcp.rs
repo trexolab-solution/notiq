@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const MCP_ARG: &str = "mcp";
-const NOT_RUNNING: &str = "Open Notiq first, then turn on AI agents under Settings, terminal access.";
+const NOT_RUNNING: &str = "Notiq isn't running, or terminal access is off. Open Notiq and turn both switches on under Settings, Vault, Your own terminal.";
 
 /// What the app is asked to do.
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -92,14 +92,16 @@ pub fn reply(message: &Value, call: impl FnOnce(Op) -> Result<String, String>) -
 
 /// One request to the app. It stays open while the person decides and the command runs.
 fn ask_app(op: Op) -> Result<String, String> {
-    let dir = crate::autofill::data_dir_plain().ok_or(NOT_RUNNING)?;
-    let doc = std::fs::read_to_string(dir.join(super::IPC_FILE)).map_err(|_| NOT_RUNNING)?;
-    let ipc: super::Ipc = serde_json::from_str(&doc).map_err(|_| NOT_RUNNING)?;
-    let mut stream = TcpStream::connect(("127.0.0.1", ipc.port)).map_err(|_| NOT_RUNNING)?;
-    writeln!(stream, "{}", json!({ "token": ipc.token, "agent": op })).map_err(|_| NOT_RUNNING)?;
+    // What exactly failed goes along: an agent's environment differs from a terminal's.
+    let gone = |what: String| format!("{NOT_RUNNING} ({what})");
+    let path = crate::autofill::data_dir_plain().ok_or_else(|| gone("no app data folder".into()))?.join(super::IPC_FILE);
+    let doc = std::fs::read_to_string(&path).map_err(|e| gone(format!("can't read {}: {e}", path.display())))?;
+    let ipc: super::Ipc = serde_json::from_str(&doc).map_err(|e| gone(format!("bad {}: {e}", path.display())))?;
+    let mut stream = TcpStream::connect(("127.0.0.1", ipc.port)).map_err(|e| gone(format!("port {}: {e}", ipc.port)))?;
+    writeln!(stream, "{}", json!({ "token": ipc.token, "agent": op })).map_err(|e| gone(format!("send: {e}")))?;
     let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).map_err(|_| NOT_RUNNING)?;
-    let answer: Answer = serde_json::from_str(&line).map_err(|_| NOT_RUNNING)?;
+    BufReader::new(stream).read_line(&mut line).map_err(|e| gone(format!("reply: {e}")))?;
+    let answer: Answer = serde_json::from_str(&line).map_err(|_| gone("Notiq closed the connection without answering".into()))?;
     if answer.ok { Ok(answer.text) } else { Err(answer.text) }
 }
 

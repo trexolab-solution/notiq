@@ -76,7 +76,7 @@ describe("SshTerminalRow", () => {
     await act(async () => { agents().click(); });
     await flush();
     expect(invoke).toHaveBeenCalledWith("ssh_terminal_set_agents", { enabled: true });
-    expect(host.textContent).toContain('claude mcp add notiq -- "C:/Notiq/notiq.exe" mcp');
+    expect(host.textContent).toContain('claude mcp add -s user notiq -- "C:/Notiq/notiq.exe" mcp');
   });
 
   it("follows changes made elsewhere", async () => {

@@ -151,7 +151,9 @@ fn now_ms() -> u64 {
 /// (the native host is a bare process).
 pub(crate) fn data_dir_plain() -> Option<PathBuf> {
     #[cfg(windows)]
-    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    // Some programs start others (an MCP server, say) with a trimmed environment.
+    let base = std::env::var_os("APPDATA").map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|h| h.join("AppData").join("Roaming")));
     #[cfg(target_os = "macos")]
     let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(all(not(windows), not(target_os = "macos")))]

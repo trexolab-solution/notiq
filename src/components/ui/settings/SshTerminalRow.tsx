@@ -11,7 +11,7 @@ export const SSH_TERMINAL_DESCRIPTION = "PowerShell, scp, git and VS Code sign i
 export const SSH_AGENTS_DESCRIPTION = "Claude Code, Codex and other MCP clients can ask to run a command on a server with terminal access. You see each command and allow or deny it.";
 
 /** The line that adds Notiq to Claude Code; other clients take the same program and argument. */
-export const mcpCommand = (exe: string) => `claude mcp add notiq -- "${exe}" mcp`;
+export const mcpCommand = (exe: string) => `claude mcp add -s user notiq -- "${exe}" mcp`;
 
 const countText = (n: number) => (n === 0 ? "No entry uses it yet." : n === 1 ? "1 entry uses it." : `${n} entries use it.`);
 
