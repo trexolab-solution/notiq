@@ -4,6 +4,7 @@ import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
 import { ARM_MS, CommandBlock, Facts, OptionCheck, ReasonNote, type Row } from "./SshTerminalApproval";
 import { onSudoChanged, sudoAnswer, sudoPending, type SudoAsk } from "../../lib/sudo";
+import { helloStatus } from "../../lib/hello";
 
 /** The moment in this computer's own time zone, with the zone named. */
 const askedAt = (seconds: number) =>
@@ -44,16 +45,22 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   const [armed, setArmed] = useState(false);
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
   const [seen, setSeen] = useState(false);
-  const ready = armed && seen && !!password && !busy;
+  const [helloOn, setHelloOn] = useState(false);
+  useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
+  // A typed password wins; with none, the button asks Windows Hello.
+  const hello = helloOn && !password;
+  const ready = armed && seen && (!!password || hello) && !busy;
 
   const answer = async (allow: boolean) => {
     setBusy(true);
     setError("");
     try {
-      await sudoAnswer(ask.key, allow, allow ? password : null, allow && remember);
+      await sudoAnswer(ask.key, allow, allow && !hello ? password : null, allow && remember, allow && hello);
       setPassword("");
     } catch (e) {
       setError(String(e));
+      // A failure may have turned Hello off.
+      if (hello) setHelloOn(await helloStatus().then((s) => s.enabled).catch(() => false));
     } finally {
       setBusy(false);
       await onDone();
@@ -78,8 +85,8 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
           <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>
           <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
-            <PasswordInput autoComplete="current-password" placeholder="Required to approve" value={password} onChange={(e) => setPassword(e.target.value)}
-                           onKeyDown={(e) => { if (e.key === "Enter" && ready) void answer(true); }} />
+            <PasswordInput autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
+                           onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
           </label>
           {ask.script ? (
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
@@ -94,7 +101,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
       </DialogBody>
       <DialogFooter start={<span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--color-text-muted)]"><Clock size={13} aria-hidden />Expires in {left}</span>}>
         <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
-        <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>Run as {ask.runAs}</DialogButton>
+        <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>{hello ? "Run with Windows Hello" : `Run as ${ask.runAs}`}</DialogButton>
       </DialogFooter>
     </Dialog>
   );

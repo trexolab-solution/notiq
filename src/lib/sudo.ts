@@ -39,8 +39,8 @@ export interface SudoAsk {
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });
 export const sudoWatch = (path: string, on: boolean) => invoke<SudoSetup>("sudo_watch", { path, on });
 export const sudoPending = () => invoke<SudoAsk[]>("sudo_pending");
-export const sudoAnswer = (key: string, allow: boolean, password: string | null, remember = false) =>
-  invoke<void>("sudo_answer", { key, allow, password, remember });
+export const sudoAnswer = (key: string, allow: boolean, password: string | null, remember = false, hello = false) =>
+  invoke<void>("sudo_answer", { key, allow, password, remember, hello });
 export interface SudoRecord {
   /** Seconds since 1970 UTC. */
   at: number;

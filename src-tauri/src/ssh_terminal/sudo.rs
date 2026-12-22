@@ -475,15 +475,19 @@ pub fn sudo_stop_auto(path: String, window: WebviewWindow, app: AppHandle, vault
     setup_of(&app, &vault, &entry)
 }
 
-/// Approving takes the master password: a program that can click in this window still can't approve.
+/// Approving takes the master password or Windows Hello: a program that can click in this window still can't approve.
 #[tauri::command]
-pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, remember: Option<bool>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hello: Option<bool>, remember: Option<bool>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
     from_main(&window)?;
     let vault = app.state::<VaultState>();
     if allow {
-        let password = password.ok_or("Enter your master password")?;
         let open = vault.key_copy().ok_or(ERR_LOCKED)?.0;
-        crate::vault_backup::verify_open_password(&app, &vault, password, open).await?;
+        if hello == Some(true) {
+            crate::hello::verify_open(&app, &open).await?;
+        } else {
+            let password = password.ok_or("Enter your master password")?;
+            crate::vault_backup::verify_open_password(&app, &vault, password, open).await?;
+        }
     }
     let Some((entry, request, answers)) = hub(&app).sudo.take(&key) else {
         changed(&app);

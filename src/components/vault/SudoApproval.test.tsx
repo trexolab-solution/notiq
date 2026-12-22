@@ -59,8 +59,26 @@ describe("SudoApproval", () => {
     expect(button("Run as root").disabled).toBe(true);
     await act(async () => { button("Deny").click(); });
     await flush();
-    expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: false, password: null, remember: false });
+    expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: false, password: null, remember: false, hello: false });
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => { root.unmount(); });
+  });
+
+  it("approves with Windows Hello when it is on and no password is typed", async () => {
+    let pending = [ASK];
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "sudo_pending") return pending;
+      if (cmd === "hello_status") return { supported: true, enabled: true };
+      if (cmd === "sudo_answer") pending = [];
+      return undefined;
+    });
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    await act(() => new Promise<void>((r) => setTimeout(r, ARM_MS + 20)));
+    await act(async () => { button("Run with Windows Hello").click(); });
+    await flush();
+    expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: true, password: null, remember: false, hello: true });
     await act(async () => { root.unmount(); });
   });
 });

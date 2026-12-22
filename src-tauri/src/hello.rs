@@ -519,6 +519,39 @@ pub async fn hello_unlock(app: AppHandle, window: tauri::Window, state: State<'_
     Ok(())
 }
 
+/// Asks Windows Hello to confirm the user, for an action inside the app. The signature must open hello.json and give
+/// the very key that is unlocked now, so a swapped file or a prompt answered for another vault proves nothing.
+pub(crate) async fn verify_open(app: &AppHandle, open: &VaultKey) -> Result<(), String> {
+    let vault_id = require_meta(app)?.vault_id_bytes().map_err(|e| e.to_string())?;
+    let Some(mut file) = read_file(app)?.filter(|f| f.is_for(&vault_id)) else {
+        return Err("Windows Hello isn't turned on for this vault. Type your master password.".into());
+    };
+    let ch = challenge(&vault_id);
+    let sig = match run_blocking(move || platform::open_and_sign(&ch)).await? {
+        Ok(s) => s,
+        Err(SignErr::Canceled) => return Err("Windows Hello was cancelled. Nothing was run.".into()),
+        Err(SignErr::NotFound) => {
+            invalidate(app);
+            return Err(format!("Windows Hello on this PC was changed. {MSG_TURNED_OFF}"));
+        }
+        Err(SignErr::Failed(m)) => {
+            if file.record_failure() {
+                invalidate(app);
+                return Err(format!("{m}. {MSG_TURNED_OFF}"));
+            }
+            let _ = atomic_write(&hello_path(app)?, file.to_json().as_bytes());
+            return Err(m);
+        }
+    };
+    match unwrap_key(&file, &derive_kek(&sig, &vault_id), &vault_id) {
+        Ok(key) if *key == **open => Ok(()),
+        _ => {
+            invalidate(app);
+            Err(MSG_TURNED_OFF.into())
+        }
+    }
+}
+
 // ─── tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
