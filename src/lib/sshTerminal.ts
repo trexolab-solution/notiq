@@ -31,11 +31,17 @@ export interface SshTerminalOverview {
   available: boolean;
   enabled: boolean;
   count: number;
+  /** AI agents may ask to run commands. */
+  agents: boolean;
+  /** The path of this app, for the line that adds it to an agent. */
+  exe: string;
 }
 
 export interface SshTerminalRequest {
   id: number;
-  kind: "connect" | "trust";
+  kind: "connect" | "trust" | "run";
+  /** Set for "run": exactly what would run. */
+  command?: string | null;
   alias: string;
   title: string;
   /** user@host:port */
@@ -124,6 +130,7 @@ export const sshTerminalConfigRemove = (path: string) => invoke<SshTerminalStatu
 export const sshTerminalFixAccess = (path: string) => invoke<SshTerminalStatus>("ssh_terminal_fix_access", { path });
 export const sshTerminalOverview = () => invoke<SshTerminalOverview>("ssh_terminal_overview");
 export const sshTerminalSetEnabled = (enabled: boolean) => invoke<SshTerminalOverview>("ssh_terminal_set_enabled", { enabled });
+export const sshTerminalSetAgents = (enabled: boolean) => invoke<SshTerminalOverview>("ssh_terminal_set_agents", { enabled });
 export const sshTerminalPending = () => invoke<SshTerminalRequest | null>("ssh_terminal_pending");
 export const sshTerminalAnswer = (id: number, allow: boolean, remember: boolean) =>
   invoke<void>("ssh_terminal_answer", { id, allow, remember });

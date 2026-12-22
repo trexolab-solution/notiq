@@ -330,7 +330,7 @@ export function step(state: PromptState, ev: PromptEvent): Step {
         if (!request.target || (trust && !request.hostKey)) return same(state);
         return {
           state: { ...state, busy: true },
-          effects: [{ kind: "sshAnswer", id: state.job.req.id, allow: true, remember: !trust && state.remember }],
+          effects: [{ kind: "sshAnswer", id: state.job.req.id, allow: true, remember: request.kind === "connect" && state.remember }],
         };
       }
       if (state.stage === "passkeyCreate" && !state.busy) {

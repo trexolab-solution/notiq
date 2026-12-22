@@ -160,6 +160,18 @@ describe("SshTerminalApproval", () => {
     expect(answers()).toEqual([{ id: 2, allow: true, remember: false }]);
   });
 
+  it("shows an agent's whole command, with Deny focused and nothing to remember", async () => {
+    pending = { ...CONNECT, id: 3, kind: "run", command: "apt-get update\napt-get -y upgrade" };
+    await render();
+    expect(dialog()!.textContent).toContain("Run this command?");
+    expect(document.querySelector('[data-testid="ssh-run-command"]')!.textContent).toBe("apt-get update\napt-get -y upgrade");
+    expect(document.querySelector("input[type=checkbox]")).toBeNull();
+    expect(document.activeElement).toBe(byText("Deny"));
+    await arm();
+    await click(byText("Run"));
+    expect(answers()).toEqual([{ id: 3, allow: true, remember: false }]);
+  });
+
   it("is a banner with Deny while locked, and asks properly after the unlock", async () => {
     useVaultStore.setState({ unlocked: false });
     pending = { ...CONNECT, locked: true };

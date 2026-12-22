@@ -9,7 +9,7 @@ import { PanicShortcutRow, PasswordGeneratorRow, StorageFolderRow } from "./Vaul
 import { SessionLockRow } from "./SessionLockRow";
 import { QuickSearchRow } from "./QuickSearchRow";
 import { SiteIconsRow, SITE_ICONS_DESCRIPTION } from "./SiteIconsRow";
-import { SshTerminalRow, SSH_TERMINAL_DESCRIPTION } from "./SshTerminalRow";
+import { SshTerminalRow, SSH_AGENTS_DESCRIPTION, SSH_TERMINAL_DESCRIPTION } from "./SshTerminalRow";
 import { CaptureShieldRow } from "./CaptureShieldRow";
 import { BackupSection } from "../../vault/BackupSection";
 import { AutofillSection } from "./AutofillSection";
@@ -278,6 +278,8 @@ export const SETTINGS_INDEX: SettingMeta[] = [
     description: SITE_ICONS_DESCRIPTION, keywords: ["favicon", "website icon", "logo", "privacy", "network"] },
   { id: "vault.terminal.own-terminal", section: "vault", group: "Your own terminal", label: "Use SSH entries from your own terminal",
     description: SSH_TERMINAL_DESCRIPTION, keywords: ["ssh", "powershell", "scp", "git", "vs code", "remote-ssh"] },
+  { id: "vault.terminal.agents", section: "vault", group: "Your own terminal", label: "Let AI agents ask to run commands",
+    description: SSH_AGENTS_DESCRIPTION, keywords: ["ai", "agent", "mcp", "claude", "codex", "command"] },
   { id: "vault.quicksearch.enabled", section: "vault", group: "Quick search", label: "Quick search hotkey",
     description: "Search your vault and copy a password from anywhere on your computer, without opening Notiq. Off by default.",
     keywords: ["quick search", "global shortcut", "popup", "copy password", "system-wide"] },

@@ -65,6 +65,20 @@ describe("SshTerminalRow", () => {
     expect(host.textContent).toContain("No entry uses it yet.");
   });
 
+  it("lets agents ask only once terminal access is on, and shows how to add Notiq", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "ssh_terminal_set_agents") overview = { ...overview, agents: true, exe: "C:/Notiq/notiq.exe" } as typeof overview;
+      return overview;
+    });
+    await render();
+    const agents = () => document.querySelector<HTMLButtonElement>('[aria-label="Let AI agents ask to run commands"]')!;
+    expect(host.textContent).not.toContain("claude mcp add");
+    await act(async () => { agents().click(); });
+    await flush();
+    expect(invoke).toHaveBeenCalledWith("ssh_terminal_set_agents", { enabled: true });
+    expect(host.textContent).toContain('claude mcp add notiq -- "C:/Notiq/notiq.exe" mcp');
+  });
+
   it("follows changes made elsewhere", async () => {
     await render();
     overview = { available: true, enabled: true, count: 1 };

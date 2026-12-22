@@ -324,7 +324,7 @@ async fn real_ssh_end_to_end() {
             let (mut stream, _) = listener.accept().await.unwrap();
             let (host, ended, key, fp) = (host.clone(), ended.clone(), key.clone(), fp.clone());
             tokio::spawn(async move {
-                if greet(&mut stream, "e2e-token").await.as_deref() == Some("e2e") {
+                if matches!(greet(&mut stream, "e2e-token").await, Some(Greeting::Ssh(alias)) if alias == "e2e") {
                     relay::serve(stream, host, KeyGate { port, key, fp }, ended).await;
                 }
             });

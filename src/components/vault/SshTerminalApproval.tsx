@@ -104,6 +104,21 @@ export function Facts({ rows }: { rows: Row[] }) {
   );
 }
 
+/** An agent's command, whole and as it is (the app refuses one with characters that can't be seen). */
+export function CommandBlock({ command }: { command: string }) {
+  return (
+    <pre tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
+         className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 font-mono text-xs">{command}</pre>
+  );
+}
+
+/** The words of each kind of question. */
+export const QUESTIONS = {
+  connect: { title: "Allow this connection?", about: "A program on this PC wants to connect to this server.", allow: "Allow", deny: "Deny" },
+  trust: { title: "Trust this server?", about: "This is the first time you connect to this server through Notiq.", allow: "Trust and connect", deny: "Cancel" },
+  run: { title: "Run this command?", about: "An AI agent wants to run this command on the server.", allow: "Run", deny: "Deny" },
+} as const;
+
 /** What the question shows, in the main window's dialog and in the prompt window alike. */
 export function approvalRows(request: SshTerminalRequest): Row[] {
   const rows: Row[] = [
@@ -122,6 +137,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
   const [armed, setArmed] = useState(false);
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
   const trust = request.kind === "trust";
+  const words = QUESTIONS[request.kind];
   const key = request.hostKey;
   const deny = () => onAnswer(false, false);
   /** The second click of a double click must not land on the request that has just taken this one's place. */
@@ -131,19 +147,20 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
 
   return (
     <Dialog role="alertdialog" size="sm" icon="shield" zClassName="z-[96000]"
-            title={trust ? "Trust this server?" : "Allow this connection?"}
+            title={words.title}
             onClose={deny} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody
-        message={trust ? "This is the first time you connect to this server through Notiq." : "A program on this PC wants to connect to this server."}
+        message={words.about}
         detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
+        {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
         <Facts rows={rows} />
-        {!trust && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
+        {request.kind === "connect" && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
       </DialogBody>
       <DialogFooter>
-        <DialogButton cancel disabled={busy} onClick={once(deny)}>{trust ? "Cancel" : "Deny"}</DialogButton>
+        <DialogButton cancel disabled={busy} onClick={once(deny)}>{words.deny}</DialogButton>
         <DialogButton variant="primary" disabled={busy || !armed || !request.target || (trust && !key)}
-                      onClick={once(() => onAnswer(true, !trust && remember))}>
-          {trust ? "Trust and connect" : "Allow"}
+                      onClick={once(() => onAnswer(true, request.kind === "connect" && remember))}>
+          {words.allow}
         </DialogButton>
       </DialogFooter>
     </Dialog>

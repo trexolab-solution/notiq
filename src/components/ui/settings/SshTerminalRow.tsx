@@ -3,9 +3,15 @@ import { SettingRow } from "../SettingRow";
 import { SettingsGroup } from "../SettingsGroup";
 import { Toggle } from "../Toggle";
 import { toast } from "../../../lib/toast";
-import { onSshTerminalChanged, sshTerminalOverview, sshTerminalSetEnabled, type SshTerminalOverview } from "../../../lib/sshTerminal";
+import { CopyIconButton } from "../../vault/CopyIconButton";
+import { onSshTerminalChanged, sshTerminalOverview, sshTerminalSetAgents, sshTerminalSetEnabled, type SshTerminalOverview } from "../../../lib/sshTerminal";
 
 export const SSH_TERMINAL_DESCRIPTION = "PowerShell, scp, git and VS Code sign in through Notiq. Switching this off turns it off for every entry.";
+
+export const SSH_AGENTS_DESCRIPTION = "Claude Code, Codex and other MCP clients can ask to run a command on a server with terminal access. You see each command and allow or deny it.";
+
+/** The line that adds Notiq to Claude Code; other clients take the same program and argument. */
+export const mcpCommand = (exe: string) => `claude mcp add notiq -- "${exe}" mcp`;
 
 const countText = (n: number) => (n === 0 ? "No entry uses it yet." : n === 1 ? "1 entry uses it." : `${n} entries use it.`);
 
@@ -31,10 +37,10 @@ export function SshTerminalRow() {
 
   if (!overview?.available) return null;
 
-  const change = async (next: boolean) => {
+  const change = async (set: (on: boolean) => Promise<SshTerminalOverview>, next: boolean) => {
     setBusy(true);
     try {
-      const got = await sshTerminalSetEnabled(next);
+      const got = await set(next);
       seq.current += 1;
       setOverview(got);
     } catch (e) {
@@ -50,8 +56,20 @@ export function SshTerminalRow() {
                   description={`${SSH_TERMINAL_DESCRIPTION} ${countText(overview.count)}`}
                   keywords={["ssh", "powershell", "scp", "git", "vs code", "remote-ssh"]}>
         <Toggle aria-label="Use SSH entries from your own terminal" value={overview.enabled} disabled={busy}
-                onChange={(v) => void change(v)} />
+                onChange={(v) => void change(sshTerminalSetEnabled, v)} />
       </SettingRow>
+      <SettingRow id="vault.terminal.agents" label="Let AI agents ask to run commands"
+                  description={overview.enabled ? SSH_AGENTS_DESCRIPTION : `${SSH_AGENTS_DESCRIPTION} Needs the setting above.`}
+                  keywords={["ai", "agent", "mcp", "claude", "codex", "command"]}>
+        <Toggle aria-label="Let AI agents ask to run commands" value={!!overview.agents} disabled={busy || !overview.enabled}
+                onChange={(v) => void change(sshTerminalSetAgents, v)} />
+      </SettingRow>
+      {overview.agents && overview.exe && (
+        <div className="flex items-center gap-2 px-4 pb-3">
+          <code className="flex-1 min-w-0 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-xs">{mcpCommand(overview.exe)}</code>
+          <CopyIconButton value={mcpCommand(overview.exe)} label="command" />
+        </div>
+      )}
     </SettingsGroup>
   );
 }

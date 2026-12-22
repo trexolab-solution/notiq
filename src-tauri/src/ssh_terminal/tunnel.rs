@@ -446,7 +446,7 @@ async fn connect(app: &AppHandle, vault: &VaultState, id: &str, gen: u64, forwar
         &known,
         |host| {
             let (on, program) = (&on, program.clone());
-            async move { ask(app, Kind::Trust, "tunnel", id, Some(host), Some(program), on).await.map(|_| ()) }
+            async move { ask(app, Kind::Trust, "tunnel", id, Some(host), None, Some(program), on).await.map(|_| ()) }
         },
     )
     .await?;
