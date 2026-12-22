@@ -143,4 +143,10 @@ describe("live markdown decorations", () => {
   it("keeps only look-changing styles from a note's HTML", () => {
     expect(safeStyle("color: green; position: fixed; background-color: url(x)")).toBe("color: green");
   });
+
+  it("hides a link definition line until the cursor is on it", () => {
+    const doc = "[a][g]\n\n[g]: https://x.test\n\nend";
+    expect(has(decorate(doc, 999), 8, 27, "hide")).toBe(true);
+    expect(has(decorate(doc, 10), 8, 27, "hide")).toBe(false);
+  });
 });

@@ -15,6 +15,7 @@ import { useAppStore } from "../../../store";
 import { useMonacoEditorPreferences } from "../../../store/selectors";
 import { liveMarkdown } from "./liveExtension";
 import { liveBlocks } from "./liveBlocks";
+import { liveLinkClick, liveLinkTooltip } from "./liveLinkTooltip";
 import "katex/dist/katex.min.css";
 import "./live.css";
 
@@ -70,6 +71,8 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
       syntaxHighlighting(classHighlighter),
       liveMarkdown,
       liveBlocks,
+      liveLinkTooltip,
+      liveLinkClick,
       EditorView.perLineTextDirection.of(true),
       imageResolver.of((src) => resolveImage(tabId, src)),
       search({ top: true }),
