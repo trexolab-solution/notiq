@@ -23,6 +23,7 @@ export function SshStage({ refs, state, dispatch, onDeny }: SshStageProps) {
   const words = QUESTIONS[request.kind];
   // A program picks the moment this appears: a click already on its way must not land on Allow.
   const [armed, setArmed] = useState(false);
+  const [seen, setSeen] = useState(request.kind !== "run");
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
   /** The second click of a double click must not land on the request that has just taken this one's place. */
   const once = (run: () => void) => (e: React.MouseEvent) => { if (e.detail <= 1) run(); };
@@ -32,13 +33,13 @@ export function SshStage({ refs, state, dispatch, onDeny }: SshStageProps) {
            onClose={onDeny} defaultFocus="cancel"
            footer={<>
              <DialogButton cancel disabled={busy} onClick={once(onDeny)}>{words.deny}</DialogButton>
-             <DialogButton variant="primary" disabled={!armed || !request.target || (trust && !request.hostKey)} loading={busy}
+             <DialogButton variant="primary" disabled={!armed || !seen || !request.target || (trust && !request.hostKey)} loading={busy}
                            loadingText="Connecting..." onClick={once(() => dispatch({ type: "allow" }))}>
                {request.kind === "run" && remember ? RUN_AND_AUTO : words.allow}
              </DialogButton>
            </>}>
       {trust && <p className="af-detail">Check that the fingerprint below belongs to the machine named under &ldquo;Key of&rdquo; before you trust it.</p>}
-      {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
+      {request.kind === "run" && <CommandBlock command={request.command ?? ""} onSeen={setSeen} />}
       {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
       <Facts rows={approvalRows(request)} />
       {request.kind === "connect" && <RememberConnection checked={remember} onChange={(on) => dispatch({ type: "sshRemember", on })} />}

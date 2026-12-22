@@ -69,7 +69,15 @@ export function SudoHelperCard({ path }: { path: string }) {
         <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
         <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
           <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
-          <li>There, from the provider's web console or a root login (not the account your AI agent uses), run:</li>
+          <li>
+            Log in as root itself (the provider's web console), not <span className="font-mono">su</span> from the account your AI agent uses.
+            Copy the folder where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code>
+          </li>
+          <li>
+            Check the copies with <code className="font-mono">sha256sum *</code> against the files on this computer, not against
+            a list that came with them.
+          </li>
+          <li>Then run:</li>
         </ol>
         {setup.install ? (
           <div className="mt-1 flex items-start gap-2">

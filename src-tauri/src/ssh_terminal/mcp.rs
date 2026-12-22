@@ -42,7 +42,7 @@ fn tools() -> Value {
         },
         {
             "name": "run_command",
-            "description": "Run one shell command on a server over SSH. The user sees the exact command and your reason in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password. A command that needs root, on a server with the Notiq helper: notiq-run --reason \"why, for the user\" -- program arguments (the user approves it in Notiq).",
+            "description": "Run one shell command on a server over SSH. The user sees the exact command and your reason in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password. A command that needs root, on a server with the Notiq helper: notiq-run --reason \"why, for the user\" -- program arguments (the user approves it in Notiq). Run it from / with full paths (cd / && notiq-run …): the helper refuses a folder or file that anyone but root can change.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

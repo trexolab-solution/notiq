@@ -47,20 +47,31 @@ fn server_id(vault_key: &[u8], entry: &str) -> String {
     hex(&derive(vault_key, format!("server {entry}").as_bytes())[..16])
 }
 
-/// With nothing invisible or reordering left in it.
+/// Characters that show as nothing, or move what is around them.
+pub(super) fn unseen(c: char) -> bool {
+    c.is_control() || (c.is_whitespace() && !matches!(c, ' ' | '\n' | '\t'))
+        || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
+            | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// The requester's own words: any language, with nothing unseen left in them.
 fn visible(text: &str) -> String {
-    let odd = |c: char| c.is_control()
-        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
     let mut out = String::new();
     for c in text.chars() {
-        if odd(c) && c != '\n' { out.extend(c.escape_unicode()); } else { out.push(c); }
+        if unseen(c) && c != '\n' { out.extend(c.escape_unicode()); } else { out.push(c); }
     }
     out
 }
 
-/// As a person can check it: where one argument ends is plain.
+/// What runs, as a person can check it: where one argument ends is plain, and anything but plain ASCII is spelled
+/// out, so one letter can't pass for another.
 fn shown(argument: &str) -> String {
-    let text = visible(argument);
+    let mut text = String::new();
+    for c in argument.chars() {
+        if c == ' ' || c.is_ascii_graphic() { text.push(c); } else { text.extend(c.escape_default()); }
+    }
     let plain = !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
     if plain { text } else { format!("'{}'", text.replace('\'', "'\\''")) }
 }
@@ -286,7 +297,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
         problem: inner.failed.get(entry).cloned(),
         auto: inner.grants.iter().filter(|g| g.entry == entry && g.left > 0).filter_map(|g| {
             Some(Allowed {
-                command: g.request.argv.iter().map(|a| shown(a)).collect::<Vec<_>>().join(" "),
+                command: format!("{} (in {})", g.request.argv.iter().map(|a| shown(a)).collect::<Vec<_>>().join(" "), shown(&g.request.cwd)),
                 runs_left: g.left,
                 seconds_left: g.until.checked_duration_since(Instant::now())?.as_secs(),
             })
@@ -372,6 +383,9 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
     let waiting: Vec<(String, String, Request, Instant)> = hub(&app).sudo.inner().waiting.iter()
         .map(|(key, w)| (key.clone(), w.entry.clone(), w.request.clone(), w.seen))
         .collect();
+    let mut waiting = waiting;
+    // Oldest first: a new one never takes the place of the one being read.
+    waiting.sort_by_key(|(_, _, request, seen)| (*seen, request.request_id));
     Ok(waiting.into_iter().filter_map(|(key, entry, request, seen)| {
         let left = Duration::from_secs(request.ttl).checked_sub(seen.elapsed())?;
         let session = crate::ssh_connect::load_session_by_id(&vault, &entry).ok()?;
@@ -385,7 +399,7 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
             folder: shown(&request.cwd),
             run_as: shown(&request.run_as),
             uid: request.requester_uid,
-            user: visible(&request.requester),
+            user: shown(&request.requester).trim_matches('\'').to_string(),
             reason: visible(&request.reason),
             asked_at: request.created_at,
             seconds_left: left.as_secs(),
@@ -408,7 +422,8 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, rem
     let vault = app.state::<VaultState>();
     if allow {
         let password = password.ok_or("Enter your master password")?;
-        crate::vault_backup::vault_verify_password(app.clone(), app.state::<VaultState>(), password).await?;
+        let open = vault.key_copy().ok_or(ERR_LOCKED)?.0;
+        crate::vault_backup::verify_open_password(&app, &vault, password, open).await?;
     }
     let Some((entry, request, answers)) = hub(&app).sudo.take(&key) else {
         changed(&app);
@@ -455,6 +470,11 @@ mod tests {
         assert_eq!(["/bin/rm", "-rf", "a b", ""].map(shown).join(" "), "/bin/rm -rf 'a b' ''");
         assert_eq!(shown("a\u{202E}b"), "'a\\u{202e}b'");
         assert_eq!(shown("it's"), "'it'\\''s'");
+        assert_eq!(shown("a\nb"), "'a\\nb'");
+        // A Cyrillic letter that looks like a Latin one, and ones that show as nothing.
+        assert_eq!(shown("p\u{0430}ss"), "'p\\u{430}ss'");
+        assert!(['\u{61C}', '\u{AD}', '\u{3164}', '\u{180E}', '\u{FE0F}', '\u{E0041}'].iter().all(|c| unseen(*c)));
+        assert!(!"नमस्ते dobara".chars().any(unseen));
     }
 
     #[test]

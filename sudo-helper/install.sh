@@ -60,7 +60,16 @@ hex "$server_id" 32 || die "--server-id must be the 32 characters Notiq shows"
 hex "$approver" 64 || die "--approver must be the 64 characters Notiq shows"
 [ -n "$allow" ] || die "name who may talk to the helper with --allow USER"
 [ -f "$here/notiq-sudod" ] && [ -f "$here/notiq-run" ] || die "notiq-sudod and notiq-run aren't next to this script"
+# Root runs what is here, so nobody else may be able to change it, or swap the folder, while it does.
 if real; then
+    for item in "$here/install.sh" "$here/notiq-sudod" "$here/notiq-run" "$here"; do
+        while :; do
+            [ "$(stat -c %u "$item")" = 0 ] && [ -z "$(find "$item" -maxdepth 0 -perm /022)" ] ||
+                die "$item can be changed by a user other than root. Copy the folder somewhere only root can (see Notiq), check the files there, and run that copy."
+            [ "$item" = / ] && break
+            item=$(dirname -- "$item")
+        done
+    done
     for user in $allow; do id "$user" >/dev/null 2>&1 || die "there is no user $user"; done
 fi
 # One server has one id: another one means it was set up from another entry or vault.
@@ -116,6 +125,8 @@ for user in $allow; do
     done
     if command -v sudo >/dev/null 2>&1 && sudo -l -U "$user" 2>/dev/null | grep -q NOPASSWD; then
         echo "Warning: $user can use sudo without a password." >&2
+    elif id -nG "$user" | tr ' ' '\n' | grep -qxE 'sudo|wheel|admin'; then
+        echo "Warning: $user can use sudo. Whoever controls that account can watch the password being typed; an AI agent belongs on an account without sudo." >&2
     fi
 done
 chown -R root:root "$config"

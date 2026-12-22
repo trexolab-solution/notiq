@@ -20,7 +20,7 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
-    use std::io::{BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::Shutdown;
     use std::os::fd::FromRawFd;
     use std::os::unix::fs::PermissionsExt;
@@ -85,7 +85,11 @@ mod linux {
         let ours = std::env::var("LISTEN_PID").ok()?.parse() == Ok(std::process::id());
         let count: u32 = std::env::var("LISTEN_FDS").ok()?.parse().ok()?;
         // SAFETY: systemd's protocol: with our pid named, descriptor 3 is the socket and nobody else holds it.
-        (ours && count == 1).then(|| unsafe { UnixListener::from_raw_fd(3) })
+        (ours && count == 1).then(|| unsafe {
+            // Not handed on to the commands that get approved.
+            libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC);
+            UnixListener::from_raw_fd(3)
+        })
     }
 
     fn serve(socket: Option<&str>, config: &Path) -> Result<(), String> {
@@ -135,7 +139,13 @@ mod linux {
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
                 if let Ok(input) = stream.try_clone() {
-                    daemon.serve(uid, BufReader::new(input), &stream);
+                    // A connection that says nothing doesn't keep its place.
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                    let mut input = BufReader::new(input);
+                    if input.fill_buf().is_ok_and(|first| !first.is_empty()) {
+                        let _ = stream.set_read_timeout(None);
+                        daemon.serve(uid, input, &stream);
+                    }
                 }
                 let _ = stream.shutdown(Shutdown::Both);
                 let mut open = open.lock().unwrap_or_else(|e| e.into_inner());

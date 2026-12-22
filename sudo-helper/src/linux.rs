@@ -74,22 +74,75 @@ fn resolve(cwd: &Path, program: &str) -> Result<PathBuf, String> {
     found.ok_or_else(|| format!("no program called {program}"))
 }
 
-/// An argument that is a file, or a path to one that could appear later, has to be out of everyone else's reach.
-/// Not seen: files the program opens by itself, such as a Makefile in the folder.
-fn check_argument(cwd: &Path, arg: &str) -> Result<(), String> {
-    let value = match arg.split_once('=') {
-        Some((option, value)) if option.starts_with('-') => value,
-        _ => arg,
+/// Refuses a folder someone else could swap for another, say by putting a link in its place. What is inside may
+/// be theirs.
+fn stays_put(folder: &Path) -> Result<(), String> {
+    let real = folder
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", folder.display()))?;
+    for way in [folder, real.as_path()] {
+        let Some(parent) = way.parent() else { continue };
+        roots_own(parent)?;
+        let open = parent.metadata().is_ok_and(|m| m.mode() & 0o022 != 0);
+        // In a shared folder such as /tmp, an owner can still rename their own.
+        if open && way.symlink_metadata().is_ok_and(|m| m.uid() != 0) {
+            return Err(format!("{} can be swapped by another user", way.display()));
+        }
+    }
+    Ok(())
+}
+
+/// The folder a command runs in: only root may add, remove or rename anything in it or on the way to it, so a name
+/// that means nothing now can't mean something by the time it runs.
+fn check_folder(cwd: &Path) -> Result<(), String> {
+    let why = |e: String| {
+        format!("{e}. Run it from a folder only root can change, with full paths: cd / && notiq-run …")
     };
-    if value.is_empty() {
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return Err("the folder isn't there".into());
+    }
+    if cwd.canonicalize().map_err(|e| why(e.to_string()))? != cwd {
+        return Err(why(format!("{} goes through a link", cwd.display())));
+    }
+    roots_own(cwd).map_err(why)?;
+    match cwd.metadata() {
+        Ok(m) if m.mode() & 0o022 == 0 => Ok(()),
+        _ => Err(why(format!("others can put files in {}", cwd.display()))),
+    }
+}
+
+/// Everything in an argument that a program could take for a path: the argument, the value after `=` or glued to
+/// an option, and each word of a script handed to a shell.
+fn paths_in(arg: &str) -> Vec<&str> {
+    let mut found = vec![arg];
+    if let Some((_, value)) = arg.split_once('=') {
+        found.push(value);
+    }
+    if arg.starts_with('-') {
+        if let Some(at) = arg.find('/') {
+            found.push(&arg[at..]);
+        }
+    }
+    let words = arg.split(|c: char| c.is_whitespace() || ";&|<>()'\"`$={}".contains(c));
+    found.extend(words.filter(|w| w.contains('/') && *w != arg));
+    found
+}
+
+/// A file has to be out of everyone else's reach, a folder must not be swappable, and a path that isn't there yet
+/// must be one nobody else can create. Not seen: files the program opens by itself, such as a Makefile in a folder.
+fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
+    if value.is_empty() || value.contains("://") || value.len() > 4096 {
         return Ok(());
     }
     let path = cwd.join(value);
     match path.metadata() {
         Ok(m) if m.is_file() => roots_own(&path),
+        Ok(m) if m.is_dir() => stays_put(&path),
         Ok(_) => Ok(()),
-        // Not there (yet). With a slash it is meant as a path: nobody else may be able to put a file there.
-        Err(_) if value.contains('/') && !value.contains("://") => {
+        // A link to nothing: whoever can create its target decides what it means.
+        Err(_) if path.symlink_metadata().is_ok() => roots_own(&path),
+        // Not there (yet). A bare name is in the folder the command runs in, which only root can add to.
+        Err(_) if value.contains('/') => {
             let Some(folder) = path.ancestors().skip(1).find(|p| p.is_dir()) else {
                 return Ok(());
             };
@@ -124,13 +177,11 @@ impl System for Machine {
 
     fn prepare(&self, cwd: &str, mut argv: Vec<String>) -> Result<Vec<String>, String> {
         let cwd = Path::new(cwd);
-        if !cwd.is_absolute() || !cwd.is_dir() {
-            return Err("the folder isn't there".into());
-        }
+        check_folder(cwd)?;
         let program = resolve(cwd, argv.first().ok_or("no command")?)?;
         roots_own(&program)?;
-        for arg in &argv[1..] {
-            check_argument(cwd, arg)?;
+        for value in argv[1..].iter().flat_map(|a| paths_in(a)) {
+            check_path(cwd, value)?;
         }
         argv[0] = program
             .to_str()

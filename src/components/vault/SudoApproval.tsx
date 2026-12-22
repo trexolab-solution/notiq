@@ -43,7 +43,8 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   const [remember, setRemember] = useState(false);
   const [armed, setArmed] = useState(false);
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
-  const ready = armed && !!password && !busy;
+  const [seen, setSeen] = useState(false);
+  const ready = armed && seen && !!password && !busy;
 
   const answer = async (allow: boolean) => {
     setBusy(true);
@@ -71,10 +72,10 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
-          <CommandBlock command={ask.command} />
+          <CommandBlock command={ask.command} onSeen={setSeen} />
           {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
           <Facts rows={rows} />
-          <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself are not checked.</p>
+          <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>
           <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
             <PasswordInput autoComplete="current-password" placeholder="Required to approve" value={password} onChange={(e) => setPassword(e.target.value)}

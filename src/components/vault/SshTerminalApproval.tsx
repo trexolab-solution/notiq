@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
@@ -107,13 +107,34 @@ export function Facts({ rows }: { rows: Row[] }) {
   );
 }
 
-/** An agent's command, whole and as it is (the app refuses one with characters that can't be seen). */
-export function CommandBlock({ command }: { command: string }) {
+/**
+ * An agent's command, whole and as it is (the app refuses one with characters that can't be seen). A long one can
+ * end far below the box, so `onSeen` stays false until its end has been on screen.
+ */
+export function CommandBlock({ command, onSeen }: { command: string; onSeen?: (seen: boolean) => void }) {
+  const box = useRef<HTMLPreElement>(null);
+  const [more, setMore] = useState(false);
+  const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setMore(el.scrollHeight - el.clientHeight > 2);
+    onSeen?.(atEnd(el));
+  }, [command, onSeen]);
   return (
     <div>
       <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">Command</div>
-      <pre tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
+      <pre ref={box} tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
+           onScroll={(e) => { if (atEnd(e.currentTarget)) onSeen?.(true); }}
            className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{command}</pre>
+      {more && (
+        <p data-testid="ssh-run-more" className="m-0 mt-1 text-xs font-medium text-[var(--color-warning)]">
+          There is more below. Scroll to the end of the command to run it.
+        </p>
+      )}
+      {/[^\t\n -~]/.test(command) && (
+        <p className="m-0 mt-1 text-xs text-[var(--color-warning)]">Has characters outside plain English: check for look-alikes.</p>
+      )}
     </div>
   );
 }
@@ -205,6 +226,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
   // A program picks the moment this appears: a click already on its way must not land on Allow.
   const [armed, setArmed] = useState(false);
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
+  const [seen, setSeen] = useState(request.kind !== "run");
   const trust = request.kind === "trust";
   const words = QUESTIONS[request.kind];
   const key = request.hostKey;
@@ -222,7 +244,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
         message={words.about}
         detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
         <div className="flex flex-col gap-3">
-          {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
+          {request.kind === "run" && <CommandBlock command={request.command ?? ""} onSeen={setSeen} />}
           {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
           <Facts rows={rows} />
           {request.kind === "connect" && <RememberConnection checked={remember} onChange={setRemember} />}
@@ -231,7 +253,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel disabled={busy} onClick={once(deny)}>{words.deny}</DialogButton>
-        <DialogButton variant="primary" disabled={busy || !armed || !request.target || (trust && !key)}
+        <DialogButton variant="primary" disabled={busy || !armed || !seen || !request.target || (trust && !key)}
                       onClick={once(() => onAnswer(true, !trust && remember))}>
           {request.kind === "run" && remember ? RUN_AND_AUTO : words.allow}
         </DialogButton>

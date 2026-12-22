@@ -20,6 +20,7 @@ use tauri::{AppHandle, Manager, State};
 use zeroize::Zeroizing;
 
 use crate::vault::{atomic_write, guarded, load_meta, meta_path, require_meta, VaultState, ERR_LOCKED};
+use crate::vault_core::VaultError;
 use crate::vault_core::{self as vc, VaultKey, VaultMeta, VAULT_ID_LEN};
 use crate::vault_db as vdb;
 
@@ -251,6 +252,18 @@ pub async fn vault_verify_password(app: AppHandle, state: State<'_, VaultState>,
     let meta = require_meta(&app)?;
     let password = Zeroizing::new(password);
     guarded(&state, move || vc::unlock_with_password(&meta, &password).map(|_| ())).await
+}
+
+/// As [`vault_verify_password`], and the password must open the very key that is unlocked now: `vault.json` on disk
+/// is not proof by itself, something could have put another in its place.
+pub(crate) async fn verify_open_password(app: &AppHandle, state: &VaultState, password: String, open: vc::VaultKey) -> Result<(), String> {
+    let meta = require_meta(app)?;
+    let password = Zeroizing::new(password);
+    guarded(state, move || match vc::unlock_with_password(&meta, &password) {
+        Ok(key) if *key == *open => Ok(()),
+        Ok(_) => Err(VaultError::WrongPassword),
+        Err(e) => Err(e),
+    }).await
 }
 
 /// Writes `<dest_path>` (.nqbackup). Needs the vault unlocked so the file on disk is current.

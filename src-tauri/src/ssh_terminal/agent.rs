@@ -31,8 +31,7 @@ fn check_shown(text: &str, what: &str, max: usize) -> Result<(), String> {
     if text.chars().count() > max {
         return Err(format!("The {what} is longer than {max} characters."));
     }
-    let hidden = |c: char| (c.is_control() && c != '\n' && c != '\t')
-        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
+    let hidden = |c: char| super::sudo::unseen(c) && c != '\n' && c != '\t';
     if text.chars().any(hidden) {
         return Err(format!("The {what} has invisible or control characters, so it can't be shown as it is."));
     }

@@ -19,6 +19,28 @@ const button = (text: string) => [...document.querySelectorAll("button")].find((
 afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); });
 
 describe("SudoApproval", () => {
+  it("does not run a command whose end has not been on screen", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [ASK] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    await act(() => new Promise<void>((r) => setTimeout(r, ARM_MS + 20)));
+    const input = document.querySelector("input[type=password]") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "made-up");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain("There is more below");
+    expect(button("Run as root").disabled).toBe(true);
+    const pre = document.querySelector("pre") as HTMLElement;
+    pre.scrollTop = 900;
+    await act(async () => { pre.dispatchEvent(new Event("scroll", { bubbles: true })); });
+    expect(button("Run as root").disabled).toBe(false);
+    height.mockRestore();
+    await act(async () => { root.unmount(); });
+  });
+
   it("runs only with the master password, and Deny sends none", async () => {
     let pending = [ASK];
     invoke.mockImplementation(async (cmd: string) => {

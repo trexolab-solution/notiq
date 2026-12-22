@@ -167,6 +167,25 @@ fn asked_approved_and_run_as_root() {
         assert_eq!(done.status.code(), Some(126), "{argv:?} {}", text(&done).1);
     }
 
+    // Ways around the check: each is refused without asking.
+    let open = helper.dir.join("open");
+    std::fs::create_dir_all(open.join("data")).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::os::unix::fs::chown(open.join("data"), Some(65534), Some(65534)).unwrap();
+    let glued = format!("-f{path}");
+    let inside = format!("sh {path}");
+    let data = open.join("data");
+    for (cwd, argv) in [
+        (open.as_path(), vec!["id"]),
+        (data.as_path(), vec!["id"]),
+        (root, vec!["ls", data.to_str().unwrap()]),
+        (root, vec!["make", &glued]),
+        (root, vec!["sh", "-c", &inside]),
+    ] {
+        let done = ask(&helper, cwd, &argv).wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(126), "{argv:?} in {cwd:?} {}", text(&done).1);
+    }
+
     // The same script, made root's own, can be asked for; changed to shared while waiting, it does not run.
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let run = ask(&helper, root, &["sh", path]);
