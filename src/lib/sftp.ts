@@ -34,8 +34,8 @@ export function isConnectionError(message: string): boolean {
   return /connection|disconnect|\bclosed\b|broken pipe|\beof\b|reset by|timed out|timeout/i.test(message);
 }
 
-/** A server Notiq hasn't trusted yet: what the user checks before approving its key. */
-export interface UnknownHost { host: string; port: number; alg: string; fp: string }
+/** A server key to check before approving it: the first one seen, or one that differs from the saved `old`. */
+export interface UnknownHost { host: string; port: number; alg: string; fp: string; old?: string }
 
 const UNKNOWN_HOST = "unknown_host:";
 
@@ -45,7 +45,7 @@ export function parseUnknownHost(message: string): UnknownHost | null {
   try {
     const o = JSON.parse(message.slice(UNKNOWN_HOST.length)) as Partial<UnknownHost>;
     return typeof o.host === "string" && typeof o.port === "number" && typeof o.alg === "string" && typeof o.fp === "string"
-      ? { host: o.host, port: o.port, alg: o.alg, fp: o.fp } : null;
+      ? { host: o.host, port: o.port, alg: o.alg, fp: o.fp, ...(typeof o.old === "string" ? { old: o.old } : {}) } : null;
   } catch {
     return null;
   }

@@ -259,11 +259,12 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
       )}
       {st.kind === "trust" && (
         <div className="flex flex-col gap-2 text-xs" role="group" aria-label={`Trust ${s.name}?`}>
-          <p className="flex items-center gap-1.5 font-medium"><ShieldQuestion size={14} aria-hidden className="text-[var(--color-warning)]" />First connection: trust this key?</p>
+          <p className="flex items-center gap-1.5 font-medium"><ShieldQuestion size={14} aria-hidden className="text-[var(--color-warning)]" />{st.host.old ? "The key has changed: replace the saved one?" : "First connection: trust this key?"}</p>
+          {st.host.old && <code className="break-all rounded bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-[11px] line-through opacity-70">{st.host.old}</code>}
           <code className="break-all rounded bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-[11px]">{st.host.alg} {st.host.fp}</code>
           <div className="flex gap-2">
-            <button type="button" onClick={() => onTrust(st.host)} className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 font-medium text-[var(--color-on-primary,#fff)] hover:opacity-90">Trust and connect</button>
-            <button type="button" onClick={onSkipTrust} className="rounded-md px-2.5 py-1 hover:bg-[var(--color-bg-tertiary)]">Don't trust</button>
+            <button type="button" onClick={() => onTrust(st.host)} className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 font-medium text-[var(--color-on-primary,#fff)] hover:opacity-90">{st.host.old ? "Replace and connect" : "Trust and connect"}</button>
+            <button type="button" onClick={onSkipTrust} className="rounded-md px-2.5 py-1 hover:bg-[var(--color-bg-tertiary)]">{st.host.old ? "Keep saved key" : "Don't trust"}</button>
           </div>
         </div>
       )}

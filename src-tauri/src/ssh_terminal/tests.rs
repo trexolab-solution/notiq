@@ -705,3 +705,17 @@ fn a_lock_closes_only_the_tunnels_that_asked_for_it() {
     assert!(t.current_for_test("keeps", keeps), "a tunnel started to survive the lock goes on");
     assert!(!t.current_for_test("closes", closes), "one started to close with the lock is gone");
 }
+
+#[test]
+fn a_removed_entry_gives_up_its_terminal_name() {
+    let dir = std::env::temp_dir().join(format!("notiq-gone-{:x}", rand::random::<u64>()));
+    let item = |alias: &str| Item { alias: alias.into(), last_connected: None };
+    let mut s = Settings { enabled: true, ..Default::default() };
+    s.entries.insert("kept".into(), item("beta"));
+    s.entries.insert("gone".into(), item("alpha"));
+    assert!(drop_gone(&mut s, |id| id == "kept", &dir));
+    assert_eq!(s.entries.keys().collect::<Vec<_>>(), ["kept"]);
+    assert_eq!(suggest_alias("Alpha", &s, "new"), "alpha");
+    assert!(!drop_gone(&mut s, |id| id == "kept", &dir));
+    let _ = std::fs::remove_dir_all(dir);
+}

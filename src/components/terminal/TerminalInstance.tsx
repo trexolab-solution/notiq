@@ -18,6 +18,8 @@ import type { SshTarget } from "../../lib/sshConnect";
 import { LockCurtain } from "../vault/LockCurtain";
 import { isVaultCurtained, useVaultLocked, useVaultStore, VAULT_SESSIONS_ENDED_EVENT } from "../../store/vaultStore";
 import { unlockFromCurtain } from "../../lib/unlockFromCurtain";
+import { HostKeyDialog } from "./HostKeyDialog";
+import type { UnknownHost } from "../../lib/sftp";
 
 export interface InstanceHandle {
   fit():   void;
@@ -65,6 +67,8 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     sshRef.current       = ssh;
 
     const [ctxMenu, setCtxMenu] = useState<TermCtxMenuState | null>(null);
+    /** The server's key differs from the saved one and the terminal is asking what to do. */
+    const [changedKey, setChangedKey] = useState<UnknownHost | null>(null);
 
     // An SSH session goes behind the curtain while the vault is locked; a local shell has nothing to do with it.
     // The terminal itself stays as it is: output keeps arriving and its answers to the server keep being sent.
@@ -165,10 +169,18 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         if (ev.payload.id === sessionId && !wipedRef.current) { lastDataAt = Date.now(); termRef.current?.write(ev.payload.data); }
       }).then((fn) => { if (cancelled) fn(); else unlistenData = fn; });
 
+      let unlistenKey: (() => void) | undefined;
+      if (sshRef.current) {
+        void listen<{ id: number; host: UnknownHost }>("terminal-hostkey", (ev) => {
+          if (ev.payload.id === sessionId) setChangedKey(ev.payload.host);
+        }).then((fn) => { if (cancelled) fn(); else unlistenKey = fn; });
+      }
+
       // ── Shell exit notification ────────────────────────────────────────
       const exitReady = listen<{ id: number }>("terminal-exit", (ev) => {
         if (ev.payload.id !== sessionId) return;
         shellExitedRef.current = true;
+        setChangedKey(null);
         if (wipedRef.current) return; // the notice already on screen says why
         termRef.current?.writeln(
           "\r\n\x1b[2m[Process exited — press any key to restart]\x1b[0m",
@@ -232,6 +244,8 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         if (data) invoke("terminal_write", { id: sessionId, data }).catch(console.error);
       };
       term.onData((data) => {
+        // Answering by typing closes the dialog too.
+        if (data.includes("\r")) setChangedKey(null);
         if (shellExitedRef.current) { inputBuf = ""; handleRestart(); return; }
         if (!inputBuf) queueMicrotask(flushInput);
         inputBuf += data;
@@ -313,6 +327,7 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         cancelled = true;
         unlistenData?.();
         unlistenExit?.();
+        unlistenKey?.();
         unlistenEnded?.();
         observer.disconnect();
         cancelAnimationFrame(fitFrame);
@@ -425,6 +440,16 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
         className="terminal-instance"
         style={{ display: isActive ? "flex" : "none" }}
       >
+        {changedKey && isActive && !curtained && (
+          <HostKeyDialog
+            host={changedKey}
+            onAnswer={(replace) => {
+              setChangedKey(null);
+              invoke("terminal_write", { id: sessionId, data: replace ? "yes\r" : "no\r" }).catch(console.error);
+              termRef.current?.focus();
+            }}
+          />
+        )}
         {/* `ssh` never changes for a pane, so the terminal is never re-created by this choice. */}
         {ssh
           ? <LockCurtain locked={curtained} note="Your SSH session is still running." onUnlock={() => void unlockFromCurtain()}>{view}</LockCurtain>

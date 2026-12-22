@@ -97,6 +97,15 @@ impl Settings {
     }
 }
 
+/// Forgets the names of entries that are gone (deleted, or in the trash), and takes their lines out of the SSH
+/// config, so a new entry can have the name. Returns whether anything changed; a name whose lines can't be removed
+/// stays taken.
+fn drop_gone(settings: &mut Settings, live: impl Fn(&str) -> bool, ssh: &Path) -> bool {
+    let before = settings.entries.len();
+    settings.entries.retain(|id, item| live(id) || config::remove(ssh, &item.alias).is_err());
+    settings.entries.len() != before
+}
+
 /// A terminal name made from the entry's title, not used by another entry.
 fn suggest_alias(title: &str, settings: &Settings, own: &str) -> String {
     let mut name = String::new();
@@ -338,6 +347,8 @@ impl Sink for Notes {
     }
 
     fn approve_host(&self, host: &UnknownHost) -> bool {
+        // A changed key is never asked about for a program: it is replaced only from a screen in Notiq itself.
+        if host.old.is_some() { return false; }
         let ok = self.approved.contains(host);
         if !ok { *self.unknown.lock().unwrap_or_else(|e| e.into_inner()) = Some(host.clone()); }
         ok
@@ -658,7 +669,13 @@ fn ssh_dir(app: &AppHandle) -> Result<PathBuf, String> {
 fn open_settings(app: &AppHandle, vault: &VaultState) -> Result<(PathBuf, Settings), String> {
     let (_, id) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let dir = data_dir(app)?;
-    let settings = Settings::load(&dir).of(&hex(&id));
+    let mut settings = Settings::load(&dir).of(&hex(&id));
+    let live = vault.with_db(|db, _, _, _| {
+        Ok((db.entries.iter().filter(|(_, e)| e.is_live()).map(|(id, _)| id.to_string()).collect::<std::collections::HashSet<_>>(), false))
+    })?;
+    if drop_gone(&mut settings, |id| live.contains(id), &ssh_dir(app)?) {
+        settings.save(&dir)?;
+    }
     Ok((dir, settings))
 }
 

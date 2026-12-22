@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshCw, ShieldQuestion } from "lucide-react";
+import { RefreshCw, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { DialogButton } from "../../ui/Dialog";
 import { CopyIconButton } from "../../vault/CopyIconButton";
 import { parseUnknownHost, type UnknownHost } from "../../../lib/sftp";
@@ -18,23 +18,33 @@ const hostKeyFile = (alg: string) =>
  *  server overview in the SSH entry form. */
 export function TrustHost({ host, onTrust, onDecline }: { host: UnknownHost; onTrust: () => void; onDecline: () => void }) {
   const check = `ssh-keygen -lf ${hostKeyFile(host.alg)}`;
+  const changed = !!host.old;
   const box = "flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] pl-3 pr-1 py-1";
   return (
     <div className="m-auto w-full max-w-lg px-6" role="alertdialog" aria-labelledby="trust-host-title" aria-describedby="trust-host-why">
       <div className="flex flex-col gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)]/40 p-6">
         <div className="flex items-start gap-3">
-          <ShieldQuestion size={22} aria-hidden className="shrink-0 text-[var(--color-warning)]" />
+          {changed
+            ? <ShieldAlert size={22} aria-hidden className="shrink-0 text-[var(--color-danger,#ef4444)]" />
+            : <ShieldQuestion size={22} aria-hidden className="shrink-0 text-[var(--color-warning)]" />}
           <div className="min-w-0">
-            <p id="trust-host-title" className="text-sm font-semibold">Trust this server?</p>
+            <p id="trust-host-title" className="text-sm font-semibold">{changed ? "This server's key has changed" : "Trust this server?"}</p>
             <p className="mt-0.5 text-xs break-all text-[var(--color-text-muted)]">{host.host} · port {host.port}</p>
           </div>
         </div>
         <p id="trust-host-why" className="text-sm text-[var(--color-text-muted)]">
-          This is the first time Notiq connects to it. Trust it only if this fingerprint is your server's; otherwise someone
-          could be posing as the server to get your sign-in.
+          {changed
+            ? "It is not the key saved for this server. That happens when a server is reinstalled, and also when someone is intercepting the connection. Replace the saved key only if the new fingerprint is your server's."
+            : "This is the first time Notiq connects to it. Trust it only if this fingerprint is your server's; otherwise someone could be posing as the server to get your sign-in."}
         </p>
+        {host.old && (
+          <div>
+            <p className="mb-1 text-xs text-[var(--color-text-muted)]">Saved key fingerprint</p>
+            <div className={box}><code className="flex-1 min-w-0 break-all text-xs font-mono py-1">{host.old}</code></div>
+          </div>
+        )}
         <div>
-          <p className="mb-1 text-xs text-[var(--color-text-muted)]">{host.alg} key fingerprint</p>
+          <p className="mb-1 text-xs text-[var(--color-text-muted)]">{changed ? "New " : ""}{host.alg} key fingerprint</p>
           <div className={box}>
             <code className="flex-1 min-w-0 break-all text-xs font-mono">{host.fp}</code>
             <CopyIconButton value={host.fp} label="fingerprint" />
@@ -48,8 +58,8 @@ export function TrustHost({ host, onTrust, onDecline }: { host: UnknownHost; onT
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <DialogButton onClick={onDecline}>Don't trust</DialogButton>
-          <DialogButton variant="primary" onClick={onTrust}>Trust and connect</DialogButton>
+          <DialogButton onClick={onDecline}>{changed ? "Keep saved key" : "Don't trust"}</DialogButton>
+          <DialogButton variant="primary" onClick={onTrust}>{changed ? "Replace and connect" : "Trust and connect"}</DialogButton>
         </div>
       </div>
     </div>

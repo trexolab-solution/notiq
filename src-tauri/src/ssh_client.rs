@@ -45,6 +45,10 @@ pub trait Sink: Send + Sync {
     /// A host Notiq hasn't trusted yet. `true` means the user has already approved exactly this key elsewhere
     /// (the file manager's prompt); otherwise the question is asked in the terminal.
     fn approve_host(&self, _host: &UnknownHost) -> bool { false }
+
+    /// The saved key doesn't match, and the terminal is about to ask whether to replace it. A sink with a window
+    /// shows that question as a dialog, which answers by typing into the terminal.
+    fn host_changed(&self, _host: &UnknownHost) {}
 }
 
 /// What the user is shown before trusting a server for the first time.
@@ -54,6 +58,9 @@ pub struct UnknownHost {
     pub port: u16,
     pub alg: String,
     pub fp: String,
+    /// The key saved for this server, when it is a different one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<String>,
 }
 
 fn say(sink: &dyn Sink, text: &str) {
@@ -315,13 +322,30 @@ impl client::Handler for Hk {
         match self.known.check(&self.host, self.port, &fp) {
             Known::Match => Ok(true),
             Known::Changed(old) => {
+                let host = UnknownHost { host: self.host.clone(), port: self.port, alg: alg.clone(), fp: fp.clone(), old: Some(old.clone()) };
+                // Approved in the UI for exactly this old and new key.
+                if sink.approve_host(&host) {
+                    self.known.remember(&self.host, self.port, &alg, &fp)?;
+                    return Ok(true);
+                }
                 say_err(&*sink, &format!(
-                    "WARNING: THE HOST KEY FOR {}:{} HAS CHANGED.\r\nSomeone may be intercepting this connection, or the server was reinstalled.\r\nKnown:  {old}\r\nServer: {fp}\r\nConnection refused. If you trust the change, delete the line for this host in {}",
-                    self.host, self.port, self.known.path().display()));
-                Ok(false)
+                    "WARNING: THE HOST KEY FOR {}:{} HAS CHANGED.\r\nSomeone may be intercepting this connection, or the server was reinstalled.\r\nKnown:  {old}\r\nServer: {fp}",
+                    self.host, self.port));
+                sink.host_changed(&host);
+                say(&*sink, "Replace the saved key with the server's new one (yes/no)? ");
+                // Only the whole word: this is not a question to answer by habit.
+                let answer = self.prompter.lock().await.line(true).await;
+                if answer.is_some_and(|a| a.trim().eq_ignore_ascii_case("yes")) {
+                    self.known.remember(&self.host, self.port, &alg, &fp)?;
+                    say(&*sink, "Saved key replaced.\r\n");
+                    Ok(true)
+                } else {
+                    say_err(&*sink, "Connection refused. The saved key was kept.");
+                    Ok(false)
+                }
             }
             Known::Unknown => {
-                if sink.approve_host(&UnknownHost { host: self.host.clone(), port: self.port, alg: alg.clone(), fp: fp.clone() }) {
+                if sink.approve_host(&UnknownHost { host: self.host.clone(), port: self.port, alg: alg.clone(), fp: fp.clone(), old: None }) {
                     self.known.remember(&self.host, self.port, &alg, &fp)?;
                     return Ok(true);
                 }
@@ -581,6 +605,14 @@ impl TauriSink {
 
 #[cfg(desktop)]
 impl Sink for TauriSink {
+    fn host_changed(&self, host: &UnknownHost) {
+        use tauri::Emitter;
+        self.flush_now();
+        #[derive(serde::Serialize, Clone)]
+        struct Changed<'a> { id: u32, host: &'a UnknownHost }
+        let _ = self.app.emit("terminal-hostkey", Changed { id: self.id, host });
+    }
+
     fn out(&self, data: &[u8]) {
         use std::sync::atomic::Ordering;
         let len = {
@@ -880,10 +912,28 @@ mod tests {
         let fx = start_server("pw1", None).await;
         let (known, dir) = temp_known();
         known.remember("127.0.0.1", fx.port, "ssh-ed25519", "SHA256:someoneelse").unwrap();
-        let (sink, _tx, h) = spawn_run(password_connect(fx.port, "pw1"), known);
+        let (sink, tx, h) = spawn_run(password_connect(fx.port, "pw1"), known.clone());
+        sink.wait_for("(yes/no)").await;
+        type_line(&tx, "y"); // not the whole word
         assert!(finish(h).await.is_err());
         assert!(sink.text().contains("HAS CHANGED"), "{}", sink.text());
         assert_eq!(*fx.seen.user.lock().unwrap(), "");
+        assert!(matches!(known.check("127.0.0.1", fx.port, &fx.host_fp), Known::Changed(_)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_changed_host_key_replaces_the_saved_one_on_yes() {
+        let fx = start_server("pw1", None).await;
+        let (known, dir) = temp_known();
+        known.remember("127.0.0.1", fx.port, "ssh-ed25519", "SHA256:someoneelse").unwrap();
+        let (sink, tx, h) = spawn_run(password_connect(fx.port, "pw1"), known.clone());
+        sink.wait_for("(yes/no)").await;
+        type_line(&tx, "yes");
+        sink.wait_for("welcome").await;
+        type_line(&tx, "exit");
+        finish(h).await.unwrap();
+        assert!(matches!(known.check("127.0.0.1", fx.port, &fx.host_fp), Known::Match));
         let _ = std::fs::remove_dir_all(dir);
     }
 
