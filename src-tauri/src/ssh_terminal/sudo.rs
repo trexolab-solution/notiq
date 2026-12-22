@@ -225,7 +225,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
                         return Err(format!("The server refused the approval: {why}"));
                     }
                     Ok(_) => {}
-                    Err(_) => return Err("The helper on the server said something Notiq doesn't understand.".into()),
+                    Err(_) => return Err("The helper on the server is a different version from this Notiq. Copy the new one there and run install.sh again.".into()),
                 }
                 line.clear();
                 lines.set_limit(MAX_LINE);
