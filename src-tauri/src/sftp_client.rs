@@ -1461,10 +1461,15 @@ mod tests {
         // The approved key signs in, and is remembered for next time.
         open_approved(connect(f.port, None), hosts.clone(), Some(first.clone())).await.expect("approved");
         open(connect(f.port, None), hosts.clone()).await.expect("remembered");
-        // A key that changed is refused even if the UI sends an approval for it.
+        // A changed key isn't replaced by the earlier approval, only by one naming both the saved and the new key.
         hosts.remember("127.0.0.1", f.port, &first.alg, "SHA256:old").unwrap();
-        let refused = open_approved(connect(f.port, None), hosts, Some(first)).await.err().expect("changed key");
-        assert!(refused.contains("HOST KEY") && !refused.starts_with(UNKNOWN_HOST), "{refused}");
+        let changed = reported(open_approved(connect(f.port, None), hosts.clone(), Some(first.clone())).await.err().expect("changed key"));
+        assert_eq!(changed.old.as_deref(), Some("SHA256:old"));
+        let stale = UnknownHost { old: Some("SHA256:other".into()), ..changed.clone() };
+        open_approved(connect(f.port, None), hosts.clone(), Some(stale)).await.err().expect("approval for another saved key");
+        assert!(matches!(hosts.check("127.0.0.1", f.port, &f.fp), crate::ssh_client::Known::Changed(_)));
+        open_approved(connect(f.port, None), hosts.clone(), Some(changed)).await.expect("replaced by choice");
+        assert!(matches!(hosts.check("127.0.0.1", f.port, &f.fp), crate::ssh_client::Known::Match));
     }
 
     #[tokio::test]

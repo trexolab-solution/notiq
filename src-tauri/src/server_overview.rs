@@ -684,7 +684,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_untrusted_host_needs_the_users_approval_and_a_changed_key_is_refused() {
+    async fn an_untrusted_host_needs_the_users_approval_and_a_changed_key_needs_its_own() {
         let f = start(Reply::Normal).await;
         let hosts = known();
         let err = Monitor::open(connect(f.port, None), hosts.clone(), None).await.err().expect("not trusted yet");
@@ -693,8 +693,11 @@ mod tests {
         assert!(f.polls.lock().unwrap().is_empty(), "nothing ran before the approval");
         Monitor::open(connect(f.port, None), hosts.clone(), Some(host.clone())).await.expect("approved").poll().await.unwrap();
         hosts.remember("127.0.0.1", f.port, &host.alg, "SHA256:old").unwrap();
-        let refused = Monitor::open(connect(f.port, None), hosts, Some(host)).await.err().expect("changed key");
-        assert!(refused.contains("HOST KEY") && !refused.starts_with(UNKNOWN_HOST), "{refused}");
+        // The earlier approval was for a first connection: it replaces nothing.
+        let refused = Monitor::open(connect(f.port, None), hosts.clone(), Some(host)).await.err().expect("changed key");
+        let changed: UnknownHost = serde_json::from_str(refused.strip_prefix(UNKNOWN_HOST).expect("asks again")).unwrap();
+        assert_eq!(changed.old.as_deref(), Some("SHA256:old"));
+        Monitor::open(connect(f.port, None), hosts, Some(changed)).await.expect("replaced by choice");
     }
 
     #[tokio::test]
