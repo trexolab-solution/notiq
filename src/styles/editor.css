@@ -750,3 +750,6 @@
 .split-handle.is-dragging .split-handle-grip {
   background: var(--color-primary);
 }
+.code-copy-btn[data-state] { display: inline-flex; align-items: center; justify-content: center; }
+.code-copy-btn[data-state="done"] { color: #22c55e; opacity: 1; }
+.code-copy-btn[data-state="failed"] { color: #ef4444; opacity: 1; }

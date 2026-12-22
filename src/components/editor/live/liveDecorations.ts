@@ -3,6 +3,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import { Facet, type EditorState, type Range } from "@codemirror/state";
 import katex from "katex";
 import { frontmatterEnd } from "./liveBlocks";
+import { copyButton } from "./liveCopy";
 
 /**
  * Live preview in one pane: the markdown stays the text of the document, and these decorations only change how it is
@@ -164,15 +165,7 @@ class FenceWidget extends WidgetType {
     s.className = "cm-live-fence";
     const lang = document.createElement("span");
     lang.textContent = this.lang;
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.className = "cm-live-copy";
-    copy.textContent = "Copy";
-    copy.addEventListener("mousedown", (e) => e.preventDefault());
-    copy.addEventListener("click", () => {
-      void navigator.clipboard.writeText(this.code).then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {});
-    });
-    s.append(lang, copy);
+    s.append(lang, copyButton(this.code));
     return s;
   }
   /** The button's clicks are its own; a click anywhere else on the line goes to the editor. */

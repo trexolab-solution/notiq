@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Check, Copy, X } from "lucide-react";
 import { isContentTab } from "../../lib/tabKinds";
 import { Tooltip } from "../ui/Tooltip";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -155,6 +156,13 @@ function CodeBlock({
 }: React.HTMLAttributes<HTMLPreElement> & { node?: unknown }) {
   const preRef            = useRef<HTMLPreElement>(null);
   const { copied, copy }  = useCopyToClipboard(2000);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!failed) return;
+    const t = setTimeout(() => setFailed(false), 2000);
+    return () => clearTimeout(t);
+  }, [failed]);
+  const copyLabel = copied ? "Copied" : failed ? "Copy failed" : "Copy code";
 
   // Detect language from the nested <code> element's className
   const codeEl = React.Children.toArray(children).find(
@@ -182,15 +190,17 @@ function CodeBlock({
           </button>
         </Tooltip>
       )}
-      <Tooltip content="Copy code" disabled={copied}>
+      <Tooltip content={copyLabel}>
         <button
           className="code-copy-btn"
+          aria-label={copyLabel}
+          data-state={copied ? "done" : failed ? "failed" : "idle"}
           onClick={() => {
             const text = preRef.current?.querySelector("code")?.innerText ?? "";
-            copy(text);
+            void copy(text).then((ok) => setFailed(!ok));
           }}
         >
-          {copied ? "\u2713 Copied" : "Copy"}
+          {copied ? <Check size={14} /> : failed ? <X size={14} /> : <Copy size={14} />}
         </button>
       </Tooltip>
     </div>

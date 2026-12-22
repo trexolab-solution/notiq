@@ -10,7 +10,8 @@ import { isLightTheme } from "../../../lib/themes";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { dirname, isAbsolute, joinPath } from "../../../lib/pathUtils";
 import { imageResolver, isDrawableImage } from "./liveDecorations";
-import { search, searchKeymap } from "@codemirror/search";
+import { searchKeymap } from "@codemirror/search";
+import { liveSearch } from "./liveSearch";
 import { useAppStore } from "../../../store";
 import { useMonacoEditorPreferences } from "../../../store/selectors";
 import { liveMarkdown } from "./liveExtension";
@@ -75,7 +76,7 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
       liveLinkClick,
       EditorView.perLineTextDirection.of(true),
       imageResolver.of((src) => resolveImage(tabId, src)),
-      search({ top: true }),
+      liveSearch,
       keymap.of([
         { key: "Mod-b", run: toggleWrap("**") },
         { key: "Mod-i", run: toggleWrap("*") },
