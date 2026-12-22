@@ -11,6 +11,7 @@ mod agent;
 pub mod mcp;
 pub mod proxy;
 mod relay;
+pub mod sudo;
 pub mod tunnel;
 mod who;
 #[cfg(test)]
@@ -327,6 +328,8 @@ pub struct SshTerminalState {
     /// Goes up to end every live connection.
     end: watch::Sender<u64>,
     tunnels: tunnel::Tunnels,
+    /// Servers whose root requests are followed.
+    sudo: sudo::Hub,
 }
 
 impl Default for SshTerminalState {
@@ -339,6 +342,7 @@ impl Default for SshTerminalState {
             listening: AtomicBool::new(false),
             end: watch::channel(0).0,
             tunnels: tunnel::Tunnels::default(),
+            sudo: sudo::Hub::default(),
         }
     }
 }
@@ -365,6 +369,7 @@ impl SshTerminalState {
             a.pending = None;
         }
         self.tunnels.stop_all();
+        self.sudo.stop_all();
         self.end.send_modify(|n| *n += 1);
     }
 }
@@ -780,6 +785,8 @@ pub fn start(app: &AppHandle) {
         if event.payload().contains("\"unlocked\":false") {
             let state = handle.state::<SshTerminalState>();
             state.forget();
+            state.sudo.stop_all();
+            let _ = handle.emit_to("main", sudo::CHANGED, ());
             // Terminal connections stay. A tunnel stays too unless it was started with "close when the vault locks".
             state.tunnels.stop_on_lock();
             let _ = handle.emit_to("main", tunnel::CHANGED, ());

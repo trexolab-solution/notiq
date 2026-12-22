@@ -1,0 +1,421 @@
+//! Notiq's side of the root helper (`sudo-helper/`): follow a server's waiting requests over its own SSH session,
+//! show them, and sign the ones the person approves.
+//!
+//! The approval key and each entry's server id are derived from the vault key, so neither is stored anywhere and
+//! neither exists while the vault is locked. A server only gets the public half.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use ed25519_dalek::SigningKey;
+use hkdf::Hkdf;
+use notiq_sudo::protocol::{FromClient, ToClient};
+use notiq_sudo::{sign, Request};
+use serde::Serialize;
+use sha2::Sha256;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
+use zeroize::Zeroizing;
+
+use super::{data_dir, from_main, hex, sign_in, SshTerminalState};
+use crate::ssh_client::{Connect, KnownHosts};
+use crate::vault::{VaultState, ERR_LOCKED};
+
+pub const CHANGED: &str = "sudo:changed";
+const BRIDGE: &str = "/usr/local/libexec/notiq-sudod bridge";
+/// Everything waiting on one server, as one line.
+const MAX_LINE: u64 = 2 * 1024 * 1024;
+
+fn derive(vault_key: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
+    let mut out = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(b"notiq-sudo-v1"), vault_key)
+        .expand(info, out.as_mut())
+        .expect("32 bytes is a valid length");
+    out
+}
+
+fn approval_key(vault_key: &[u8]) -> SigningKey {
+    SigningKey::from_bytes(&derive(vault_key, b"approval key"))
+}
+
+fn server_id(vault_key: &[u8], entry: &str) -> String {
+    hex(&derive(vault_key, format!("server {entry}").as_bytes())[..16])
+}
+
+/// As a person can check it: nothing invisible or reordering, and where one argument ends is plain.
+fn shown(argument: &str) -> String {
+    let odd = |c: char| c.is_control()
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
+    let mut text = String::new();
+    for c in argument.chars() {
+        if odd(c) && c != '\n' { text.extend(c.escape_unicode()); } else { text.push(c); }
+    }
+    let plain = !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
+    if plain { text } else { format!("'{}'", text.replace('\'', "'\\''")) }
+}
+
+struct Waiting {
+    entry: String,
+    request: Request,
+    seen: Instant,
+    answers: mpsc::UnboundedSender<FromClient>,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// By entry and nonce, so a key never means two requests.
+    waiting: BTreeMap<String, Waiting>,
+    /// Entries being followed. Dropping the sender ends the following.
+    watched: HashMap<String, mpsc::UnboundedSender<FromClient>>,
+    /// Why the following of an entry ended by itself.
+    failed: HashMap<String, String>,
+}
+
+#[derive(Default)]
+pub struct Hub {
+    inner: Mutex<Inner>,
+}
+
+impl Hub {
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Locked or turned off: nothing is followed, nothing can be approved.
+    pub fn stop_all(&self) {
+        *self.inner() = Inner::default();
+    }
+
+    fn stop(&self, entry: &str) {
+        let mut inner = self.inner();
+        inner.watched.remove(entry);
+        inner.failed.remove(entry);
+        inner.waiting.retain(|_, w| w.entry != entry);
+    }
+
+    /// Takes what the helper says is waiting. Returns whether something new arrived.
+    fn set(&self, entry: &str, server: &str, requests: Vec<Request>, answers: &mpsc::UnboundedSender<FromClient>) -> bool {
+        let mut inner = self.inner();
+        // Stopped while this was on its way.
+        if !inner.watched.get(entry).is_some_and(|w| w.same_channel(answers)) {
+            return false;
+        }
+        let mut new = false;
+        let mut keep = Vec::new();
+        for request in requests {
+            // Another server's request, relayed here, is not for this entry.
+            if request.server_id != server || request.check().is_err() {
+                continue;
+            }
+            let key = format!("{entry}:{}", hex(&request.nonce));
+            keep.push(key.clone());
+            inner.waiting.entry(key).or_insert_with(|| {
+                new = true;
+                Waiting { entry: entry.to_string(), request, seen: Instant::now(), answers: answers.clone() }
+            });
+        }
+        inner.waiting.retain(|key, w| w.entry != entry || keep.contains(key));
+        new
+    }
+
+    /// Takes one request out to answer it.
+    fn take(&self, key: &str) -> Option<(Request, mpsc::UnboundedSender<FromClient>)> {
+        self.inner().waiting.remove(key).map(|w| (w.request, w.answers))
+    }
+}
+
+/// Reads what the helper says and writes the answers, until either side ends.
+async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    hub: &Hub,
+    entry: &str,
+    server: &str,
+    answers: mpsc::WeakUnboundedSender<FromClient>,
+    mut to_send: mpsc::UnboundedReceiver<FromClient>,
+    changed: impl Fn(bool),
+) -> Result<(), String> {
+    let (read, mut write) = tokio::io::split(stream);
+    // The limit is for a whole line, also one that arrives in pieces.
+    let mut lines = BufReader::new(read).take(MAX_LINE);
+    let mut line = Vec::new();
+    loop {
+        tokio::select! {
+            // None: stopped, the hub dropped its sender.
+            answer = to_send.recv() => {
+                let Some(answer) = answer else { return Ok(()) };
+                let mut bytes = serde_json::to_vec(&answer).map_err(|e| e.to_string())?;
+                bytes.push(b'\n');
+                write.write_all(&bytes).await.map_err(|e| e.to_string())?;
+                write.flush().await.map_err(|e| e.to_string())?;
+            }
+            read = lines.read_until(b'\n', &mut line) => {
+                read.map_err(|e| e.to_string())?;
+                // Cancelled reads keep what they had; a whole line or nothing is looked at.
+                if line.last() != Some(&b'\n') {
+                    return Err("The helper on the server closed the connection. Is it installed?".into());
+                }
+                match serde_json::from_slice(&line) {
+                    Ok(ToClient::Waiting { requests }) => {
+                        let Some(answers) = answers.upgrade() else { return Ok(()) };
+                        let new = hub.set(entry, server, requests, &answers);
+                        changed(new);
+                    }
+                    Ok(ToClient::Answered { refused: Some(why), .. }) => {
+                        return Err(format!("The server refused the approval: {why}"));
+                    }
+                    Ok(_) => {}
+                    Err(_) => return Err("The helper on the server said something Notiq doesn't understand.".into()),
+                }
+                line.clear();
+                lines.set_limit(MAX_LINE);
+            }
+        }
+    }
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit_to("main", CHANGED, ());
+}
+
+fn hub(app: &AppHandle) -> State<'_, SshTerminalState> {
+    app.state::<SshTerminalState>()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    /// What the server's /etc/notiq files hold.
+    server_id: String,
+    approver: String,
+    watching: bool,
+    problem: Option<String>,
+}
+
+fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, String> {
+    let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    let state = hub(app);
+    let inner = state.sudo.inner();
+    Ok(Setup {
+        server_id: server_id(key.as_ref(), entry),
+        approver: hex(approval_key(key.as_ref()).verifying_key().as_bytes()),
+        watching: inner.watched.contains_key(entry),
+        problem: inner.failed.get(entry).cloned(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn sudo_setup(path: String, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Setup, String> {
+    from_main(&window)?;
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    setup_of(&app, &vault, &entry)
+}
+
+/// The person's own switch for one entry. It signs in with the entry, to a server already trusted.
+#[tauri::command]
+pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppHandle) -> Result<Setup, String> {
+    from_main(&window)?;
+    let vault = app.state::<VaultState>();
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    hub(&app).sudo.stop(&entry);
+    if on {
+        let server = server_id(vault.key_copy().ok_or(ERR_LOCKED)?.0.as_ref(), &entry);
+        let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
+        let upstream = sign_in(
+            || Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, &entry)?),
+            &known,
+            |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) },
+        ).await?;
+        let channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
+        channel.exec(true, BRIDGE).await.map_err(|e| format!("Couldn't start the helper's bridge: {e}"))?;
+
+        let (answers, to_send) = mpsc::unbounded_channel();
+        let weak = answers.downgrade();
+        hub(&app).sudo.inner().watched.insert(entry.clone(), answers);
+        let (app2, entry2) = (app.clone(), entry.clone());
+        tauri::async_runtime::spawn(async move {
+            let state = app2.state::<SshTerminalState>();
+            let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, |new| {
+                if new { super::bring_forward(&app2); }
+                changed(&app2);
+            }).await;
+            super::relay::disconnect(&upstream).await;
+            if let Err(why) = done {
+                // Only if this following is still the current one.
+                let current = weak.upgrade().is_some_and(|a| state.sudo.inner().watched.get(&entry2).is_some_and(|w| w.same_channel(&a)));
+                if current {
+                    state.sudo.stop(&entry2);
+                    state.sudo.inner().failed.insert(entry2.clone(), why);
+                }
+            }
+            changed(&app2);
+        });
+    }
+    changed(&app);
+    setup_of(&app, &vault, &entry)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    key: String,
+    title: String,
+    target: String,
+    command: String,
+    folder: String,
+    run_as: String,
+    uid: u32,
+    seconds_left: u64,
+}
+
+#[tauri::command]
+pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Vec<Ask>, String> {
+    from_main(&window)?;
+    let waiting: Vec<(String, String, Request, Instant)> = hub(&app).sudo.inner().waiting.iter()
+        .map(|(key, w)| (key.clone(), w.entry.clone(), w.request.clone(), w.seen))
+        .collect();
+    Ok(waiting.into_iter().filter_map(|(key, entry, request, seen)| {
+        let left = Duration::from_secs(request.ttl).checked_sub(seen.elapsed())?;
+        let session = crate::ssh_connect::load_session_by_id(&vault, &entry).ok()?;
+        let title = session.title.clone();
+        let target = super::target_text(&Connect::from_session(session).ok()?);
+        Some(Ask {
+            key,
+            title,
+            target,
+            command: request.argv.iter().map(|a| shown(a)).collect::<Vec<_>>().join(" "),
+            folder: shown(&request.cwd),
+            run_as: shown(&request.run_as),
+            uid: request.requester_uid,
+            seconds_left: left.as_secs(),
+        })
+    }).collect())
+}
+
+/// Approving takes the master password: a program that can click in this window still can't approve.
+#[tauri::command]
+pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    from_main(&window)?;
+    let vault = app.state::<VaultState>();
+    if allow {
+        let password = password.ok_or("Enter your master password")?;
+        crate::vault_backup::vault_verify_password(app.clone(), app.state::<VaultState>(), password).await?;
+    }
+    let Some((request, answers)) = hub(&app).sudo.take(&key) else {
+        changed(&app);
+        return Err("That request is no longer waiting.".into());
+    };
+    let answer = if allow {
+        let (vault_key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+        FromClient::Approve { id: request.request_id, signature: sign(&request, &approval_key(vault_key.as_ref())).to_vec() }
+    } else {
+        FromClient::Deny { id: request.request_id }
+    };
+    let sent = answers.send(answer).map_err(|_| "The connection to the server is gone.".to_string());
+    changed(&app);
+    sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notiq_sudo::daemon::{Daemon, System};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default, Clone)]
+    struct Fake {
+        ran: Arc<Mutex<Vec<Vec<String>>>>,
+    }
+
+    impl System for Fake {
+        fn now(&self) -> u64 { 1000 }
+        fn nonce(&self) -> Result<[u8; 32], String> { Ok([3; 32]) }
+        fn prepare(&self, _cwd: &str, argv: Vec<String>) -> Result<Vec<String>, String> { Ok(argv) }
+        fn run(&self, request: &Request, _output: &mut dyn FnMut(ToClient) -> bool) -> Result<i32, String> {
+            self.ran.lock().unwrap().push(request.argv.clone());
+            Ok(0)
+        }
+        fn log(&self, _line: &str) {}
+    }
+
+    #[test]
+    fn a_command_is_shown_with_nothing_hidden_and_its_arguments_apart() {
+        assert_eq!(["/bin/rm", "-rf", "a b", ""].map(shown).join(" "), "/bin/rm -rf 'a b' ''");
+        assert_eq!(shown("a\u{202E}b"), "'a\\u{202e}b'");
+        assert_eq!(shown("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn keys_and_ids_come_from_the_vault_and_differ_per_use() {
+        let (a, b) = ([1u8; 32], [2u8; 32]);
+        assert_eq!(approval_key(&a).to_bytes(), approval_key(&a).to_bytes());
+        assert_ne!(approval_key(&a).to_bytes(), approval_key(&b).to_bytes());
+        assert_ne!(server_id(&a, "one"), server_id(&a, "two"));
+        assert_eq!(server_id(&a, "one").len(), 32);
+    }
+
+    /// The real helper logic on one end, what Notiq does on the other; only the SSH channel is a local socket.
+    #[tokio::test]
+    async fn a_request_from_the_helper_is_listed_signed_and_run() {
+        let vault_key = [9u8; 32];
+        let server = server_id(&vault_key, "entry");
+        let fake = Fake::default();
+        let daemon = Arc::new(Daemon::new(fake.clone(), server.clone(), vec![approval_key(&vault_key).verifying_key()]));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let daemon = daemon.clone();
+                std::thread::spawn(move || daemon.serve(1000, std::io::BufReader::new(stream.try_clone().unwrap()), stream));
+            }
+        });
+
+        let hub = Arc::new(Hub::default());
+        let (answers, to_send) = mpsc::unbounded_channel();
+        let weak = answers.downgrade();
+        hub.inner().watched.insert("entry".into(), answers);
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.write_all(b"{\"op\":\"watch\"}\n").await.unwrap();
+        let (hub2, server2) = (hub.clone(), server.clone());
+        let following = tokio::spawn(async move { follow(stream, &hub2, "entry", &server2, weak, to_send, |_| {}).await });
+
+        let requester = std::thread::spawn(move || {
+            use std::io::{BufRead, Write};
+            let mut there = std::net::TcpStream::connect(address).unwrap();
+            there.write_all(b"{\"op\":\"run\",\"cwd\":\"/root\",\"argv\":[\"/usr/bin/id\"]}\n").unwrap();
+            std::io::BufReader::new(there).lines().map_while(Result::ok).find(|l| l.contains("exit") || l.contains("refused"))
+        });
+
+        let key = loop {
+            if let Some(key) = hub.inner().waiting.keys().next().cloned() { break key; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let (request, to_helper) = hub.take(&key).unwrap();
+        to_helper.send(FromClient::Approve { id: request.request_id, signature: sign(&request, &approval_key(&vault_key)).to_vec() }).unwrap();
+        drop(to_helper);
+
+        let last = tokio::task::spawn_blocking(move || requester.join().unwrap()).await.unwrap();
+        assert!(last.unwrap().contains("exit"));
+        assert_eq!(*fake.ran.lock().unwrap(), vec![vec!["/usr/bin/id".to_string()]]);
+        hub.stop_all();
+        assert!(following.await.unwrap().is_ok());
+    }
+
+    #[test]
+    fn another_server_s_request_and_one_after_stopping_are_not_listed() {
+        let hub = Hub::default();
+        let (answers, _rx) = mpsc::unbounded_channel();
+        hub.inner().watched.insert("entry".into(), answers.clone());
+        let request = Request {
+            version: notiq_sudo::request::VERSION, server_id: "other".into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            run_as: "root".into(), cwd: "/".into(), argv: vec!["/bin/true".into()], stdin_sha256: [0; 32],
+            file_sha256: vec![], created_at: 0, ttl: 60,
+        };
+        assert!(!hub.set("entry", "mine", vec![request.clone()], &answers));
+        assert!(hub.set("entry", "other", vec![request.clone()], &answers));
+        hub.stop("entry");
+        assert!(!hub.set("entry", "other", vec![request], &answers));
+        assert!(hub.inner().waiting.is_empty());
+    }
+}

@@ -20,6 +20,7 @@ import { ServerOverview } from "./ServerOverview";
 import { SnippetListEditor } from "../terminal/SnippetListEditor";
 import { parseSnippets, serializeSnippets } from "../../lib/snippets";
 import { SshTerminalCard } from "./SshTerminalCard";
+import { SudoHelperCard } from "./SudoHelperCard";
 import { EntryHeader, EntryLayout, FieldRow as Row, fieldLabel, RevealButton, SaveHint, Section, SectionedForm, Segmented, StatusBadge, SubGroup, textArea } from "./EntryParts";
 import { reinsert, RowIconButton, useAnnouncer, useListFocus, useUndoToast } from "./ListEditor";
 import { ImportErrors, KeyFactsRow, KeyFileList, KeyViewerDialog, useKeyFacts, type ImportError } from "./SshKeyParts";
@@ -445,6 +446,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
 
         </Section>
         <SshTerminalCard key={tab.filePath} tab={tab} />
+        {tab.filePath && <SudoHelperCard key={`sudo-${tab.filePath}`} path={tab.filePath} />}
           </>) },
           { id: "signin", label: "Sign in", content: (<>
         <Section title="Sign in"

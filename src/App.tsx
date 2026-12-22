@@ -28,6 +28,7 @@ import { AppWorkspace }             from "./components/layout/AppWorkspace";
 import { AppOverlays }              from "./components/layout/AppOverlays";
 import { RestoreRequestHost }       from "./components/vault/RestoreRequestHost";
 import { SshTerminalApproval }      from "./components/vault/SshTerminalApproval";
+import { SudoApproval } from "./components/vault/SudoApproval";
 import { StatusBar }               from "./components/layout/StatusBar";
 
 export default function App() {
@@ -215,6 +216,7 @@ export default function App() {
 
       <RestoreRequestHost />
       <SshTerminalApproval />
+      <SudoApproval />
 
       <AppOverlays
         ctxMenu={ctxMenu}
