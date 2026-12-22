@@ -6,7 +6,7 @@ for Notiq. Notiq's side is in (`src-tauri/src/ssh_terminal/sudo.rs`): following 
 the master password. `sudo-helper/build.sh` makes static programs
 and `install.sh` puts them on a server. Release builds now carry the helper and Notiq gives one command that downloads, checks and installs it
 (untried until a release is made). Missing: Windows
-Hello, a log in Notiq, and the security review.
+Hello, and the security review.
 
 Changed from the design below: the approval key and each entry's server id are derived from the vault key instead of
 stored, and following a server is switched on per entry until the vault locks. The person may also let one root command

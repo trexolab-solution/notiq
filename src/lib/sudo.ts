@@ -41,6 +41,16 @@ export const sudoWatch = (path: string, on: boolean) => invoke<SudoSetup>("sudo_
 export const sudoPending = () => invoke<SudoAsk[]>("sudo_pending");
 export const sudoAnswer = (key: string, allow: boolean, password: string | null, remember = false) =>
   invoke<void>("sudo_answer", { key, allow, password, remember });
+export interface SudoRecord {
+  /** Seconds since 1970 UTC. */
+  at: number;
+  command: string;
+  folder: string;
+  user: string;
+  decision: "approved" | "denied" | "automatic";
+}
+
+export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });
 export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */

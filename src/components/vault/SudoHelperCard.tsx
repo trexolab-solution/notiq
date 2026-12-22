@@ -2,17 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
-import { onSudoChanged, sudoSetup, sudoStopAuto, sudoWatch, type SudoSetup } from "../../lib/sudo";
+import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path }: { path: string }) {
   const [setup, setSetup] = useState<SudoSetup | null>(null);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<SudoRecord[]>([]);
   const [error, setError] = useState("");
 
   const read = useCallback(() => {
     // Fails while the vault is locked, or outside the desktop app: the card then stays away.
     void Promise.resolve().then(() => sudoSetup(path)).then(setSetup).catch(() => setSetup(null));
+    void Promise.resolve().then(() => sudoHistory(path)).then((got) => setHistory(got ?? [])).catch(() => setHistory([]));
   }, [path]);
   useEffect(() => { read(); return onSudoChanged(read); }, [read]);
   // "Running without asking" runs out on its own.
@@ -64,6 +66,22 @@ export function SudoHelperCard({ path }: { path: string }) {
             Ask again
           </button>
         </div>
+      )}
+      {history.length > 0 && (
+        <details className="mt-2 text-xs">
+          <summary className="cursor-pointer text-[var(--color-text-muted)]">History</summary>
+          <ul className="m-0 mt-1 max-h-48 list-none overflow-auto p-0">
+            {history.map((r, i) => (
+              <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] py-1 first:border-t-0">
+                <code className="break-all font-mono">{r.command}</code>
+                <div className="text-[var(--color-text-muted)]">
+                  <span className={r.decision === "denied" ? "text-[var(--color-danger,#dc2626)]" : ""}>{r.decision}</span>
+                  {" · "}{r.user} in {r.folder} · {new Date(r.at * 1000).toLocaleString()}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>

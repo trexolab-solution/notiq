@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod proxy;
 mod relay;
 pub mod sudo;
+mod sudo_log;
 pub mod tunnel;
 mod who;
 #[cfg(test)]

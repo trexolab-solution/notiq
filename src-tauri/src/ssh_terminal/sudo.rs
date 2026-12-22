@@ -19,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
-use super::{data_dir, from_main, hex, sign_in, SshTerminalState};
+use super::{data_dir, from_main, hex, sign_in, sudo_log, SshTerminalState};
 use crate::ssh_client::{Connect, KnownHosts};
 use crate::vault::{VaultState, ERR_LOCKED};
 
@@ -83,6 +83,31 @@ fn runs_a_script(argv: &[String]) -> bool {
         let name = a.rsplit('/').next().unwrap_or(a).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
         matches!(name, "sh" | "bash" | "dash" | "zsh" | "fish" | "ksh" | "python" | "perl" | "ruby" | "node" | "php" | "awk")
     })
+}
+
+/// Best effort: a full disk must not decide what runs.
+fn record(app: &AppHandle, entry: &str, request: &Request, decision: &str) {
+    let Some((vault_key, _)) = app.state::<VaultState>().key_copy() else { return };
+    let Ok(dir) = data_dir(app) else { return };
+    let line = sudo_log::Record {
+        at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+        entry: entry.to_string(),
+        command: request.argv.iter().map(|a| shown(a)).collect::<Vec<_>>().join(" "),
+        folder: shown(&request.cwd),
+        user: shown(&request.requester),
+        decision: decision.to_string(),
+    };
+    if let Err(e) = sudo_log::add(&dir, &derive(vault_key.as_ref(), b"command log"), &line) {
+        eprintln!("[sudo] couldn't write the log: {e}");
+    }
+}
+
+#[tauri::command(async)]
+pub fn sudo_history(path: String, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Vec<sudo_log::Record>, String> {
+    from_main(&window)?;
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    let (vault_key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    Ok(sudo_log::read(&data_dir(&app)?, &derive(vault_key.as_ref(), b"command log"), &entry, 20))
 }
 
 struct Waiting {
@@ -370,6 +395,7 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
             let state = app2.state::<SshTerminalState>();
             let approve = |request: &Request| {
                 let (key, _) = app2.state::<VaultState>().key_copy()?;
+                record(&app2, &entry2, request, "automatic");
                 Some(FromClient::Approve { id: request.request_id, signature: sign(request, &approval_key(key.as_ref())).to_vec() })
             };
             let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, approve, |new| {
@@ -470,6 +496,9 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, rem
         FromClient::Deny { id: request.request_id }
     };
     let sent = answers.send(answer).map_err(|_| "The connection to the server is gone.".to_string());
+    if sent.is_ok() {
+        record(&app, &entry, &request, if allow { "approved" } else { "denied" });
+    }
     if allow && remember == Some(true) && sent.is_ok() {
         hub(&app).sudo.grant(&entry, request);
     }
