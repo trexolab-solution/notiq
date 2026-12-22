@@ -173,6 +173,14 @@ fn asked_approved_and_run_as_root() {
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
     std::os::unix::fs::chown(open.join("data"), Some(65534), Some(65534)).unwrap();
     let glued = format!("-f{path}");
+    // A pipe, a folder named like an address, and a path glued on without its first slash.
+    let pipe = open.join("pipe.sh");
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    std::fs::create_dir_all(open.join("a:")).unwrap();
+    std::fs::write(open.join("a:").join("x.sh"), "echo\n").unwrap();
+    std::fs::set_permissions(open.join("a:").join("x.sh"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let address = format!("{}/a://x.sh", open.display());
+    let relative = format!("-f{}", &path[1..]);
     let inside = format!("sh {path}");
     let data = open.join("data");
     for (cwd, argv) in [
@@ -180,6 +188,9 @@ fn asked_approved_and_run_as_root() {
         (data.as_path(), vec!["id"]),
         (root, vec!["ls", data.to_str().unwrap()]),
         (root, vec!["make", &glued]),
+        (root, vec!["make", &relative]),
+        (root, vec!["sh", pipe.to_str().unwrap()]),
+        (root, vec!["sh", &address]),
         (root, vec!["sh", "-c", &inside]),
     ] {
         let done = ask(&helper, cwd, &argv).wait_with_output().unwrap();

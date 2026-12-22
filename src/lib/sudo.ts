@@ -30,6 +30,8 @@ export interface SudoAsk {
   /** Seconds since 1970 UTC, by the server's clock. */
   askedAt: number;
   secondsLeft: number;
+  /** Runs a shell or interpreter: what that reaches is not checked. */
+  script: boolean;
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });

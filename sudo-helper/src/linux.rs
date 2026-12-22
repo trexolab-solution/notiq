@@ -2,7 +2,7 @@
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Component, Path, PathBuf};
@@ -118,10 +118,10 @@ fn paths_in(arg: &str) -> Vec<&str> {
     if let Some((_, value)) = arg.split_once('=') {
         found.push(value);
     }
+    // Glued to an option, as in -fhome/a/file: where the path starts isn't knowable, so every start is tried.
     if arg.starts_with('-') {
-        if let Some(at) = arg.find('/') {
-            found.push(&arg[at..]);
-        }
+        let starts = arg.char_indices().skip(1).take(256).map(|(at, _)| &arg[at..]);
+        found.extend(starts.filter(|rest| rest.contains('/')));
     }
     let words = arg.split(|c: char| c.is_whitespace() || ";&|<>()'\"`$={}".contains(c));
     found.extend(words.filter(|w| w.contains('/') && *w != arg));
@@ -131,14 +131,16 @@ fn paths_in(arg: &str) -> Vec<&str> {
 /// A file has to be out of everyone else's reach, a folder must not be swappable, and a path that isn't there yet
 /// must be one nobody else can create. Not seen: files the program opens by itself, such as a Makefile in a folder.
 fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
-    if value.is_empty() || value.contains("://") || value.len() > 4096 {
+    if value.is_empty() || value.len() > 4096 {
         return Ok(());
     }
     let path = cwd.join(value);
     match path.metadata() {
-        Ok(m) if m.is_file() => roots_own(&path),
         Ok(m) if m.is_dir() => stays_put(&path),
-        Ok(_) => Ok(()),
+        // /dev/null and its like.
+        Ok(m) if m.file_type().is_char_device() && path.starts_with("/dev") => stays_put(&path),
+        // Files, and also pipes and the rest: what comes out of them must be root's choice.
+        Ok(_) => roots_own(&path),
         // A link to nothing: whoever can create its target decides what it means.
         Err(_) if path.symlink_metadata().is_ok() => roots_own(&path),
         // Not there (yet). A bare name is in the folder the command runs in, which only root can add to.

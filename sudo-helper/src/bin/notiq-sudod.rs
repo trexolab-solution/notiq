@@ -20,7 +20,7 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Cursor, Read, Write};
     use std::net::Shutdown;
     use std::os::fd::FromRawFd;
     use std::os::unix::fs::PermissionsExt;
@@ -31,7 +31,7 @@ mod linux {
 
     use notiq_sudo::daemon::Daemon;
     use notiq_sudo::linux::{load_config, peer_uid, Machine, CONFIG, SOCKET};
-    use notiq_sudo::protocol::FromClient;
+    use notiq_sudo::protocol::{FromClient, MAX_LINE};
 
     const CONNECTIONS: usize = 32;
     const PER_USER: usize = 8;
@@ -78,6 +78,24 @@ mod linux {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// The first line, all of it within ten seconds: trickling it doesn't keep the place.
+    fn first_line(stream: &UnixStream, input: &mut impl BufRead) -> Option<Vec<u8>> {
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut line = Vec::new();
+        while line.last() != Some(&b'\n') {
+            let left = until.checked_duration_since(Instant::now()).filter(|l| !l.is_zero())?;
+            stream.set_read_timeout(Some(left)).ok()?;
+            let more = input.fill_buf().ok()?;
+            let take = more.iter().position(|b| *b == b'\n').map_or(more.len(), |at| at + 1);
+            if take == 0 || line.len() + take > MAX_LINE as usize {
+                return None;
+            }
+            line.extend_from_slice(&more[..take]);
+            input.consume(take);
+        }
+        Some(line)
     }
 
     /// The socket systemd hands over, when it did.
@@ -140,11 +158,10 @@ mod linux {
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
                 if let Ok(input) = stream.try_clone() {
                     // A connection that says nothing doesn't keep its place.
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                     let mut input = BufReader::new(input);
-                    if input.fill_buf().is_ok_and(|first| !first.is_empty()) {
+                    if let Some(first) = first_line(&stream, &mut input) {
                         let _ = stream.set_read_timeout(None);
-                        daemon.serve(uid, input, &stream);
+                        daemon.serve(uid, Cursor::new(first).chain(input), &stream);
                     }
                 }
                 let _ = stream.shutdown(Shutdown::Both);

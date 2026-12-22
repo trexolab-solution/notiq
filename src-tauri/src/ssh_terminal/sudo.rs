@@ -70,10 +70,19 @@ fn visible(text: &str) -> String {
 fn shown(argument: &str) -> String {
     let mut text = String::new();
     for c in argument.chars() {
-        if c == ' ' || c.is_ascii_graphic() { text.push(c); } else { text.extend(c.escape_default()); }
+        // The backslash too, so a typed "\n" never looks like a line break.
+        if c != '\\' && (c == ' ' || c.is_ascii_graphic()) { text.push(c); } else { text.extend(c.escape_default()); }
     }
     let plain = !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
     if plain { text } else { format!("'{}'", text.replace('\'', "'\\''")) }
+}
+
+/// A shell or interpreter reaches whatever its script says, which nobody has checked.
+fn runs_a_script(argv: &[String]) -> bool {
+    argv.iter().any(|a| {
+        let name = a.rsplit('/').next().unwrap_or(a).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        matches!(name, "sh" | "bash" | "dash" | "zsh" | "fish" | "ksh" | "python" | "perl" | "ruby" | "node" | "php" | "awk")
+    })
 }
 
 struct Waiting {
@@ -140,7 +149,7 @@ impl Hub {
 
     fn grant(&self, entry: &str, request: Request) {
         let mut inner = self.inner();
-        if inner.watched.contains_key(entry) {
+        if inner.watched.contains_key(entry) && !runs_a_script(&request.argv) {
             // Also drops the ones used up or out of time.
             inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
             inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
@@ -375,6 +384,7 @@ pub struct Ask {
     /// When the helper got it, by the server's clock, in seconds since 1970 UTC.
     asked_at: u64,
     seconds_left: u64,
+    script: bool,
 }
 
 #[tauri::command]
@@ -402,6 +412,7 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
             user: shown(&request.requester).trim_matches('\'').to_string(),
             reason: visible(&request.reason),
             asked_at: request.created_at,
+            script: runs_a_script(&request.argv),
             seconds_left: left.as_secs(),
         })
     }).collect())
@@ -471,6 +482,10 @@ mod tests {
         assert_eq!(shown("a\u{202E}b"), "'a\\u{202e}b'");
         assert_eq!(shown("it's"), "'it'\\''s'");
         assert_eq!(shown("a\nb"), "'a\\nb'");
+        assert_ne!(shown("a\\nb"), shown("a\nb"));
+        assert_ne!(shown("\\u{430}"), shown("\u{430}"));
+        assert!(runs_a_script(&["/usr/bin/env".into(), "bash".into()]));
+        assert!(!runs_a_script(&["/usr/bin/apt-get".into(), "update".into()]));
         // A Cyrillic letter that looks like a Latin one, and ones that show as nothing.
         assert_eq!(shown("p\u{0430}ss"), "'p\\u{430}ss'");
         assert!(['\u{61C}', '\u{AD}', '\u{3164}', '\u{180E}', '\u{FE0F}', '\u{E0041}'].iter().all(|c| unseen(*c)));

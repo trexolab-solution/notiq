@@ -114,19 +114,28 @@ export function Facts({ rows }: { rows: Row[] }) {
 export function CommandBlock({ command, onSeen }: { command: string; onSeen?: (seen: boolean) => void }) {
   const box = useRef<HTMLPreElement>(null);
   const [more, setMore] = useState(false);
+  // Padding is named, not shown, so it can't push the rest out of sight.
+  const text = command
+    .replace(/\n(?:[ \t]*\n){2,}/g, (run) => `\n[${run.split("\n").length - 2} blank lines]\n`)
+    .replace(/ {40,}/g, (run) => ` [${run.length} spaces] `);
+  const lines = text.split("\n").length;
   const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     setMore(el.scrollHeight - el.clientHeight > 2);
     onSeen?.(atEnd(el));
+    // A smaller window can hide an end that was in view.
+    const resized = () => { setMore(el.scrollHeight - el.clientHeight > 2); if (!atEnd(el)) onSeen?.(false); };
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
   }, [command, onSeen]);
   return (
     <div>
-      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">Command</div>
+      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `Command (${lines} lines)` : "Command"}</div>
       <pre ref={box} tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
            onScroll={(e) => { if (atEnd(e.currentTarget)) onSeen?.(true); }}
-           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{command}</pre>
+           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{text}</pre>
       {more && (
         <p data-testid="ssh-run-more" className="m-0 mt-1 text-xs font-medium text-[var(--color-warning)]">
           There is more below. Scroll to the end of the command to run it.

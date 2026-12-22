@@ -81,9 +81,14 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             <PasswordInput autoComplete="current-password" placeholder="Required to approve" value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && ready) void answer(true); }} />
           </label>
-          <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"
+          {ask.script ? (
+            <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
+              <strong>This runs a script.</strong> Files it reaches, for instance after <span className="font-mono">cd</span>, are not
+              checked, and whoever owns them can change them.
+            </p>
+          ) : <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"
                        hint="5 more times, for 10 minutes"
-                       warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />
+                       warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />}
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
         </div>
       </DialogBody>

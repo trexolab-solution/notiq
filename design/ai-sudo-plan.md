@@ -16,7 +16,8 @@ change between those runs.
 After the first security review: a command runs only from a folder nobody but root can change; file arguments (also
 inside `-f…`, `=…` and shell strings) must be root's; folder arguments must not be swappable; a long command has to be
 scrolled to its end; the password must open the unlocked key. Still open: files a program or script opens by itself,
-and any member of the `notiq` group can see and deny (not approve) the others' requests.
+and any member of the `notiq` group can see and deny (not approve) the others' requests. A command naming a shell or
+interpreter is marked in the dialog and can't be let run again. Notiq doesn't yet show the helper's hashes itself.
 
 Known limit of the file check: it covers files named in the arguments. Files a program opens by itself (a Makefile in
 the folder) and files inside a folder given as an argument are not checked, so the dialog must show the folder and say
