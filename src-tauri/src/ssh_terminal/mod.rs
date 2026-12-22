@@ -16,7 +16,7 @@ mod who;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -81,6 +81,9 @@ struct Settings {
     /// By entry id. Never part of the synced vault: an entry from elsewhere can't turn itself on.
     #[serde(default)]
     entries: BTreeMap<String, Item>,
+    /// Entries the person turned off; every other SSH entry is on while the feature is.
+    #[serde(default)]
+    off: BTreeSet<String>,
 }
 
 impl Settings {
@@ -112,6 +115,34 @@ fn drop_gone(settings: &mut Settings, live: impl Fn(&str) -> bool, ssh: &Path) -
     let before = settings.entries.len();
     settings.entries.retain(|id, item| live(id) || config::remove(ssh, &item.alias).is_err());
     settings.entries.len() != before
+}
+
+/// Turns on the SSH entries (id, title) that are neither on nor turned off. Returns whether any were.
+fn take_in(settings: &mut Settings, found: impl IntoIterator<Item = (String, String)>) -> bool {
+    let mut changed = false;
+    for (id, title) in found {
+        if !settings.enabled || settings.entries.contains_key(&id) || settings.off.contains(&id) { continue; }
+        let alias = suggest_alias(&title, settings, &id);
+        settings.entries.insert(id, Item { alias, last_connected: None });
+        changed = true;
+    }
+    changed
+}
+
+/// The vault's SSH entries that are not listed yet and can be connected to.
+fn new_entries(vault: &VaultState, settings: &Settings) -> Result<Vec<(String, String)>, String> {
+    if !settings.enabled { return Ok(Vec::new()); }
+    let ids = vault.with_db(|db, _, _, _| {
+        Ok((db.entries.iter().filter(|(_, e)| e.is_live() && e.ext == "ssh").map(|(id, _)| id.to_string()).collect::<Vec<_>>(), false))
+    })?;
+    Ok(ids.into_iter()
+        .filter(|id| !settings.entries.contains_key(id) && !settings.off.contains(id))
+        .filter_map(|id| {
+            let session = crate::ssh_connect::load_session_by_id(vault, &id).ok()?;
+            let title = session.title.clone();
+            Connect::from_session(session).ok().map(|_| (id, title))
+        })
+        .collect())
 }
 
 /// A terminal name made from the entry's title, not used by another entry.
@@ -202,6 +233,9 @@ struct Asking {
     pending: Option<Pending>,
     /// "Don't ask again for 10 minutes", by entry id and where it led. Emptied when the vault locks.
     remembered: HashMap<String, Instant>,
+    /// Servers whose AI agent commands run without asking, by entry id and where it led; the value is the name.
+    /// Only in memory: emptied when the vault locks, when access is turned off and when Notiq quits.
+    auto: HashMap<String, String>,
     /// Refusals in a row, by name.
     denied: HashMap<String, (u32, Instant)>,
 }
@@ -209,6 +243,25 @@ struct Asking {
 impl Asking {
     fn cooling(&self, alias: &str, now: Instant) -> bool {
         self.denied.get(alias).is_some_and(|(n, at)| *n >= DENIALS && now.duration_since(*at) < COOLDOWN)
+    }
+
+    fn auto_allowed(&self, kind: Kind, entry: &str, target: &str) -> bool {
+        kind == Kind::Run && self.auto.contains_key(&remember_key(entry, target))
+    }
+
+    /// The box ticked in the question: for a connection ten minutes of not asking, for a command no more asking.
+    fn keep(&mut self, kind: Kind, alias: &str, entry: &str, target: &str, now: Instant) {
+        let key = remember_key(entry, target);
+        match kind {
+            Kind::Connect => { self.remembered.insert(key, now + REMEMBER_FOR); }
+            Kind::Run => { self.auto.insert(key, alias.to_string()); }
+            Kind::Trust => {}
+        }
+    }
+
+    fn forget(&mut self) {
+        self.remembered.clear();
+        self.auto.clear();
     }
 
     fn note(&mut self, alias: &str, allowed: bool, now: Instant) {
@@ -256,14 +309,14 @@ impl SshTerminalState {
 
     /// The vault locked: the next connection asks again. Connections already open stay.
     fn forget(&self) {
-        self.asking().remembered.clear();
+        self.asking().forget();
     }
 
     /// Ends every connection and answers an open question with no.
     pub fn end_all(&self) {
         {
             let mut a = self.asking();
-            a.remembered.clear();
+            a.forget();
             a.pending = None;
         }
         self.tunnels.stop_all();
@@ -307,8 +360,10 @@ async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Op
         if a.cooling(alias, now) {
             return Err("Refused or left unanswered a few times in a row. Try again in a minute.".into());
         }
-        if let (Kind::Connect, Some(target)) = (kind, current) {
-            if a.remembered.get(&remember_key(entry, &target)).is_some_and(|until| now < *until) {
+        // A locked vault gives no target, so nothing runs unasked while it is locked.
+        if let Some(target) = current {
+            let remembered = kind == Kind::Connect && a.remembered.get(&remember_key(entry, &target)).is_some_and(|until| now < *until);
+            if remembered || a.auto_allowed(kind, entry, &target) {
                 return Ok(target);
             }
         }
@@ -336,8 +391,8 @@ async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Op
     let mut a = state.asking();
     a.note(alias, allow, Instant::now());
     let Some(target) = shown.filter(|_| allow) else { return Err("Not allowed in Notiq.".into()) };
-    if remember && kind == Kind::Connect {
-        a.remembered.insert(remember_key(entry, &target), Instant::now() + REMEMBER_FOR);
+    if remember {
+        a.keep(kind, alias, entry, &target, Instant::now());
     }
     Ok(target)
 }
@@ -724,7 +779,9 @@ fn open_settings(app: &AppHandle, vault: &VaultState) -> Result<(PathBuf, Settin
     let live = vault.with_db(|db, _, _, _| {
         Ok((db.entries.iter().filter(|(_, e)| e.is_live()).map(|(id, _)| id.to_string()).collect::<std::collections::HashSet<_>>(), false))
     })?;
-    if drop_gone(&mut settings, |id| live.contains(id), &ssh_dir(app)?) {
+    let dropped = drop_gone(&mut settings, |id| live.contains(id), &ssh_dir(app)?);
+    let found = new_entries(vault, &settings)?;
+    if take_in(&mut settings, found) || dropped {
         settings.save(&dir)?;
     }
     Ok((dir, settings))
@@ -832,7 +889,9 @@ fn turn_off(dir: &Path, ssh: &Path, end: impl FnOnce()) -> Result<(), String> {
 }
 
 fn turn_off_entry(dir: &Path, ssh: &Path, mut settings: Settings, id: &str) -> Result<(), String> {
-    let Some(item) = settings.entries.remove(id) else { return Ok(()) };
+    settings.off.insert(id.to_string());
+    let item = settings.entries.remove(id);
+    let Some(item) = item else { return settings.save(dir) };
     settings.save(dir)?;
     config::remove(ssh, &item.alias).map(|_| ()).map_err(left_in_config)
 }
@@ -871,6 +930,7 @@ pub fn ssh_terminal_enable(path: String, alias: String, window: WebviewWindow, a
             settings.entries.clear();
         }
         settings.enabled = true;
+        settings.off.remove(&id);
         settings.entries.insert(id.clone(), Item { alias, last_connected: old.and_then(|o| o.last_connected) });
         settings.save(&dir)?;
     }
@@ -946,13 +1006,20 @@ pub struct Overview {
     enabled: bool,
     count: usize,
     agents: bool,
+    /// Servers whose agent commands now run without asking.
+    auto: Vec<String>,
     /// Where this app is, for the line that adds it to an agent.
     exe: String,
 }
 
 fn overview(app: &AppHandle) -> Result<Overview, String> {
+    // Entries added since the last look are listed, when the vault is open to read them.
+    let _ = open_settings(app, &app.state::<VaultState>());
     let settings = Settings::load(&data_dir(app)?);
+    let mut auto: Vec<String> = app.state::<SshTerminalState>().asking().auto.values().cloned().collect();
+    auto.sort_unstable();
     Ok(Overview {
+        auto,
         available: cfg!(windows),
         enabled: settings.enabled,
         count: if settings.enabled { settings.entries.len() } else { 0 },
@@ -985,6 +1052,8 @@ pub fn ssh_terminal_set_enabled(enabled: bool, window: WebviewWindow, app: AppHa
             }
             settings.enabled = true;
             settings.save(&dir)?;
+            // Lists the entries straight away.
+            open_settings(&app, &vault)?;
         } else {
             // Turning off works also while locked, and first of all stops new connections.
             let ssh = ssh_dir(&app)?;
@@ -1019,7 +1088,19 @@ pub fn ssh_terminal_set_agents(enabled: bool, window: WebviewWindow, app: AppHan
         }
         settings.agents = enabled;
         settings.save(&dir)?;
+        if !enabled {
+            state.asking().auto.clear();
+        }
     }
+    changed(&app);
+    overview(&app)
+}
+
+/// Every server asks again from the next command on.
+#[tauri::command]
+pub fn ssh_terminal_stop_auto(window: WebviewWindow, app: AppHandle) -> Result<Overview, String> {
+    from_main(&window)?;
+    app.state::<SshTerminalState>().asking().auto.clear();
     changed(&app);
     overview(&app)
 }
@@ -1083,4 +1164,34 @@ pub fn ssh_terminal_answer(id: u64, allow: bool, remember: bool, window: Webview
         let _ = p.answer.send((allow, remember, p.shown));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod auto_tests {
+    use super::*;
+
+    #[test]
+    fn auto_approval_is_for_commands_on_that_entry_as_it_was_and_is_forgotten() {
+        let mut a = Asking::default();
+        a.keep(Kind::Run, "web", "id1", "u@h:22", Instant::now());
+        assert!(a.auto_allowed(Kind::Run, "id1", "u@h:22"));
+        assert!(!a.auto_allowed(Kind::Connect, "id1", "u@h:22"));
+        assert!(!a.auto_allowed(Kind::Run, "id1", "root@h:22"));
+        assert!(!a.auto_allowed(Kind::Run, "id2", "u@h:22"));
+        a.forget();
+        assert!(!a.auto_allowed(Kind::Run, "id1", "u@h:22"));
+    }
+
+    #[test]
+    fn every_ssh_entry_is_on_unless_it_was_turned_off() {
+        let mut s = Settings { enabled: true, ..Default::default() };
+        s.off.insert("b".into());
+        let found = || vec![("a".to_string(), "Web".to_string()), ("b".to_string(), "Db".to_string()), ("c".to_string(), "web".to_string())];
+        assert!(take_in(&mut s, found()));
+        assert_eq!(s.id_of("web"), Some("a"));
+        assert_eq!(s.id_of("web-2"), Some("c"));
+        assert!(!s.entries.contains_key("b"));
+        assert!(!take_in(&mut s, found()));
+        assert!(!take_in(&mut Settings::default(), found()));
+    }
 }

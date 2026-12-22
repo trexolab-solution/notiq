@@ -3,12 +3,13 @@ import { SettingRow } from "../SettingRow";
 import { SettingsGroup } from "../SettingsGroup";
 import { Toggle } from "../Toggle";
 import { toast } from "../../../lib/toast";
+import { Button } from "../Button";
 import { CopyIconButton } from "../../vault/CopyIconButton";
-import { onSshTerminalChanged, sshTerminalOverview, sshTerminalSetAgents, sshTerminalSetEnabled, type SshTerminalOverview } from "../../../lib/sshTerminal";
+import { onSshTerminalChanged, sshTerminalOverview, sshTerminalSetAgents, sshTerminalSetEnabled, sshTerminalStopAuto, type SshTerminalOverview } from "../../../lib/sshTerminal";
 
-export const SSH_TERMINAL_DESCRIPTION = "PowerShell, scp, git and VS Code sign in through Notiq. Switching this off turns it off for every entry.";
+export const SSH_TERMINAL_DESCRIPTION = "PowerShell, scp, git and VS Code sign in through Notiq. Every SSH entry uses it unless you turn it off on that entry. Switching this off turns it off for all.";
 
-export const SSH_AGENTS_DESCRIPTION = "Claude Code, Codex and other MCP clients can ask to run a command on a server with terminal access. You see each command and allow or deny it.";
+export const SSH_AGENTS_DESCRIPTION = "Claude Code, Codex and other MCP clients can ask to run a command on a server with terminal access. You see each command and allow or deny it, unless you auto-approve a server.";
 
 /** The line that adds Notiq to Claude Code; other clients take the same program and argument. */
 export const mcpCommand = (exe: string) => `claude mcp add -s user notiq -- "${exe}" mcp`;
@@ -64,6 +65,12 @@ export function SshTerminalRow() {
         <Toggle aria-label="Let AI agents ask to run commands" value={!!overview.agents} disabled={busy || !overview.enabled}
                 onChange={(v) => void change(sshTerminalSetAgents, v)} />
       </SettingRow>
+      {!!overview.auto?.length && (
+        <div role="status" className="flex items-center gap-2 px-4 pb-3 text-xs">
+          <span className="flex-1 min-w-0">Running commands without asking on: <strong>{overview.auto.join(", ")}</strong></span>
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void change(sshTerminalStopAuto, false)}>Ask again</Button>
+        </div>
+      )}
       {overview.agents && overview.exe && (
         <div className="flex items-center gap-2 px-4 pb-3">
           <code className="flex-1 min-w-0 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-xs">{mcpCommand(overview.exe)}</code>

@@ -160,12 +160,12 @@ describe("SshTerminalApproval", () => {
     expect(answers()).toEqual([{ id: 2, allow: true, remember: false }]);
   });
 
-  it("shows an agent's whole command, with Deny focused and nothing to remember", async () => {
+  it("shows an agent's whole command, with Deny focused and auto-approve off", async () => {
     pending = { ...CONNECT, id: 3, kind: "run", command: "apt-get update\napt-get -y upgrade" };
     await render();
     expect(dialog()!.textContent).toContain("Run this command?");
     expect(document.querySelector('[data-testid="ssh-run-command"]')!.textContent).toBe("apt-get update\napt-get -y upgrade");
-    expect(document.querySelector("input[type=checkbox]")).toBeNull();
+    expect(document.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked).toBe(false);
     expect(document.activeElement).toBe(byText("Deny"));
     await arm();
     await click(byText("Run"));
@@ -190,5 +190,16 @@ describe("SshTerminalApproval", () => {
     await click(byText("Deny"));
     expect(answers()).toEqual([{ id: 1, allow: false, remember: false }]);
     expect(document.body.textContent).not.toContain("A terminal is waiting");
+  });
+
+  it("warns before auto-approving a server's commands, and sends it only when ticked", async () => {
+    pending = { ...CONNECT, id: 9, kind: "run", command: "uptime" };
+    await render();
+    expect(document.querySelector('[data-testid="ssh-auto-warning"]')).toBeNull();
+    await click(document.querySelector("input[type=checkbox]"));
+    expect(document.querySelector('[data-testid="ssh-auto-warning"]')!.textContent).toContain("without showing it to you");
+    await arm();
+    await click(byText("Run and auto-approve"));
+    expect(answers()).toEqual([{ id: 9, allow: true, remember: true }]);
   });
 });

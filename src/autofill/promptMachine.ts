@@ -76,7 +76,8 @@ export type PromptState =
   /** Save a new passkey: on login `pick` of `logins` (this site's logins), or a new login when `pick` is -1.
    *  `excluded`: the vault already holds a passkey the site listed for this account (nothing is saved). */
   | { stage: "passkeyCreate"; job: PasskeyCreateJob; logins: LoginMatch[]; pick: number; excluded: boolean; busy: boolean }
-  /** Allow a terminal connection (or trust a new server's key). `remember`: "don't ask again for 10 minutes". */
+  /** Allow a terminal connection (or trust a new server's key). `remember`: the ticked box (ten minutes for a connection,
+   *  auto-approve for a command). */
   | { stage: "ssh"; job: SshJob; request: SshTerminalRequest; remember: boolean; busy: boolean }
   /** Sign in with one of this RP's saved passkeys. */
   | { stage: "passkeyGet"; job: PasskeyGetJob; passkeys: PasskeyMatch[]; pick: number; busy: boolean }
@@ -330,7 +331,7 @@ export function step(state: PromptState, ev: PromptEvent): Step {
         if (!request.target || (trust && !request.hostKey)) return same(state);
         return {
           state: { ...state, busy: true },
-          effects: [{ kind: "sshAnswer", id: state.job.req.id, allow: true, remember: request.kind === "connect" && state.remember }],
+          effects: [{ kind: "sshAnswer", id: state.job.req.id, allow: true, remember: request.kind !== "trust" && state.remember }],
         };
       }
       if (state.stage === "passkeyCreate" && !state.busy) {

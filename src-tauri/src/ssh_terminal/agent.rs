@@ -1,5 +1,6 @@
 //! The app's side of `notiq mcp`: which servers an AI agent may name, and running one command the person allowed.
-//! Every command is asked about; nothing is remembered.
+//! Every command is asked about, unless the person ticked "run without asking" for that server (until the vault
+//! locks or Notiq quits).
 
 use std::time::Duration;
 
@@ -54,10 +55,16 @@ impl Captured {
 }
 
 fn open_settings(app: &AppHandle) -> Result<Settings, String> {
-    let mut settings = Settings::load(&super::data_dir(app)?);
-    if let Some((_, vault)) = app.state::<VaultState>().key_copy() {
-        settings = settings.of(&super::hex(&vault));
-    }
+    // With the vault open this also lists the entries added since the last look; locked, what was saved answers.
+    let listed = {
+        let state = app.state::<SshTerminalState>();
+        let _files = state.files();
+        super::open_settings(app, &app.state::<VaultState>())
+    };
+    let settings = match listed {
+        Ok((_, settings)) => settings,
+        Err(_) => Settings::load(&super::data_dir(app)?),
+    };
     if settings.enabled && settings.agents { Ok(settings) } else { Err(OFF.into()) }
 }
 

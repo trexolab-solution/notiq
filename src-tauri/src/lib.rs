@@ -884,6 +884,7 @@ pub fn run() {
         ssh_terminal::ssh_terminal_overview,
         ssh_terminal::ssh_terminal_set_enabled,
         ssh_terminal::ssh_terminal_set_agents,
+        ssh_terminal::ssh_terminal_stop_auto,
         ssh_terminal::ssh_terminal_pending,
         ssh_terminal::ssh_terminal_answer,
         ssh_terminal::tunnel::ssh_tunnel_status,

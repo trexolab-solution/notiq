@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { SquareTerminal } from "lucide-react";
 import { DialogButton, DialogCheckbox } from "../../components/ui/DialogParts";
-import { ARM_MS, approvalRows, CommandBlock, QUESTIONS, Facts } from "../../components/vault/SshTerminalApproval";
+import { ARM_MS, approvalRows, AutoApprove, RUN_AND_AUTO, CommandBlock, QUESTIONS, Facts } from "../../components/vault/SshTerminalApproval";
 import type { PromptEvent, PromptState } from "../promptMachine";
 import { Panel, type Refs } from "./Panel";
 
@@ -34,7 +34,7 @@ export function SshStage({ refs, state, dispatch, onDeny }: SshStageProps) {
              <DialogButton cancel disabled={busy} onClick={once(onDeny)}>{words.deny}</DialogButton>
              <DialogButton variant="primary" disabled={!armed || !request.target || (trust && !request.hostKey)} loading={busy}
                            loadingText="Connecting..." onClick={once(() => dispatch({ type: "allow" }))}>
-               {words.allow}
+               {request.kind === "run" && remember ? RUN_AND_AUTO : words.allow}
              </DialogButton>
            </>}>
       {trust && <p className="af-detail">Check that the fingerprint below belongs to the machine named under &ldquo;Key of&rdquo; before you trust it.</p>}
@@ -44,6 +44,7 @@ export function SshStage({ refs, state, dispatch, onDeny }: SshStageProps) {
         <DialogCheckbox checked={remember} onChange={(on) => dispatch({ type: "sshRemember", on })}
                         label="Don't ask again for 10 minutes, for any program on this PC" />
       )}
+      {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={(on) => dispatch({ type: "sshRemember", on })} />}
     </Panel>
   );
 }

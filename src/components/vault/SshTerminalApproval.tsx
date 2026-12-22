@@ -112,6 +112,25 @@ export function CommandBlock({ command }: { command: string }) {
   );
 }
 
+/** Running a server's commands unasked is chosen here, with what that gives away said as soon as it is ticked. */
+export function AutoApprove({ alias, checked, onChange }: { alias: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <>
+      <DialogCheckbox checked={checked} onChange={onChange} label={`Auto-approve commands on "${alias}"`} />
+      {checked && (
+        <p role="alert" data-testid="ssh-auto-warning"
+           className="m-0 rounded-md border border-[var(--color-warning,#d97706)] px-2 py-1.5 text-xs text-[var(--color-text)]">
+          <strong>Warning:</strong> AI agents will run any command on this server without showing it to you, including ones
+          that delete data or stop services. That can't be undone. It lasts until the vault locks or Notiq quits; you can
+          stop it sooner in Settings, Vault.
+        </p>
+      )}
+    </>
+  );
+}
+
+export const RUN_AND_AUTO = "Run and auto-approve";
+
 /** The words of each kind of question. */
 export const QUESTIONS = {
   connect: { title: "Allow this connection?", about: "A program on this PC wants to connect to this server.", allow: "Allow", deny: "Deny" },
@@ -155,12 +174,13 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
         {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
         <Facts rows={rows} />
         {request.kind === "connect" && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
+        {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={setRemember} />}
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel disabled={busy} onClick={once(deny)}>{words.deny}</DialogButton>
         <DialogButton variant="primary" disabled={busy || !armed || !request.target || (trust && !key)}
-                      onClick={once(() => onAnswer(true, request.kind === "connect" && remember))}>
-          {words.allow}
+                      onClick={once(() => onAnswer(true, !trust && remember))}>
+          {request.kind === "run" && remember ? RUN_AND_AUTO : words.allow}
         </DialogButton>
       </DialogFooter>
     </Dialog>
