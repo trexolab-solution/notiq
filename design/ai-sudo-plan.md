@@ -1,6 +1,10 @@
 # AI sudo: approve an AI agent's root commands from Notiq
 
-Status: **design only, nothing is built.** Written 2026-12-22.
+Status, 2026-12-22: **phase 1 is built.** Phase 2 has begun: the request, its signature and the helper's book of
+waiting requests (`sudo-helper/`). Nothing runs as root yet.
+
+Decided for phase 2: the helper is socket-activated and exits when idle; approving asks for the master password or
+Windows Hello, on by default.
 
 ## 1. Problem
 

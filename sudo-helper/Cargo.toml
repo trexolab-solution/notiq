@@ -1,0 +1,10 @@
+[package]
+name = "notiq-sudo"
+version = "0.1.0"
+edition = "2021"
+description = "Approve root commands on a Linux server from Notiq (design/ai-sudo-plan.md)"
+publish = false
+
+[dependencies]
+ed25519-dalek = "2"
+serde = { version = "1", features = ["derive"] }
