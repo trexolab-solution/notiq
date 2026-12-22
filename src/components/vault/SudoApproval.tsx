@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
-import { ARM_MS, CommandBlock, Details, OptionCheck, ReasonNote, ServerLine, type Row } from "./SshTerminalApproval";
+import { ARM_MS, CommandBlock, Facts, OptionCheck, ReasonNote, type Row } from "./SshTerminalApproval";
 import { onSudoChanged, sudoAnswer, sudoPending, type SudoAsk } from "../../lib/sudo";
 
 /** The moment in this computer's own time zone, with the zone named. */
@@ -60,6 +60,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   };
 
   const rows: Row[] = [
+    ["Server", `${ask.title} (${ask.target})`], ["Folder", ask.folder],
     ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid})`],
     ["Runs as", ask.runAs], ["Asked at", askedAt(ask.askedAt)],
   ];
@@ -70,15 +71,10 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
-          <ServerLine title={ask.title} target={ask.target} />
-          <div>
-            <CommandBlock command={ask.command} />
-            <p className="m-0 mt-1.5 break-all text-xs text-[var(--color-text-muted)]">
-              in <span className="font-mono">{ask.folder}</span>. Files it opens by itself are not checked.
-            </p>
-          </div>
+          <CommandBlock command={ask.command} />
           {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
-          <Details rows={rows} />
+          <Facts rows={rows} />
+          <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself are not checked.</p>
           <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
             <PasswordInput autoComplete="current-password" placeholder="Required to approve" value={password} onChange={(e) => setPassword(e.target.value)}

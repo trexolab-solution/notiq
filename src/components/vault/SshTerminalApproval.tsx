@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { Tooltip } from "../ui/Tooltip";
@@ -89,10 +89,10 @@ const EXACT = new Set(["Server", "Folder", "Terminal name", "Key of", "Key type"
 
 export function Facts({ rows }: { rows: Row[] }) {
   return (
-    <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2.5 text-xs">
+    <dl className="m-0 overflow-hidden rounded-lg border border-[var(--color-border)] text-xs">
       {rows.map(([term, value, hint]) => (
-        <div key={term} className="contents">
-          <dt className="whitespace-nowrap text-[var(--color-text-muted)]">{term}</dt>
+        <div key={term} className="grid grid-cols-[7rem_1fr] items-baseline gap-3 px-3 py-1.5 not-first:border-t not-first:border-[var(--color-border)]">
+          <dt className="text-[var(--color-text-muted)]">{term}</dt>
           <dd className={`m-0 min-w-0 break-words text-[var(--color-text)] ${EXACT.has(term) ? "break-all font-mono" : ""}`}>
             {hint ? (
               <Tooltip content={hint.path ?? "Notiq could not find out which program this is."}
@@ -107,43 +107,24 @@ export function Facts({ rows }: { rows: Row[] }) {
   );
 }
 
-/** Which server this is about: the one thing to check besides the command. */
-export function ServerLine({ title, target }: { title: string; target: string }) {
+/** An agent's command, whole and as it is (the app refuses one with characters that can't be seen). */
+export function CommandBlock({ command }: { command: string }) {
   return (
-    <div className="flex items-baseline gap-2 text-[13px]">
-      <span className="shrink-0 font-semibold text-[var(--color-text)]">{title}</span>
-      <span className="min-w-0 break-all font-mono text-xs text-[var(--color-text-muted)]">{target}</span>
+    <div>
+      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">Command</div>
+      <pre tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
+           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{command}</pre>
     </div>
   );
 }
 
-/** Everything else there is to know, folded away until asked for. */
-export function Details({ rows }: { rows: Row[] }) {
-  return (
-    <details className="group text-xs">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={13} aria-hidden className="transition-transform group-open:rotate-90" />
-        Details
-      </summary>
-      <div className="mt-2"><Facts rows={rows} /></div>
-    </details>
-  );
-}
-
-/** An agent's command, whole and as it is (the app refuses one with characters that can't be seen). */
-export function CommandBlock({ command }: { command: string }) {
-  return (
-    <pre tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
-         className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2.5 font-mono text-[13px] leading-relaxed text-[var(--color-text)] select-text">{command}</pre>
-  );
-}
-
-/** Why the agent says it wants this. Its own words, and said to be: the command is what runs. */
+/** Why the agent says it wants this, set apart to be read. Its own words, and said to be: the command is what runs. */
 export function ReasonNote({ reason }: { reason: string }) {
   return (
-    <div data-testid="ssh-run-reason" className="text-xs">
-      <div className="text-[var(--color-text-muted)]">Why, in the AI's words (not checked by Notiq)</div>
-      <div className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--color-text)]">{reason}</div>
+    <div data-testid="ssh-run-reason"
+         className="rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-3 py-2.5">
+      <div className="text-xs font-medium text-[var(--color-primary)]">Why, in the AI's words (not checked by Notiq)</div>
+      <div className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--color-text)]">{reason}</div>
     </div>
   );
 }
@@ -241,11 +222,9 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
         message={words.about}
         detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
         <div className="flex flex-col gap-3">
-          <ServerLine title={request.title} target={request.target} />
           {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
           {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
-          {/* A new server's fingerprint is what is being decided, so it is never folded away. */}
-          {trust ? <Facts rows={rows} /> : <Details rows={rows} />}
+          <Facts rows={rows} />
           {request.kind === "connect" && <RememberConnection checked={remember} onChange={setRemember} />}
           {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={setRemember} />}
         </div>
