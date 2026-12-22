@@ -393,9 +393,11 @@ interface MarkdownToolbarProps {
   showFormat?:   boolean;
   /** When true the Markdown formatting buttons are shown (md / memory notes only) */
   showMarkdownTools?: boolean;
+  /** Word wrap and line numbers: only the Source editor has them. */
+  showViewOptions?: boolean;
 }
 
-export function MarkdownToolbar({ editorRef, activeFormats, showFormat, showMarkdownTools = true }: MarkdownToolbarProps) {
+export function MarkdownToolbar({ editorRef, activeFormats, showFormat, showMarkdownTools = true, showViewOptions = true }: MarkdownToolbarProps) {
   const [formatting, setFormatting] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
 
@@ -486,6 +488,8 @@ export function MarkdownToolbar({ editorRef, activeFormats, showFormat, showMark
       {/* ── Editor behaviour ──────────────────────────────────────── */}
       <Sep />
 
+      {showViewOptions && (
+        <>
       <TBtn title="Word Wrap  (Alt+Z)" active={wordWrap} onClick={() => setWordWrap(!wordWrap)}>
         <WrapText size={13} />
       </TBtn>
@@ -493,6 +497,8 @@ export function MarkdownToolbar({ editorRef, activeFormats, showFormat, showMark
       <TBtn title="Line Numbers" active={showLineNumbers} onClick={() => setShowLineNumbers(!showLineNumbers)}>
         <Hash size={13} />
       </TBtn>
+        </>
+      )}
 
       <TBtn title="Find  (Ctrl+F)" onClick={() => editorRef.current?.trigger("toolbar", "actions.find", null)}>
         <Search size={13} />

@@ -15,7 +15,6 @@ import type { Components } from "react-markdown";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useAppStore } from "../../store";
-import { useScrollSync } from "../../hooks/useScrollSync";
 import { remarkWikiLinks } from "../../lib/remarkWikiLinks";
 import { remarkAlerts } from "../../lib/remarkAlerts";
 import { escapeStrayMath } from "../../lib/strayMath";
@@ -262,18 +261,16 @@ const remarkPlugins = [remarkGfm, remarkWikiLinks, remarkMath, remarkAlerts];
 // ── MarkdownPreview ───────────────────────────────────────────────────────────
 interface MarkdownPreviewProps {
   content: string;
-  onScrollChange?: (ratio: number) => void;
 }
 
 export interface PreviewHandle {
-  scrollTo: (ratio: number) => void;
   /** The scrollable container element (for external search highlighting) */
   getContainerEl: () => HTMLElement | null;
 }
 
 export const MarkdownPreview = React.memo(
   React.forwardRef<PreviewHandle, MarkdownPreviewProps>(
-    function MarkdownPreview({ content, onScrollChange }, ref) {
+    function MarkdownPreview({ content }, ref) {
       const tabs             = useAppStore((s) => s.tabs);
       const activeTabId      = useAppStore((s) => s.activeTabId);
       const setActiveTab     = useAppStore((s) => s.setActiveTab);
@@ -299,37 +296,12 @@ export const MarkdownPreview = React.memo(
       );
 
       const scrollContainerRef = useRef<HTMLDivElement>(null);
-      const { isSyncingRef, reportScroll } = useScrollSync(onScrollChange);
 
-      // ── Imperative handle: let parent drive scroll position ───────────────
       useImperativeHandle(ref, () => ({
-        scrollTo(ratio: number) {
-          const el = scrollContainerRef.current;
-          if (!el) return;
-          const max = el.scrollHeight - el.clientHeight;
-          if (max <= 0) return;
-          isSyncingRef.current = true;
-          el.scrollTop = ratio * max;
-          setTimeout(() => { isSyncingRef.current = false; }, 50);
-        },
         getContainerEl() {
           return scrollContainerRef.current;
         },
       }));
-
-      // ── User scroll → report ratio ────────────────────────────────────────
-      useEffect(() => {
-        const el = scrollContainerRef.current;
-        if (!el) return;
-        const onScroll = () => {
-          if (isSyncingRef.current) return;
-          const max = el.scrollHeight - el.clientHeight;
-          if (max <= 0) return;
-          reportScroll(el.scrollTop / max);
-        };
-        el.addEventListener("scroll", onScroll, { passive: true });
-        return () => el.removeEventListener("scroll", onScroll);
-      }, [isSyncingRef, reportScroll]);
 
       // ── Checkbox toggle: finds the nth task item and flips its state ──────
       const handleCheckboxToggle = useCallback(

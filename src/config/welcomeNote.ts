@@ -47,7 +47,7 @@ Notes, secrets and servers, kept on your own computer. Notiq works offline, star
 ### Write notes in Markdown
 
 A fast editor with **Source**, **Preview** and **Split** views (switch in the title bar). Tables, task lists, code blocks, Mermaid diagrams, LaTeX and \`[[wiki links]]\` that connect your notes. Notes are plain \`.md\` files on your disk.
-${shot("editor", "The editor in Split view: Markdown on the left, the page on the right")}
+${shot("editor", "A note in the editor: Markdown and the page it makes")}
 ### Keep passwords and secrets in the Secure Vault
 
 Open the **lock icon** in the sidebar to create your vault. Logins, SSH servers, cards, Wi-Fi, identities, 2-step codes, recovery codes and private notes live in one encrypted file, behind a master password and a recovery key. Add attachments, custom fields and a history to any item.

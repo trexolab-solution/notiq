@@ -31,7 +31,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     selector: '[data-tour="editor"]',
     title: "Your editor",
-    body: "Write in Markdown here. Use the mode picker in the title bar to switch between Source, Preview, and Split views.",
+    body: "Write in Markdown here. Use the mode picker in the title bar to switch between Live, Source, and Preview.",
     placement: "bottom",
   },
   {

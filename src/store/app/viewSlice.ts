@@ -1,3 +1,4 @@
+import { toEditorMode } from "../../lib/editorMode";
 import type { EditorMode, TabKind } from "../../types";
 import { applyTheme } from "../../lib/themes";
 import { normalizeSettingsTabs, SETTINGS_TAB_TITLE, withoutFilesTabs, type SettingsTarget } from "../../lib/tabKinds";
@@ -55,8 +56,9 @@ export function createViewSlice({ set, get, persist }: SliceContext): ViewSlice 
         activeTabId: tabId,
         pendingJump: searchText ? { tabId, searchText, line } : null,
         tabs: s.tabs.map((t) =>
-          t.id === tabId && t.editorMode !== "split"
-            ? { ...t, editorMode: "split" as EditorMode }
+          // Preview has no cursor to put on the match, so show the note in Live.
+          t.id === tabId && t.editorMode === "preview"
+            ? { ...t, editorMode: "live" as EditorMode }
             : t
         ),
       }));
@@ -72,7 +74,7 @@ export function createViewSlice({ set, get, persist }: SliceContext): ViewSlice 
       const migratedTabs = normalizeSettingsTabs(withoutFilesTabs(tabs).map((t) => ({
         ...t,
         kind: (t.kind ?? "note") as TabKind,
-        editorMode: t.editorMode === ("rich" as EditorMode) ? "split" as EditorMode : t.editorMode,
+        editorMode: toEditorMode(t.editorMode),
         isPinned: t.isPinned ?? false,
       })));
       // An active id that pointed at a dropped duplicate Settings tab falls back to the first tab.

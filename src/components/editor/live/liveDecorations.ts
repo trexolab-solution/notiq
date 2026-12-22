@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { parseVaultImageRef } from "../../../lib/vaultImages";
 import { Facet, type EditorState, type Range } from "@codemirror/state";
 import katex from "katex";
 import { frontmatterEnd } from "./liveBlocks";
@@ -81,19 +82,34 @@ export class CheckboxWidget extends WidgetType {
 }
 
 /** An image drawn in place of `![alt](url)`; only addresses the page can load (http, https, data) are drawn. */
+/** Loads a picture stored encrypted in the vault; null outside a vault note. */
+export interface VaultImages { acquire(id: string): Promise<string>; release(id: string): void }
+export const vaultImages = Facet.define<VaultImages | null, VaultImages | null>({ combine: (v) => v[0] ?? null });
+
 class ImageWidget extends WidgetType {
   constructor(readonly src: string, readonly alt: string, readonly title = "") { super(); }
   eq(o: ImageWidget) { return o.src === this.src && o.alt === this.alt && o.title === this.title; }
-  toDOM() {
+  toDOM(view: EditorView) {
     const img = document.createElement("img");
     img.className = "cm-live-image";
-    img.src = this.src;
+    const vaultId = parseVaultImageRef(this.src);
+    const vault = vaultId ? view.state.facet(vaultImages) : null;
+    if (vaultId && vault) {
+      release.set(img, () => vault.release(vaultId));
+      vault.acquire(vaultId).then(
+        (url) => { img.src = url; },
+        () => { img.dispatchEvent(new Event("error")); },
+      );
+    } else img.src = this.src;
     img.alt = this.alt;
     img.title = this.title || this.alt;   // shown on hover, like Preview
     img.addEventListener("error", () => { img.replaceWith(Object.assign(document.createElement("span"), { className: "cm-live-image-missing", textContent: this.alt || "image not found" })); });
     return img;
   }
+  /** A decrypted picture is dropped as soon as it is no longer drawn. */
+  destroy(dom: HTMLElement) { release.get(dom)?.(); }
 }
+const release = new WeakMap<HTMLElement, () => void>();
 /** Inline math drawn by KaTeX. */
 class MathWidget extends WidgetType {
   constructor(readonly tex: string) { super(); }

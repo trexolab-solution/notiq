@@ -39,7 +39,7 @@ export function makeTab(overrides: Partial<Tab> = {}): Tab {
     isDirty: false,
     cursorPosition: { line: 1, column: 1 },
     scrollPosition: 0,
-    editorMode: "split",
+    editorMode: "live",
     isPinned: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),

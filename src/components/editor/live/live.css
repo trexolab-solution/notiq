@@ -131,3 +131,7 @@
 .cm-live .cm-live-copy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; line-height: 1; }
 .cm-live .cm-live-copy[data-state="done"] { color: #22c55e; border-color: #22c55e; }
 .cm-live .cm-live-copy[data-state="failed"] { color: #ef4444; border-color: #ef4444; }
+
+/* Toolbar above, text below. */
+.cm-live-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cm-live-pane > .cm-live { flex: 1; min-height: 0; }

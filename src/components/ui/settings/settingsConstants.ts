@@ -13,10 +13,9 @@ export const FONT_FAMILIES = [
 ];
 
 export const EDITOR_MODES: { value: string; label: string }[] = [
-  { value: "markdown", label: "Markdown (Source)" },
+  { value: "live",     label: "Live (one pane)" },
+  { value: "markdown", label: "Source" },
   { value: "preview",  label: "Preview" },
-  { value: "split",    label: "Split (Side-by-Side)" },
-  { value: "live",     label: "Live (one pane, experimental)" },
 ];
 
 export const AUTO_CLOSING_OPTIONS = [

@@ -26,7 +26,6 @@ function useAiBusy(): boolean {
 const MODE_LABEL: Record<string, string> = {
   markdown: "Source",
   preview:  "Preview",
-  split:    "Split",
   live:     "Live",
 };
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Code2, Columns2, Eye, PenLine, FileDown, FilePlus, Files, FolderOpen,
+  Code2, Eye, PenLine, FileDown, FilePlus, Files, FolderOpen,
   MoreHorizontal, PenTool, Save, SaveAll, Settings,
 } from "lucide-react";
 import { useAppStore } from "../../store";
@@ -95,10 +95,9 @@ export function TitlebarMenuBar({
     ...(isMd ? [
       { type: "separator" as const },
       { type: "label" as const, label: "Editor mode" },
+      { type: "item" as const, label: "Live",    icon: <PenLine  size={13} />, disabled: activeTab.editorMode === "live",     onClick: () => updateTabEditorMode(activeTab.id, "live")     },
       { type: "item" as const, label: "Source",  icon: <Code2    size={13} />, disabled: activeTab.editorMode === "markdown", onClick: () => updateTabEditorMode(activeTab.id, "markdown") },
       { type: "item" as const, label: "Preview", icon: <Eye      size={13} />, disabled: activeTab.editorMode === "preview",  onClick: () => updateTabEditorMode(activeTab.id, "preview")  },
-      { type: "item" as const, label: "Split",   icon: <Columns2 size={13} />, disabled: activeTab.editorMode === "split",    onClick: () => updateTabEditorMode(activeTab.id, "split")    },
-      { type: "item" as const, label: "Live",    icon: <PenLine  size={13} />, disabled: activeTab.editorMode === "live",     onClick: () => updateTabEditorMode(activeTab.id, "live")     },
     ] : []),
     { type: "separator" },
     { type: "item", label: "Settings", icon: <Settings size={13} />, shortcut: "Ctrl+,", onClick: onOpenSettings },

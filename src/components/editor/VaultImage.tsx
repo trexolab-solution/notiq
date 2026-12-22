@@ -13,7 +13,9 @@ async function loadVaultImage(path: string, id: string): Promise<Blob> {
   return new Blob([bytes as BlobPart], { type: meta.mime });
 }
 
-const cache = createVaultImageCache({ load: loadVaultImage });
+/** Shared with the Live editor, so a picture is decrypted once. */
+export const vaultImageCache = createVaultImageCache({ load: loadVaultImage });
+const cache = vaultImageCache;
 
 // Locking the vault drops every decrypted image right away.
 useVaultStore.subscribe((s, prev) => { if (prev.unlocked && !s.unlocked) cache.clear(); });

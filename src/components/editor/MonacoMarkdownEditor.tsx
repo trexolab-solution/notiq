@@ -1,5 +1,5 @@
 import "../../lib/monacoWorkers"; // must run before any Monaco editor renders
-import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type OnMount, type OnChange } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import { useAppStore } from "../../store";
@@ -7,7 +7,6 @@ import { isLightTheme } from "../../lib/themes";
 import { useMonacoEditorPreferences } from "../../store/selectors";
 import { buildDynamicOptions, STATIC_EDITOR_OPTIONS, suggestionOptions } from "../../lib/monacoOptions";
 import { aiTypesAlong, isVaultTab } from "../../lib/ai/access";
-import { useScrollSync } from "../../hooks/useScrollSync";
 import { registerEditor, unregisterEditor } from "../../lib/activeEditor";
 import { ensureInlineProvider } from "../../lib/ai/inlineCompletions";
 import { attachSelectionToolbar } from "../../lib/ai/selectionToolbar";
@@ -24,16 +23,11 @@ interface MonacoMarkdownEditorProps {
   themeId: string;
   /** Monaco language id — defaults to "markdown" for in-memory notes. */
   language?: string;
-  onScrollChange?: (ratio: number) => void;
   /** When true the editor applies its own responsive horizontal padding so the
    *  parent wrapper can be full-width with no extra centering divs. */
   horizontalPadding?: boolean;
   /** Show toolbar for non-markdown files too (with Format button only) */
   showToolbar?: boolean;
-}
-
-export interface MonacoEditorHandle {
-  scrollTo: (ratio: number) => void;
 }
 
 // Map app theme to Monaco's built-in themes
@@ -51,8 +45,7 @@ const tabViewStates = new Map<string, monaco.editor.ICodeEditorViewState>();
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export const MonacoMarkdownEditor = React.memo(
-  React.forwardRef<MonacoEditorHandle, MonacoMarkdownEditorProps>(
-    function MonacoMarkdownEditor({ tabId, content, themeId, language, onScrollChange, horizontalPadding: _horizontalPadding, showToolbar }, ref) {
+    function MonacoMarkdownEditor({ tabId, content, themeId, language, horizontalPadding: _horizontalPadding, showToolbar }: MonacoMarkdownEditorProps) {
       const lang         = language ?? "markdown";
       const isMdLang     = lang === "markdown" || lang === "plaintext";
       const updateTabContent   = useAppStore((s) => s.updateTabContent);
@@ -69,27 +62,14 @@ export const MonacoMarkdownEditor = React.memo(
       const editorRef    = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
       const containerRef = useRef<HTMLDivElement>(null);
       const [activeFormats, setActiveFormats] = useState<Set<FormatAction>>(new Set());
-      const { isSyncingRef, reportScroll } = useScrollSync(onScrollChange);
+      // True while we move the view ourselves, so that is not saved as the user's scroll.
+      const isSyncingRef = useRef(false);
       // Refs so the stable handleMount closure can call latest actions
       const updateTabScrollRef = useRef(updateTabScroll);
       updateTabScrollRef.current = updateTabScroll;
       const currentTabIdRef    = useRef(tabId);
       currentTabIdRef.current   = tabId;
       const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-      // ── Imperative handle: let parent drive scroll position ───────────────
-      useImperativeHandle(ref, () => ({
-        scrollTo(ratio: number) {
-          const editor = editorRef.current;
-          if (!editor) return;
-          const info = editor.getLayoutInfo();
-          const max  = editor.getScrollHeight() - info.height;
-          if (max <= 0) return;
-          isSyncingRef.current = true;
-          editor.setScrollTop(ratio * max);
-          setTimeout(() => { isSyncingRef.current = false; }, 50);
-        },
-      }));
 
       // Sync language to Monaco model when it changes (e.g. switching tabs)
       useEffect(() => {
@@ -223,7 +203,6 @@ export const MonacoMarkdownEditor = React.memo(
             const max = e.scrollHeight - viewHeight;
             if (max <= 0) return;
             const ratio = e.scrollTop / max;
-            reportScroll(ratio);
             // Debounce-persist scroll ratio so an app restart can restore it
             if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
             scrollSaveTimerRef.current = setTimeout(() => {
@@ -310,7 +289,7 @@ export const MonacoMarkdownEditor = React.memo(
           }
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [tabId, updateTabCursor, isMdLang, reportScroll]
+        [tabId, updateTabCursor, isMdLang]
       );
 
       const handleChange: OnChange = useCallback(
@@ -528,5 +507,4 @@ export const MonacoMarkdownEditor = React.memo(
         </div>
       );
     }
-  )
 );

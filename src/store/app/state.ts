@@ -177,7 +177,7 @@ export interface AppState {
    *  than once — the editor reveals the match on that line instead of the first. */
   pendingJump: { tabId: string; searchText: string; line?: number } | null;
   clearPendingJump: () => void;
-  /** Activate the tab, force split mode, all in one commit. */
+  /** Activate the tab, leave Preview,, all in one commit. */
   navigateToNote: (tabId: string, searchText?: string, line?: number) => void;
 
   // session

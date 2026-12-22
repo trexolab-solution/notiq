@@ -34,7 +34,7 @@ export const TEXT_FIELD_SELECTOR = [
 ].join(", ");
 
 export const AREA_SELECTORS = {
-  editor:      ".monaco-editor",
+  editor:      ".monaco-editor, .cm-live .cm-content, .cm-live .cm-scroller",
   textField:   TEXT_FIELD_SELECTOR,
   selfManaged: ".excalidraw, .terminal-xterm-wrap, .vt-scroll",
   preview:     ".prose-scroll",

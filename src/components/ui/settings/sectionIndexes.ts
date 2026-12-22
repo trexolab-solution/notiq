@@ -75,7 +75,7 @@ export const EDITOR_INDEX: SettingMeta[] = [
 
   e("editor.editing.default-mode", "Editing", "Default view for new notes",
     "Which view a newly created note opens in.",
-    ["mode", "markdown", "preview", "split", "source", "new note"]),
+    ["mode", "markdown", "preview", "live", "source", "new note"]),
   e("editor.editing.tab-size", "Editing", "Tab size",
     "Number of spaces a tab inserts and displays as.",
     ["indent", "indentation", "spaces", "tab width"]),

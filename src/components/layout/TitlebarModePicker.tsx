@@ -1,13 +1,12 @@
-import { Code2, Columns2, Eye, PenLine } from "lucide-react";
+import { Code2, Eye, PenLine } from "lucide-react";
 import { Tooltip } from "../ui/Tooltip";
 import { useAppStore } from "../../store";
 import type { EditorMode, Tab } from "../../types";
 
 export const MODES: { id: EditorMode; label: string; icon: React.ReactNode }[] = [
+  { id: "live",     label: "Live",    icon: <PenLine  size={12} strokeWidth={1.8} /> },
   { id: "markdown", label: "Source",  icon: <Code2    size={12} strokeWidth={1.8} /> },
   { id: "preview",  label: "Preview", icon: <Eye      size={12} strokeWidth={1.8} /> },
-  { id: "split",    label: "Split",   icon: <Columns2 size={12} strokeWidth={1.8} /> },
-  { id: "live",     label: "Live",    icon: <PenLine  size={12} strokeWidth={1.8} /> },
 ];
 
 export function TitlebarModePicker({ tab }: { tab: Tab }) {

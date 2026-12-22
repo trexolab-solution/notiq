@@ -1,3 +1,4 @@
+import { toEditorMode } from "../lib/editorMode";
 import type {
   EditorMode, AutoClosingBrackets, RenderWhitespace, RenderLineHighlight,
   EditorCursorStyle, EditorCursorBlinking, TerminalCursorStyle, TerminalLayout,
@@ -91,7 +92,7 @@ const PREFERENCE_DEFS: PrefDef[] = [
 /** Default value of every standard preference (plus `defaultEditorMode`), keyed by state key — for "modified" / Reset in Settings. */
 export const PREFERENCE_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
   ...Object.fromEntries(PREFERENCE_DEFS.map((d) => [d.stateKey, d.defaultValue])),
-  defaultEditorMode: "split",
+  defaultEditorMode: "live",
 });
 
 // ─── setter name helper ─────────────────────────────────────────────────────
@@ -132,9 +133,9 @@ export function buildPreferenceSlice(
     };
   }
 
-  // defaultEditorMode — special migration: "rich" → "split"
+  // defaultEditorMode — special migration: the removed "rich" and "split" modes → "live"
   const rawMode = localStorage.getItem("pref:defaultMode");
-  slice.defaultEditorMode = (rawMode === "rich" || !rawMode) ? "split" : rawMode as EditorMode;
+  slice.defaultEditorMode = toEditorMode(rawMode);
   slice.setDefaultEditorMode = (mode: EditorMode) => {
     localStorage.setItem("pref:defaultMode", mode);
     set({ defaultEditorMode: mode });
@@ -184,7 +185,7 @@ export function resetAllPreferences(set: (partial: Record<string, unknown>) => v
     updates[def.stateKey] = def.defaultValue;
   }
   localStorage.removeItem("pref:defaultMode");
-  updates.defaultEditorMode = "split";
+  updates.defaultEditorMode = "live";
 
   localStorage.removeItem("pref:aiProvider");
   updates.aiProvider = "cloud";
