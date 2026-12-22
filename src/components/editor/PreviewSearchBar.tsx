@@ -25,6 +25,15 @@ function buildRegex(query: string, { matchCase, wholeWord, useRegex }: SearchOpt
   return new RegExp(pattern, "g" + (matchCase ? "" : "i"));
 }
 
+/** Text that is not on screen as text: KaTeX's hidden MathML, an SVG drawing's own labels, buttons and badges. */
+function skipped(node: Text): boolean {
+  const el = node.parentElement;
+  if (!el) return true;
+  // A <mark> put inside SVG <text> would make the label vanish; HTML inside <foreignObject> is fine.
+  if (el.namespaceURI === "http://www.w3.org/2000/svg") return true;
+  return !!el.closest(".katex-mathml, style, script, button, .code-lang-badge");
+}
+
 // Walk all text nodes in the container and wrap matches with <mark>
 function highlightMatches(container: HTMLElement, regex: RegExp | null): HTMLElement[] {
   clearHighlights(container);
@@ -34,7 +43,7 @@ function highlightMatches(container: HTMLElement, regex: RegExp | null): HTMLEle
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
 
   const textNodes: Text[] = [];
-  while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
+  while (walker.nextNode()) if (!skipped(walker.currentNode as Text)) textNodes.push(walker.currentNode as Text);
 
   for (const node of textNodes) {
     const text = node.textContent ?? "";
@@ -101,6 +110,15 @@ export const PreviewSearchBar = React.memo(function PreviewSearchBar({
   // Focus input on mount
   useEffect(() => { inputRef.current?.focus(); }, []);
 
+  // Ctrl+F while the bar is already open goes back to it, with the word selected.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") { inputRef.current?.focus(); inputRef.current?.select(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   // Re-highlight when query changes or container content mutates (markdown re-render)
   const [contentVersion, setContentVersion] = useState(0);
   useEffect(() => {
@@ -141,6 +159,8 @@ export const PreviewSearchBar = React.memo(function PreviewSearchBar({
     if (activeIdx >= 0 && activeIdx < matches.length) {
       const mark = matches[activeIdx];
       mark.classList.add("preview-search-active");
+      // A match inside a closed <details> is opened so that it can be seen.
+      for (let d = mark.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
       mark.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [activeIdx, matches]);
@@ -236,20 +256,19 @@ export const PreviewSearchBar = React.memo(function PreviewSearchBar({
 
   const countText = regexError
     ? "Invalid"
-    : query
-      ? (hasResults ? `${activeIdx + 1} of ${matches.length}` : "No results")
-      : "";
+    : hasResults ? `${activeIdx + 1} of ${matches.length}` : "No results";   // always there, so nothing moves
 
   return (
     <div
       // Monaco-style floating find widget — anchored to the preview's top-right
       style={{
-        position: "absolute", top: 8, right: 16, zIndex: 36,
+        position: "absolute", top: 0, right: 24, zIndex: 36,
         display: "flex", alignItems: "center", gap: 4,
-        height: 34, padding: "0 4px 0 6px",
+        height: 39, padding: "0 6px 0 6px",
         background: "var(--color-bg-secondary)",
         border: "1px solid var(--color-border)",
-        borderRadius: 6,
+        borderTop: "none",
+        borderRadius: "0 0 6px 6px",
         boxShadow: "0 2px 14px 2px rgba(0,0,0,0.28)",
         animation: "preview-search-in 0.1s ease-out",
       }}
@@ -278,7 +297,7 @@ export const PreviewSearchBar = React.memo(function PreviewSearchBar({
       <div
         style={{
           display: "flex", alignItems: "center", gap: 2,
-          width: 224, height: 26, borderRadius: 4,
+          width: 240, height: 26, borderRadius: 3, marginRight: 4,
           paddingLeft: 8, paddingRight: 3,
           background: "var(--color-bg)",
           border: `1px solid ${borderColor}`,
@@ -309,7 +328,7 @@ export const PreviewSearchBar = React.memo(function PreviewSearchBar({
 
       {/* Match count */}
       <span style={{
-        fontSize: 11, fontWeight: 500, flexShrink: 0, minWidth: 52, textAlign: "center",
+        fontSize: 11, fontWeight: 500, flexShrink: 0, minWidth: 62, marginRight: 4,
         color: errored ? "var(--color-danger)" : "var(--color-text-muted)",
       }}>
         {countText}

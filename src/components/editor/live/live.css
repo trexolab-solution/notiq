@@ -109,22 +109,22 @@
 
 /* Find and replace, floating at the top right like VS Code's widget. */
 .cm-live .cm-panels.cm-panels-top { position: absolute; top: 0; left: auto; right: 24px; width: auto; max-width: calc(100% - 40px); background: transparent; border: none; z-index: 20; }
-.cm-live .cm-live-find { display: flex; align-items: stretch; gap: 4px; padding: 4px 6px 4px 3px; background: var(--color-bg-secondary); color: var(--color-text-primary); border: 1px solid var(--color-border); border-top: none; border-radius: 0 0 6px 6px; box-shadow: 0 4px 16px rgb(0 0 0 / .36); font: 12px/1.4 "Segoe UI", "Inter", system-ui, sans-serif; }
+.cm-live .cm-live-find { display: flex; align-items: stretch; gap: 3px; padding: 6px 6px 6px 2px; background: var(--color-bg-secondary); color: var(--color-text-primary); border: 1px solid var(--color-border); border-top: none; border-radius: 0 0 6px 6px; box-shadow: 0 4px 16px rgb(0 0 0 / .36); font: 12px/1.4 "Segoe UI", "Inter", system-ui, sans-serif; }
 .cm-live .cm-live-find-rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cm-live .cm-live-find-rows > div { display: flex; align-items: center; gap: 2px; }
+.cm-live .cm-live-find-rows > div { display: flex; align-items: center; gap: 2px; height: 26px; }
 .cm-live .cm-live-find-rows > div[hidden] { display: none; }
-.cm-live .cm-live-find-box { display: flex; align-items: center; gap: 1px; width: 264px; min-width: 0; height: 26px; padding-right: 2px; background: var(--color-editor-bg); border: 1px solid var(--color-border); border-radius: 3px; }
+.cm-live .cm-live-find-box { display: flex; align-items: center; gap: 2px; width: 240px; min-width: 0; height: 26px; padding-right: 3px; margin-right: 4px; background: var(--color-editor-bg); border: 1px solid var(--color-border); border-radius: 3px; }
 .cm-live .cm-live-find-box:focus-within { border-color: var(--color-primary); }
 .cm-live .cm-live-find input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; background: transparent; color: inherit; border: none; outline: none; box-shadow: none; font: inherit; font-size: 13px; }
-.cm-live .cm-live-find button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: transparent; color: inherit; border: 1px solid transparent; border-radius: 4px; font: inherit; cursor: pointer; }
+.cm-live .cm-live-find button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; background: transparent; color: inherit; border: 1px solid transparent; border-radius: 4px; font: inherit; cursor: pointer; }
 .cm-live .cm-live-find button:hover { background: color-mix(in srgb, var(--color-text-primary) 12%, transparent); }
 .cm-live .cm-live-find button:focus-visible { outline: 1px solid var(--color-primary); outline-offset: -1px; }
 .cm-live .cm-live-find .cm-live-find-toggle { width: 20px; height: 20px; border-radius: 3px; font-size: 12px; }
 .cm-live .cm-live-find .cm-live-find-toggle[aria-pressed="true"] { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 24%, transparent); }
-.cm-live .cm-live-find .cm-live-find-chevron { width: 18px; height: auto; align-self: stretch; }
+.cm-live .cm-live-find .cm-live-find-chevron { width: 16px; height: auto; align-self: stretch; margin-right: 1px; }
 .cm-live .cm-live-find-chevron svg { transition: transform .12s; }
 .cm-live .cm-live-find-chevron.open svg { transform: rotate(90deg); }
-.cm-live .cm-live-find-count { min-width: 72px; padding-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cm-live .cm-live-find-count { min-width: 62px; margin-right: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cm-live .cm-live-find.none .cm-live-find-count { color: #f48771; }
 .cm-live .cm-searchMatch { background: color-mix(in srgb, #f59e0b 35%, transparent); }
 .cm-live .cm-searchMatch-selected { background: color-mix(in srgb, #f59e0b 70%, transparent); }

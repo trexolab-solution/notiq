@@ -90,7 +90,7 @@ export const EditorContainer = React.memo(function EditorContainer() {
   // Ctrl+F in split mode when preview focused → open preview search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key !== "f") return;
+      if (!e.ctrlKey || e.key.toLowerCase() !== "f") return;
       if (!activeTab) return;
 
       const isMd = isMarkdownLike(displayPathOf(activeTab));
