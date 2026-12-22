@@ -112,6 +112,16 @@ export function CommandBlock({ command }: { command: string }) {
   );
 }
 
+/** Why the agent says it wants this. Its own words, and said to be: the command is what runs. */
+export function ReasonNote({ reason }: { reason: string }) {
+  return (
+    <div data-testid="ssh-run-reason" className="rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs">
+      <div className="text-[var(--color-text-muted)]">Why, in the AI's words (not checked by Notiq)</div>
+      <div className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[var(--color-text)]">{reason}</div>
+    </div>
+  );
+}
+
 /** Running a server's commands unasked is chosen here, with what that gives away said as soon as it is ticked. */
 export function AutoApprove({ alias, checked, onChange }: { alias: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
@@ -172,6 +182,7 @@ function ApprovalDialog({ request, busy, onAnswer }: { request: SshTerminalReque
         message={words.about}
         detail={trust ? "Check that the fingerprint below belongs to the machine named under “Key of” before you trust it." : undefined}>
         {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
+        {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
         <Facts rows={rows} />
         {request.kind === "connect" && <DialogCheckbox checked={remember} onChange={setRemember} label="Don't ask again for 10 minutes, for any program on this PC" />}
         {request.kind === "run" && <AutoApprove alias={request.alias} checked={remember} onChange={setRemember} />}

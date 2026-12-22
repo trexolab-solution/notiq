@@ -12,6 +12,7 @@ use super::{Kind, Settings, SshTerminalState};
 use crate::vault::VaultState;
 
 const MAX_COMMAND: usize = 4000;
+const MAX_REASON: usize = 500;
 /// Per stream; the rest is dropped and said to be.
 const MAX_OUTPUT: usize = 100 * 1024;
 const RUN_FOR: u64 = 120;
@@ -20,16 +21,20 @@ const OFF: &str = "AI agents are turned off in Notiq (Settings, terminal access)
 
 /// What the person reads must be what runs: nothing invisible, nothing that reorders the text.
 fn check_command(command: &str) -> Result<(), String> {
-    if command.trim().is_empty() {
-        return Err("The command is empty.".into());
+    check_shown(command, "command", MAX_COMMAND)
+}
+
+fn check_shown(text: &str, what: &str, max: usize) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err(format!("The {what} is empty."));
     }
-    if command.chars().count() > MAX_COMMAND {
-        return Err(format!("The command is longer than {MAX_COMMAND} characters."));
+    if text.chars().count() > max {
+        return Err(format!("The {what} is longer than {max} characters."));
     }
     let hidden = |c: char| (c.is_control() && c != '\n' && c != '\t')
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
-    if command.chars().any(hidden) {
-        return Err("The command has invisible or control characters, so it can't be shown as it is.".into());
+    if text.chars().any(hidden) {
+        return Err(format!("The {what} has invisible or control characters, so it can't be shown as it is."));
     }
     Ok(())
 }
@@ -76,7 +81,7 @@ fn entry(app: &AppHandle, server: &str) -> Option<String> {
 pub(super) async fn serve(app: &AppHandle, op: Op, program: Option<super::who::Program>) -> Answer {
     let done = match op {
         Op::List => list(app),
-        Op::Run { server, command, timeout_seconds } => run(app, &server, &command, timeout_seconds, program).await,
+        Op::Run { server, command, reason, timeout_seconds } => run(app, &server, &command, &reason, timeout_seconds, program).await,
     };
     match done {
         Ok(text) => Answer { ok: true, text },
@@ -91,13 +96,14 @@ fn list(app: &AppHandle) -> Result<String, String> {
     Ok(if names.is_empty() { "No server has terminal access turned on. In Notiq, open the server's entry, Connection, \"Use from your own terminal\", and turn it on.".into() } else { names.join("\n") })
 }
 
-async fn run(app: &AppHandle, server: &str, command: &str, timeout: Option<u64>, program: Option<super::who::Program>) -> Result<String, String> {
+async fn run(app: &AppHandle, server: &str, command: &str, reason: &str, timeout: Option<u64>, program: Option<super::who::Program>) -> Result<String, String> {
     check_command(command)?;
+    check_shown(reason, "reason", MAX_REASON)?;
     open_settings(app)?;
     let id = entry(app, server).ok_or_else(|| format!("No server called \"{server}\". Use a name from list_servers."))?;
     let on = || entry(app, server).as_deref() == Some(id.as_str());
     let mut ended = app.state::<SshTerminalState>().end.subscribe();
-    let upstream = super::allow_and_sign_in(app, Kind::Run, server, &id, Some(command), program, &on).await?;
+    let upstream = super::allow_and_sign_in(app, Kind::Run, server, &id, Some((command, reason)), program, &on).await?;
 
     let limit = Duration::from_secs(timeout.unwrap_or(RUN_FOR).clamp(1, RUN_AT_MOST));
     let (mut out, mut err, mut code) = (Captured::default(), Captured::default(), None);

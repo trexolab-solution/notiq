@@ -44,6 +44,8 @@ export interface SshTerminalRequest {
   kind: "connect" | "trust" | "run";
   /** Set for "run": exactly what would run. */
   command?: string | null;
+  /** The agent's own words about why. */
+  reason?: string | null;
   alias: string;
   title: string;
   /** user@host:port */

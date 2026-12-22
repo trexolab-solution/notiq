@@ -223,6 +223,8 @@ struct Pending {
     host_key: Option<UnknownHost>,
     /// For [`Kind::Run`]: what would run.
     command: Option<String>,
+    /// The agent's own words about why. Shown as that: nothing checks it.
+    reason: Option<String>,
     /// Which program started the connection, as far as it could be found out. Information only.
     program: Option<who::Program>,
     answer: oneshot::Sender<(bool, bool, Option<String>)>,
@@ -385,7 +387,7 @@ fn bring_forward(app: &AppHandle) {
 }
 
 /// Asks in the main window and returns the target that was allowed. `Err` is what ssh shows.
-async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Option<UnknownHost>, command: Option<&str>, program: Option<who::Program>,
+async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Option<UnknownHost>, run: Option<(&str, &str)>, program: Option<who::Program>,
              on: &(dyn Fn() -> bool + Send + Sync)) -> Result<String, String> {
     let state = app.state::<SshTerminalState>();
     let vault = app.state::<VaultState>();
@@ -411,7 +413,7 @@ async fn ask(app: &AppHandle, kind: Kind, alias: &str, entry: &str, host_key: Op
             }
         }
         a.next += 1;
-        a.pending = Some(Pending { via_prompt: false, id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, command: command.map(str::to_string), program, shown: None, answer });
+        a.pending = Some(Pending { via_prompt: false, id: a.next, kind, alias: alias.to_string(), entry: entry.to_string(), host_key, command: run.map(|r| r.0.to_string()), reason: run.map(|r| r.1.to_string()), program, shown: None, answer });
         a.next
     };
     let mut question = Question { app, id, alias, answered: false, via_prompt: false };
@@ -591,9 +593,9 @@ impl EntryGate {
 }
 
 /// Asks the person, then signs in to the server they allowed (asking again about a server not trusted yet).
-async fn allow_and_sign_in(app: &AppHandle, kind: Kind, alias: &str, id: &str, command: Option<&str>, program: Option<who::Program>,
+async fn allow_and_sign_in(app: &AppHandle, kind: Kind, alias: &str, id: &str, run: Option<(&str, &str)>, program: Option<who::Program>,
                            on: &(dyn Fn() -> bool + Send + Sync)) -> Result<relay::Upstream, String> {
-    let allowed = ask(app, kind, alias, id, None, command, program.clone(), on).await?;
+    let allowed = ask(app, kind, alias, id, None, run, program.clone(), on).await?;
     // Still on, and the same entry, now that the vault is open.
     if !on() {
         return Err(ENDED_BY_USER.into());
@@ -1160,6 +1162,7 @@ pub struct Request {
     locked: bool,
     host_key: Option<UnknownHost>,
     command: Option<String>,
+    reason: Option<String>,
     /// Which program asked, as far as Notiq could tell. Not proof.
     program: Option<String>,
     program_path: Option<String>,
@@ -1168,8 +1171,8 @@ pub struct Request {
 #[tauri::command]
 pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalState>, vault: State<'_, VaultState>) -> Result<Option<Request>, String> {
     let in_prompt = question_window(&window)?;
-    let found = state.asking().pending.as_ref().filter(|p| p.via_prompt == in_prompt).map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone(), p.command.clone(), p.program.clone()));
-    let Some((id, kind, alias, entry, host_key, command, program)) = found else { return Ok(None) };
+    let found = state.asking().pending.as_ref().filter(|p| p.via_prompt == in_prompt).map(|p| (p.id, p.kind, p.alias.clone(), p.entry.clone(), p.host_key.clone(), p.command.clone(), p.reason.clone(), p.program.clone()));
+    let Some((id, kind, alias, entry, host_key, command, reason, program)) = found else { return Ok(None) };
     let locked = vault.key_copy().is_none();
     let (mut title, mut target) = (alias.clone(), String::new());
     if !locked {
@@ -1187,7 +1190,7 @@ pub fn ssh_terminal_pending(window: WebviewWindow, state: State<'_, SshTerminalS
         Some(p) => (Some(p.label), Some(p.path).filter(|s| !s.is_empty())),
         None => (None, None),
     };
-    Ok(Some(Request { id, kind, alias, title, target, locked, host_key, command, program, program_path }))
+    Ok(Some(Request { id, kind, alias, title, target, locked, host_key, command, reason, program, program_path }))
 }
 
 /// Answers the question with this id (an older answer finds nothing). Allowing needs an open vault.

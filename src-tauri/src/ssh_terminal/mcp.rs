@@ -18,7 +18,7 @@ const NOT_RUNNING: &str = "Notiq isn't running, or terminal access is off. Open 
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
     List,
-    Run { server: String, command: String, timeout_seconds: Option<u64> },
+    Run { server: String, command: String, reason: String, timeout_seconds: Option<u64> },
 }
 
 /// The app's one-line answer.
@@ -42,15 +42,16 @@ fn tools() -> Value {
         },
         {
             "name": "run_command",
-            "description": "Run one shell command on a server over SSH. The user sees the exact command in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password.",
+            "description": "Run one shell command on a server over SSH. The user sees the exact command and your reason in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "server": { "type": "string", "description": "A name from list_servers." },
                     "command": { "type": "string", "description": "The command, at most 4000 characters." },
+                    "reason": { "type": "string", "description": "Shown to the user before they allow it, in the user's language and at most 500 characters: why you want to run this, what it does, and what it changes on the server (or that it only reads)." },
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Default 120." }
                 },
-                "required": ["server", "command"],
+                "required": ["server", "command", "reason"],
                 "additionalProperties": false
             }
         }
@@ -62,7 +63,7 @@ fn op_of(params: &Value) -> Result<Op, String> {
     let text = |key: &str| args[key].as_str().map(str::to_string).ok_or(format!("\"{key}\" is missing."));
     match params["name"].as_str() {
         Some("list_servers") => Ok(Op::List),
-        Some("run_command") => Ok(Op::Run { server: text("server")?, command: text("command")?, timeout_seconds: args["timeout_seconds"].as_u64() }),
+        Some("run_command") => Ok(Op::Run { server: text("server")?, command: text("command")?, reason: text("reason")?, timeout_seconds: args["timeout_seconds"].as_u64() }),
         _ => Err("There is no such tool.".into()),
     }
 }
@@ -147,8 +148,8 @@ mod tests {
     #[test]
     fn a_tool_call_becomes_one_request_and_a_notification_gets_no_answer() {
         let mut seen = None;
-        let response = reply(&call("run_command", json!({ "server": "web", "command": "uptime" })), |op| { seen = Some(op); Ok("up".into()) }).unwrap();
-        assert_eq!(seen, Some(Op::Run { server: "web".into(), command: "uptime".into(), timeout_seconds: None }));
+        let response = reply(&call("run_command", json!({ "server": "web", "command": "uptime", "reason": "load check" })), |op| { seen = Some(op); Ok("up".into()) }).unwrap();
+        assert_eq!(seen, Some(Op::Run { server: "web".into(), command: "uptime".into(), reason: "load check".into(), timeout_seconds: None }));
         assert_eq!(response["result"]["content"][0]["text"], "up");
         assert_eq!(response["result"]["isError"], false);
         assert!(reply(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), |_| panic!("called")).is_none());
@@ -156,7 +157,7 @@ mod tests {
 
     #[test]
     fn refusals_and_bad_calls_are_tool_errors() {
-        let denied = reply(&call("run_command", json!({ "server": "web", "command": "id" })), |_| Err("Not allowed in Notiq.".into())).unwrap();
+        let denied = reply(&call("run_command", json!({ "server": "web", "command": "id", "reason": "who am I" })), |_| Err("Not allowed in Notiq.".into())).unwrap();
         assert_eq!(denied["result"]["isError"], true);
         let missing = reply(&call("run_command", json!({ "server": "web" })), |_| panic!("called")).unwrap();
         assert_eq!(missing["result"]["isError"], true);

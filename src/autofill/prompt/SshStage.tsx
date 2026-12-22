@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { SquareTerminal } from "lucide-react";
 import { DialogButton, DialogCheckbox } from "../../components/ui/DialogParts";
-import { ARM_MS, approvalRows, AutoApprove, RUN_AND_AUTO, CommandBlock, QUESTIONS, Facts } from "../../components/vault/SshTerminalApproval";
+import { ARM_MS, approvalRows, AutoApprove, RUN_AND_AUTO, CommandBlock, ReasonNote, QUESTIONS, Facts } from "../../components/vault/SshTerminalApproval";
 import type { PromptEvent, PromptState } from "../promptMachine";
 import { Panel, type Refs } from "./Panel";
 
@@ -39,6 +39,7 @@ export function SshStage({ refs, state, dispatch, onDeny }: SshStageProps) {
            </>}>
       {trust && <p className="af-detail">Check that the fingerprint below belongs to the machine named under &ldquo;Key of&rdquo; before you trust it.</p>}
       {request.kind === "run" && <CommandBlock command={request.command ?? ""} />}
+      {request.kind === "run" && !!request.reason && <ReasonNote reason={request.reason} />}
       <Facts rows={approvalRows(request)} />
       {request.kind === "connect" && (
         <DialogCheckbox checked={remember} onChange={(on) => dispatch({ type: "sshRemember", on })}

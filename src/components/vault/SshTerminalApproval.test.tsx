@@ -161,10 +161,12 @@ describe("SshTerminalApproval", () => {
   });
 
   it("shows an agent's whole command, with Deny focused and auto-approve off", async () => {
-    pending = { ...CONNECT, id: 3, kind: "run", command: "apt-get update\napt-get -y upgrade" };
+    pending = { ...CONNECT, id: 3, kind: "run", command: "apt-get update\napt-get -y upgrade", reason: "Packages are old." };
     await render();
     expect(dialog()!.textContent).toContain("Run this command?");
     expect(document.querySelector('[data-testid="ssh-run-command"]')!.textContent).toBe("apt-get update\napt-get -y upgrade");
+    expect(document.querySelector('[data-testid="ssh-run-reason"]')!.textContent).toContain("not checked by Notiq");
+    expect(document.querySelector('[data-testid="ssh-run-reason"]')!.textContent).toContain("Packages are old.");
     expect(document.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked).toBe(false);
     expect(document.activeElement).toBe(byText("Deny"));
     await arm();
