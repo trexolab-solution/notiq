@@ -41,15 +41,24 @@ export function SudoHelperCard({ path }: { path: string }) {
           : "Off. Needs the Notiq helper installed on the server. Turn it on to be asked about its root commands, until the vault locks."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
-      <dl className="m-0 mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1 text-xs">
-        {([["Server id", setup.serverId, "server id"], ["Approval key", setup.approver, "approval key"]] as const).map(([term, value, label]) => (
-          <div key={term} className="contents">
-            <dt className="text-[var(--color-text-muted)]">{term}</dt>
-            <dd className="m-0 min-w-0 break-all font-mono">{value}</dd>
-            <CopyIconButton value={value} label={label} />
+      <details className="mt-2 text-xs">
+        <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
+        <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
+          <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
+          <li>There, from the provider's web console or a root login (not the account your AI agent uses), run:</li>
+        </ol>
+        {setup.install ? (
+          <div className="mt-1 flex items-start gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.install}</code>
+            <CopyIconButton value={setup.install} label="install command" />
           </div>
-        ))}
-      </dl>
+        ) : (
+          <p className="m-0 mt-1 text-[var(--color-text-muted)]">
+            Run install.sh with server id <span className="break-all font-mono">{setup.serverId}</span> and approval key <span className="break-all font-mono">{setup.approver}</span>.
+          </p>
+        )}
+        <p className="m-0 mt-1 text-[var(--color-text-muted)]">Not security reviewed yet: try it on a test server first.</p>
+      </details>
     </Section>
   );
 }

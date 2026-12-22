@@ -8,6 +8,8 @@ export interface SudoSetup {
   approver: string;
   watching: boolean;
   problem: string | null;
+  /** The line that sets the server up, when it can be made. */
+  install: string | null;
 }
 
 export interface SudoAsk {

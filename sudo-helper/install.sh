@@ -1,0 +1,125 @@
+#!/bin/sh
+# Installs (or removes) the Notiq root helper on a Linux server with systemd.
+#
+#   sudo sh install.sh --server-id ID --approver KEY --allow USER [--allow USER…]
+#   sudo sh install.sh --remove
+#
+# Notiq shows the line with ID and KEY filled in. Run it from the provider's web console or a root login, not from the
+# account an AI agent uses: whoever controls that account could watch the password or swap the programs.
+# notiq-sudod and notiq-run must be next to this script (build.sh puts them there).
+#
+# --root DIR only lays the files out under DIR and touches nothing else; it is for tests.
+set -eu
+umask 022
+
+die() { echo "install.sh: $*" >&2; exit 1; }
+hex() { [ "${#1}" -eq "$2" ] && case "$1" in *[!0-9a-f]*) false ;; *) true ;; esac; }
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+root='' server_id='' approver='' allow='' remove=''
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --server-id) server_id=${2:?}; shift 2 ;;
+        --approver) approver=${2:?}; shift 2 ;;
+        --allow)
+            case "${2:?}" in -* | *[!a-z0-9_-]*) die "not a user name: $2" ;; esac
+            allow="$allow $2"; shift 2 ;;
+        --root) root=${2:?}; shift 2 ;;
+        --remove) remove=yes; shift ;;
+        *) die "unknown option $1" ;;
+    esac
+done
+
+real() { [ -z "$root" ]; }
+if real; then
+    [ "$(id -u)" -eq 0 ] || die "run this as root"
+    [ -d /run/systemd/system ] || die "this server doesn't run systemd"
+fi
+
+libexec=$root/usr/local/libexec
+bin=$root/usr/local/bin
+config=$root/etc/notiq
+units=$root/etc/systemd/system
+
+if [ -n "$remove" ]; then
+    if real; then
+        systemctl disable --now notiq-sudod.socket 2>/dev/null || true
+        systemctl stop notiq-sudod.service 2>/dev/null || true
+    fi
+    rm -f "$libexec/notiq-sudod" "$bin/notiq-run" "$units/notiq-sudod.socket" "$units/notiq-sudod.service"
+    rm -rf "$config"
+    if real; then
+        systemctl daemon-reload
+        groupdel notiq 2>/dev/null || true
+    fi
+    echo "The Notiq helper is removed."
+    exit 0
+fi
+
+hex "$server_id" 32 || die "--server-id must be the 32 characters Notiq shows"
+hex "$approver" 64 || die "--approver must be the 64 characters Notiq shows"
+[ -n "$allow" ] || die "name who may talk to the helper with --allow USER"
+[ -x "$here/notiq-sudod" ] && [ -x "$here/notiq-run" ] || die "notiq-sudod and notiq-run aren't next to this script"
+if real; then
+    for user in $allow; do id "$user" >/dev/null 2>&1 || die "there is no user $user"; done
+fi
+# One server has one id: another one means it was set up from another entry or vault.
+if [ -f "$config/server_id" ] && [ "$(cat "$config/server_id")" != "$server_id" ]; then
+    die "already set up with another server id; run with --remove first"
+fi
+
+mkdir -p "$libexec" "$bin" "$config" "$units"
+install -m 0755 "$here/notiq-sudod" "$libexec/notiq-sudod"
+install -m 0755 "$here/notiq-run" "$bin/notiq-run"
+echo "$server_id" >"$config/server_id"
+grep -qx "$approver" "$config/approvers" 2>/dev/null || echo "$approver" >>"$config/approvers"
+chmod 0755 "$config"
+chmod 0644 "$config/server_id" "$config/approvers"
+
+cat >"$units/notiq-sudod.socket" <<'UNIT'
+[Unit]
+Description=Notiq root helper (socket)
+
+[Socket]
+ListenStream=/run/notiq/sudo.sock
+SocketMode=0660
+SocketGroup=notiq
+DirectoryMode=0755
+
+[Install]
+WantedBy=sockets.target
+UNIT
+
+cat >"$units/notiq-sudod.service" <<'UNIT'
+[Unit]
+Description=Notiq root helper
+Requires=notiq-sudod.socket
+
+[Service]
+ExecStart=/usr/local/libexec/notiq-sudod
+# Only the helper itself is stopped: a service an approved command started stays up.
+KillMode=process
+UNIT
+chmod 0644 "$units/notiq-sudod.socket" "$units/notiq-sudod.service"
+
+if ! real; then
+    echo "Files laid out under $root."
+    exit 0
+fi
+
+groupadd -f --system notiq
+for user in $allow; do
+    usermod -aG notiq "$user"
+    # The approvals protect nothing if the user can become root without them.
+    for group in $(id -nG "$user"); do
+        case "$group" in docker | lxd | disk) echo "Warning: $user is in the $group group, which is as good as root." >&2 ;; esac
+    done
+    if command -v sudo >/dev/null 2>&1 && sudo -l -U "$user" 2>/dev/null | grep -q NOPASSWD; then
+        echo "Warning: $user can use sudo without a password." >&2
+    fi
+done
+chown -R root:root "$config"
+systemctl daemon-reload
+systemctl enable --now notiq-sudod.socket
+systemctl try-restart notiq-sudod.service
+echo "Installed. Users added to the notiq group must log in again:$allow"

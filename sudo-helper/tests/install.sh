@@ -1,0 +1,43 @@
+#!/bin/sh
+# Checks build.sh and install.sh without changing the machine. Run as root: the helper only trusts root's own files.
+set -eu
+cd -- "$(dirname -- "$0")/.."
+sh build.sh
+root=$(mktemp -d)
+chmod 0755 "$root"
+helper=''
+trap '[ -z "$helper" ] || kill "$helper" 2>/dev/null || true; rm -rf "$root"' EXIT
+fail() { echo "FAILED: $*" >&2; exit 1; }
+
+id=0123456789abcdef0123456789abcdef
+# Any valid public key will do: nothing is approved here.
+key=d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+
+sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow alice
+sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow alice
+[ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers"
+[ "$(stat -c %a "$root/usr/local/libexec/notiq-sudod")" = 755 ] || fail "mode"
+if sh dist/install.sh --root "$root" --server-id "${id%f}e" --approver "$key" --allow alice 2>/dev/null; then fail "another id"; fi
+if sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow 'a;id' 2>/dev/null; then fail "bad user"; fi
+if ldd dist/notiq-sudod 2>/dev/null | grep -q '=>'; then fail "not static"; fi
+if command -v systemd-analyze >/dev/null 2>&1; then
+    # The unit names the installed path, which isn't there on this machine.
+    sed "s|/usr/local/libexec|$root/usr/local/libexec|" "$root/etc/systemd/system/notiq-sudod.service" >"$root/notiq-sudod.service"
+    cp "$root/etc/systemd/system/notiq-sudod.socket" "$root/"
+    systemd-analyze verify "$root/notiq-sudod.socket" "$root/notiq-sudod.service" || fail "units"
+fi
+
+# The socket handed over the way systemd does it.
+if command -v systemd-socket-activate >/dev/null 2>&1; then
+    systemd-socket-activate -l "$root/s" "$root/usr/local/libexec/notiq-sudod" --config "$root/etc/notiq" &
+    helper=$!
+    for _ in $(seq 50); do [ -S "$root/s" ] && break; sleep 0.1; done
+    code=0
+    said=$("$root/usr/local/bin/notiq-run" --socket "$root/s" -- /no/such/program 2>&1) || code=$?
+    [ "$code" = 126 ] && echo "$said" | grep -q "no program" || fail "activation: $code $said"
+    echo "socket activation works"
+fi
+
+sh dist/install.sh --root "$root" --remove
+[ ! -e "$root/etc/notiq" ] && [ ! -e "$root/usr/local/bin/notiq-run" ] || fail "remove"
+echo "install.sh: all checks passed"

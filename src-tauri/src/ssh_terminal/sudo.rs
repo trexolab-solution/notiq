@@ -191,15 +191,28 @@ pub struct Setup {
     approver: String,
     watching: bool,
     problem: Option<String>,
+    /// The line that sets the server up, when the entry's user name can go on a command line as it is.
+    install: Option<String>,
+}
+
+/// Run on the server from the folder that holds install.sh and the two programs.
+fn install_line(server_id: &str, approver: &str, user: &str) -> Option<String> {
+    let plain = user.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'));
+    (plain && !user.is_empty() && !user.starts_with('-'))
+        .then(|| format!("sudo sh install.sh --server-id {server_id} --approver {approver} --allow {user}"))
 }
 
 fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, String> {
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    let id = server_id(key.as_ref(), entry);
+    let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
+    let user = crate::ssh_connect::load_session_by_id(vault, entry).ok().and_then(|s| s.user);
     let state = hub(app);
     let inner = state.sudo.inner();
     Ok(Setup {
-        server_id: server_id(key.as_ref(), entry),
-        approver: hex(approval_key(key.as_ref()).verifying_key().as_bytes()),
+        install: user.and_then(|u| install_line(&id, &approver, &u)),
+        server_id: id,
+        approver,
         watching: inner.watched.contains_key(entry),
         problem: inner.failed.get(entry).cloned(),
     })
@@ -344,6 +357,14 @@ mod tests {
         assert_eq!(["/bin/rm", "-rf", "a b", ""].map(shown).join(" "), "/bin/rm -rf 'a b' ''");
         assert_eq!(shown("a\u{202E}b"), "'a\\u{202e}b'");
         assert_eq!(shown("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn the_install_line_is_only_made_for_a_plain_user_name() {
+        assert_eq!(install_line("i", "k", "web_1").unwrap(), "sudo sh install.sh --server-id i --approver k --allow web_1");
+        for bad in ["", "-x", "a b", "a;id", "A"] {
+            assert_eq!(install_line("i", "k", bad), None, "{bad:?}");
+        }
     }
 
     #[test]
