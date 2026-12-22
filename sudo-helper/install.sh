@@ -47,7 +47,8 @@ if [ -n "$remove" ]; then
         systemctl stop notiq-sudod.service 2>/dev/null || true
     fi
     rm -f "$libexec/notiq-sudod" "$bin/notiq-run" "$units/notiq-sudod.socket" "$units/notiq-sudod.service"
-    rm -rf "$config"
+    # systemd leaves the socket file behind.
+    rm -rf "$config" "$root/run/notiq"
     if real; then
         systemctl daemon-reload
         groupdel notiq 2>/dev/null || true
