@@ -144,4 +144,10 @@ describe("live markdown decorations", () => {
     expect(safeStyle("color: green; position: fixed; background-color: url(x)")).toBe("color: green");
   });
 
+
+  it("drops the list indent of a code block, so the header sits on the first line", () => {
+    const f = decorate("1. a\n\n   ```bash\n   npm i\n   ```\n\nx", 999);
+    expect(f.some((x) => x[2] === "FenceWidget" && x[0] === 6)).toBe(true);   // from the start of the line
+    expect(has(f, 17, 20, "hide")).toBe(true);                                // the code line's indent
+  });
 });

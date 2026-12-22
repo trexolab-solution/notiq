@@ -373,7 +373,16 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
             const info = node.node.getChild("CodeInfo");
             const code = node.node.getChildren("CodeText").map((c) => doc.sliceString(c.from, c.to)).join("");
             const first = doc.lineAt(marks[0].from);
-            out.push(Decoration.replace({ widget: new FenceWidget(info ? doc.sliceString(info.from, info.to) : "", code) }).range(marks[0].from, first.to));
+            // A block inside a list is indented: the indent is not part of the code, and left on the first line it
+            // would push the header down onto a line of its own.
+            const before = doc.sliceString(first.from, marks[0].from);
+            const indent = /^[ \t]*$/.test(before) ? before.length : 0;
+            out.push(Decoration.replace({ widget: new FenceWidget(info ? doc.sliceString(info.from, info.to) : "", code) }).range(marks[0].from - indent, first.to));
+            for (let n = first.number + 1; indent && n <= doc.lineAt(node.to).number; n++) {
+              const l = doc.line(n);
+              const k = Math.min(indent, /^[ \t]*/.exec(l.text)![0].length);
+              if (k) out.push(HIDE.range(l.from, l.from + k));
+            }
             const last = marks[marks.length - 1];
             if (marks.length > 1 && doc.lineAt(last.from).number > first.number) {
               out.push(HIDE.range(last.from, last.to), LINES.fenceEnd.range(doc.lineAt(last.from).from));
