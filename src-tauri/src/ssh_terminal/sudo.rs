@@ -4,7 +4,7 @@
 //! The approval key and each entry's server id are derived from the vault key, so neither is stored anywhere and
 //! neither exists while the vault is locked. A server only gets the public half.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,9 @@ pub const CHANGED: &str = "sudo:changed";
 const BRIDGE: &str = "/usr/local/libexec/notiq-sudod bridge";
 /// Everything waiting on one server, as one line.
 const MAX_LINE: u64 = 2 * 1024 * 1024;
+/// The cap on "don't ask again": this long, this many runs, and only the very same command.
+const GRANT_FOR: Duration = Duration::from_secs(10 * 60);
+const GRANT_RUNS: u32 = 5;
 
 fn derive(vault_key: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
     let mut out = Zeroizing::new([0u8; 32]);
@@ -44,14 +47,20 @@ fn server_id(vault_key: &[u8], entry: &str) -> String {
     hex(&derive(vault_key, format!("server {entry}").as_bytes())[..16])
 }
 
-/// As a person can check it: nothing invisible or reordering, and where one argument ends is plain.
-fn shown(argument: &str) -> String {
+/// With nothing invisible or reordering left in it.
+fn visible(text: &str) -> String {
     let odd = |c: char| c.is_control()
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
-    let mut text = String::new();
-    for c in argument.chars() {
-        if odd(c) && c != '\n' { text.extend(c.escape_unicode()); } else { text.push(c); }
+    let mut out = String::new();
+    for c in text.chars() {
+        if odd(c) && c != '\n' { out.extend(c.escape_unicode()); } else { out.push(c); }
     }
+    out
+}
+
+/// As a person can check it: where one argument ends is plain.
+fn shown(argument: &str) -> String {
+    let text = visible(argument);
     let plain = !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
     if plain { text } else { format!("'{}'", text.replace('\'', "'\\''")) }
 }
@@ -63,8 +72,30 @@ struct Waiting {
     answers: mpsc::UnboundedSender<FromClient>,
 }
 
+/// A command the person said may run again without asking.
+struct Grant {
+    entry: String,
+    /// The request as approved. Who asks, what, where and which files must all be the same again.
+    request: Request,
+    until: Instant,
+    left: u32,
+}
+
+impl Grant {
+    fn covers(&self, entry: &str, r: &Request) -> bool {
+        let g = &self.request;
+        self.entry == entry && self.left > 0 && Instant::now() < self.until
+            && g.requester_uid == r.requester_uid && g.run_as == r.run_as && g.cwd == r.cwd && g.argv == r.argv
+            && g.stdin_sha256 == r.stdin_sha256 && g.file_sha256 == r.file_sha256
+    }
+}
+
 #[derive(Default)]
 struct Inner {
+    /// Gone with the following: on lock, on switch off, on a lost connection.
+    grants: Vec<Grant>,
+    /// Answered, but the helper may still list it for a moment.
+    answered: HashSet<String>,
     /// By entry and nonce, so a key never means two requests.
     waiting: BTreeMap<String, Waiting>,
     /// Entries being followed. Dropping the sender ends the following.
@@ -93,16 +124,28 @@ impl Hub {
         inner.watched.remove(entry);
         inner.failed.remove(entry);
         inner.waiting.retain(|_, w| w.entry != entry);
+        inner.grants.retain(|g| g.entry != entry);
     }
 
-    /// Takes what the helper says is waiting. Returns whether something new arrived.
-    fn set(&self, entry: &str, server: &str, requests: Vec<Request>, answers: &mpsc::UnboundedSender<FromClient>) -> bool {
+    fn grant(&self, entry: &str, request: Request) {
+        let mut inner = self.inner();
+        if inner.watched.contains_key(entry) {
+            // Also drops the ones used up or out of time.
+            inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
+            inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
+        }
+    }
+
+    /// Takes what the helper says is waiting. Returns whether there is something new to ask about, and the requests a
+    /// grant already covers, each of them once.
+    fn set(&self, entry: &str, server: &str, requests: Vec<Request>, answers: &mpsc::UnboundedSender<FromClient>) -> (bool, Vec<Request>) {
         let mut inner = self.inner();
         // Stopped while this was on its way.
         if !inner.watched.get(entry).is_some_and(|w| w.same_channel(answers)) {
-            return false;
+            return (false, Vec::new());
         }
         let mut new = false;
+        let mut covered = Vec::new();
         let mut keep = Vec::new();
         for request in requests {
             // Another server's request, relayed here, is not for this entry.
@@ -111,18 +154,30 @@ impl Hub {
             }
             let key = format!("{entry}:{}", hex(&request.nonce));
             keep.push(key.clone());
-            inner.waiting.entry(key).or_insert_with(|| {
-                new = true;
-                Waiting { entry: entry.to_string(), request, seen: Instant::now(), answers: answers.clone() }
-            });
+            if inner.answered.contains(&key) || inner.waiting.contains_key(&key) {
+                continue;
+            }
+            if let Some(grant) = inner.grants.iter_mut().find(|g| g.covers(entry, &request)) {
+                grant.left -= 1;
+                inner.answered.insert(key);
+                covered.push(request);
+                continue;
+            }
+            new = true;
+            inner.waiting.insert(key, Waiting { entry: entry.to_string(), request, seen: Instant::now(), answers: answers.clone() });
         }
         inner.waiting.retain(|key, w| w.entry != entry || keep.contains(key));
-        new
+        let prefix = format!("{entry}:");
+        inner.answered.retain(|key| !key.starts_with(&prefix) || keep.contains(key));
+        (new, covered)
     }
 
     /// Takes one request out to answer it.
-    fn take(&self, key: &str) -> Option<(Request, mpsc::UnboundedSender<FromClient>)> {
-        self.inner().waiting.remove(key).map(|w| (w.request, w.answers))
+    fn take(&self, key: &str) -> Option<(String, Request, mpsc::UnboundedSender<FromClient>)> {
+        let mut inner = self.inner();
+        let w = inner.waiting.remove(key)?;
+        inner.answered.insert(key.to_string());
+        Some((w.entry, w.request, w.answers))
     }
 }
 
@@ -134,6 +189,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
     server: &str,
     answers: mpsc::WeakUnboundedSender<FromClient>,
     mut to_send: mpsc::UnboundedReceiver<FromClient>,
+    approve: impl Fn(&Request) -> Option<FromClient>,
     changed: impl Fn(bool),
 ) -> Result<(), String> {
     let (read, mut write) = tokio::io::split(stream);
@@ -159,7 +215,10 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
                 match serde_json::from_slice(&line) {
                     Ok(ToClient::Waiting { requests }) => {
                         let Some(answers) = answers.upgrade() else { return Ok(()) };
-                        let new = hub.set(entry, server, requests, &answers);
+                        let (new, covered) = hub.set(entry, server, requests, &answers);
+                        for message in covered.iter().filter_map(&approve) {
+                            let _ = answers.send(message);
+                        }
                         changed(new);
                     }
                     Ok(ToClient::Answered { refused: Some(why), .. }) => {
@@ -193,6 +252,16 @@ pub struct Setup {
     problem: Option<String>,
     /// The line that sets the server up, when the entry's user name can go on a command line as it is.
     install: Option<String>,
+    /// What may run again without asking.
+    auto: Vec<Allowed>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Allowed {
+    command: String,
+    runs_left: u32,
+    seconds_left: u64,
 }
 
 /// Run on the server from the folder that holds install.sh and the two programs.
@@ -215,6 +284,13 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
         approver,
         watching: inner.watched.contains_key(entry),
         problem: inner.failed.get(entry).cloned(),
+        auto: inner.grants.iter().filter(|g| g.entry == entry && g.left > 0).filter_map(|g| {
+            Some(Allowed {
+                command: g.request.argv.iter().map(|a| shown(a)).collect::<Vec<_>>().join(" "),
+                runs_left: g.left,
+                seconds_left: g.until.checked_duration_since(Instant::now())?.as_secs(),
+            })
+        }).collect(),
     })
 }
 
@@ -249,7 +325,11 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
         let (app2, entry2) = (app.clone(), entry.clone());
         tauri::async_runtime::spawn(async move {
             let state = app2.state::<SshTerminalState>();
-            let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, |new| {
+            let approve = |request: &Request| {
+                let (key, _) = app2.state::<VaultState>().key_copy()?;
+                Some(FromClient::Approve { id: request.request_id, signature: sign(request, &approval_key(key.as_ref())).to_vec() })
+            };
+            let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, approve, |new| {
                 if new { super::bring_forward(&app2); }
                 changed(&app2);
             }).await;
@@ -279,6 +359,10 @@ pub struct Ask {
     folder: String,
     run_as: String,
     uid: u32,
+    user: String,
+    reason: String,
+    /// When the helper got it, by the server's clock, in seconds since 1970 UTC.
+    asked_at: u64,
     seconds_left: u64,
 }
 
@@ -301,21 +385,32 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
             folder: shown(&request.cwd),
             run_as: shown(&request.run_as),
             uid: request.requester_uid,
+            user: visible(&request.requester),
+            reason: visible(&request.reason),
+            asked_at: request.created_at,
             seconds_left: left.as_secs(),
         })
     }).collect())
 }
 
+#[tauri::command(async)]
+pub fn sudo_stop_auto(path: String, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Setup, String> {
+    from_main(&window)?;
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    hub(&app).sudo.inner().grants.retain(|g| g.entry != entry);
+    setup_of(&app, &vault, &entry)
+}
+
 /// Approving takes the master password: a program that can click in this window still can't approve.
 #[tauri::command]
-pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, remember: Option<bool>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
     from_main(&window)?;
     let vault = app.state::<VaultState>();
     if allow {
         let password = password.ok_or("Enter your master password")?;
         crate::vault_backup::vault_verify_password(app.clone(), app.state::<VaultState>(), password).await?;
     }
-    let Some((request, answers)) = hub(&app).sudo.take(&key) else {
+    let Some((entry, request, answers)) = hub(&app).sudo.take(&key) else {
         changed(&app);
         return Err("That request is no longer waiting.".into());
     };
@@ -326,6 +421,9 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, win
         FromClient::Deny { id: request.request_id }
     };
     let sent = answers.send(answer).map_err(|_| "The connection to the server is gone.".to_string());
+    if allow && remember == Some(true) && sent.is_ok() {
+        hub(&app).sudo.grant(&entry, request);
+    }
     changed(&app);
     sent
 }
@@ -399,12 +497,12 @@ mod tests {
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         stream.write_all(b"{\"op\":\"watch\"}\n").await.unwrap();
         let (hub2, server2) = (hub.clone(), server.clone());
-        let following = tokio::spawn(async move { follow(stream, &hub2, "entry", &server2, weak, to_send, |_| {}).await });
+        let following = tokio::spawn(async move { follow(stream, &hub2, "entry", &server2, weak, to_send, |_| None, |_| {}).await });
 
         let requester = std::thread::spawn(move || {
             use std::io::{BufRead, Write};
             let mut there = std::net::TcpStream::connect(address).unwrap();
-            there.write_all(b"{\"op\":\"run\",\"cwd\":\"/root\",\"argv\":[\"/usr/bin/id\"]}\n").unwrap();
+            there.write_all(b"{\"op\":\"run\",\"reason\":\"who\",\"cwd\":\"/root\",\"argv\":[\"/usr/bin/id\"]}\n").unwrap();
             std::io::BufReader::new(there).lines().map_while(Result::ok).find(|l| l.contains("exit") || l.contains("refused"))
         });
 
@@ -412,7 +510,7 @@ mod tests {
             if let Some(key) = hub.inner().waiting.keys().next().cloned() { break key; }
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
-        let (request, to_helper) = hub.take(&key).unwrap();
+        let (_, request, to_helper) = hub.take(&key).unwrap();
         to_helper.send(FromClient::Approve { id: request.request_id, signature: sign(&request, &approval_key(&vault_key)).to_vec() }).unwrap();
         drop(to_helper);
 
@@ -429,14 +527,43 @@ mod tests {
         let (answers, _rx) = mpsc::unbounded_channel();
         hub.inner().watched.insert("entry".into(), answers.clone());
         let request = Request {
-            version: notiq_sudo::request::VERSION, server_id: "other".into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            version: notiq_sudo::request::VERSION, server_id: "other".into(), request_id: 1, nonce: [1; 32], requester_uid: 1, requester: "a".into(), reason: "why".into(),
             run_as: "root".into(), cwd: "/".into(), argv: vec!["/bin/true".into()], stdin_sha256: [0; 32],
             file_sha256: vec![], created_at: 0, ttl: 60,
         };
-        assert!(!hub.set("entry", "mine", vec![request.clone()], &answers));
-        assert!(hub.set("entry", "other", vec![request.clone()], &answers));
+        assert!(!hub.set("entry", "mine", vec![request.clone()], &answers).0);
+        assert!(hub.set("entry", "other", vec![request.clone()], &answers).0);
         hub.stop("entry");
-        assert!(!hub.set("entry", "other", vec![request], &answers));
+        assert!(!hub.set("entry", "other", vec![request], &answers).0);
         assert!(hub.inner().waiting.is_empty());
+    }
+
+    #[test]
+    fn a_grant_covers_only_the_same_command_and_only_so_many_times() {
+        let hub = Hub::default();
+        let (answers, _rx) = mpsc::unbounded_channel();
+        hub.inner().watched.insert("entry".into(), answers.clone());
+        let asked = |n: u8, argument: &str| Request {
+            version: notiq_sudo::request::VERSION, server_id: "s".into(), request_id: n.into(), nonce: [n; 32], requester_uid: 1,
+            requester: "a".into(), reason: format!("try {n}"), run_as: "root".into(), cwd: "/".into(),
+            argv: vec!["/bin/echo".into(), argument.into()], stdin_sha256: [0; 32], file_sha256: vec![], created_at: 0, ttl: 60,
+        };
+        hub.grant("entry", asked(0, "a"));
+
+        let (new, covered) = hub.set("entry", "s", vec![asked(1, "a")], &answers);
+        assert!(!new && covered.len() == 1);
+        // Listed again before the helper saw the answer: not counted or answered twice.
+        assert!(hub.set("entry", "s", vec![asked(1, "a")], &answers).1.is_empty());
+        let (new, covered) = hub.set("entry", "s", vec![asked(2, "b")], &answers);
+        assert!(new && covered.is_empty());
+
+        for n in 3..3 + GRANT_RUNS as u8 - 1 {
+            assert_eq!(hub.set("entry", "s", vec![asked(n, "a")], &answers).1.len(), 1);
+        }
+        assert!(hub.set("entry", "s", vec![asked(20, "a")], &answers).0, "used up");
+
+        hub.grant("entry", asked(0, "a"));
+        hub.inner().grants[0].until = Instant::now() - Duration::from_secs(1);
+        assert!(hub.set("entry", "s", vec![asked(21, "a")], &answers).0, "out of time");
     }
 }

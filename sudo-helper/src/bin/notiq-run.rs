@@ -1,4 +1,4 @@
-//! `notiq-run [--socket PATH] -- command args…`: ask for a command to be run as root, and wait.
+//! `notiq-run --reason "why" [--socket PATH] -- command args…`: ask for a command to be run as root, and wait.
 //!
 //! Exits with the command's code; 126 when it was refused, 125 when the helper couldn't be talked to.
 
@@ -34,21 +34,28 @@ mod linux {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut socket = SOCKET.to_string();
-        if argv.first().is_some_and(|a| a == "--socket") && argv.len() > 1 {
-            socket = argv.drain(..2).nth(1).unwrap_or(socket);
+        let mut reason = String::new();
+        while argv.len() > 1 && matches!(argv[0].as_str(), "--socket" | "--reason") {
+            let mut option = argv.drain(..2);
+            let (name, value) = (option.next(), option.next().unwrap_or_default());
+            if name.as_deref() == Some("--socket") {
+                socket = value;
+            } else {
+                reason = value;
+            }
         }
         if argv.first().is_some_and(|a| a == "--") {
             argv.remove(0);
         }
-        if argv.is_empty() {
-            return Err("usage: notiq-run -- command [arguments]".into());
+        if argv.is_empty() || reason.trim().is_empty() {
+            return Err("say why: notiq-run --reason \"what this is for\" -- command [arguments]".into());
         }
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let cwd = cwd.to_str().ok_or("this folder's name isn't text")?.into();
 
         let mut there = UnixStream::connect(&socket).map_err(|e| format!("{socket}: {e}"))?;
         let mut ask =
-            serde_json::to_vec(&FromClient::Run { cwd, argv }).map_err(|e| e.to_string())?;
+            serde_json::to_vec(&FromClient::Run { cwd, argv, reason }).map_err(|e| e.to_string())?;
         ask.push(b'\n');
         there.write_all(&ask).map_err(|e| e.to_string())?;
         eprintln!("notiq-run: waiting for approval in Notiq…");

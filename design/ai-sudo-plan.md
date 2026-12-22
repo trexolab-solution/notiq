@@ -8,7 +8,10 @@ and `install.sh` puts them on a server. Missing: release builds that ship with N
 Hello, a log in Notiq, and the security review.
 
 Changed from the design below: the approval key and each entry's server id are derived from the vault key instead of
-stored, and following a server is switched on per entry until the vault locks.
+stored, and following a server is switched on per entry until the vault locks. The person may also let one root command
+run again without asking (their choice over "no don't ask again for root"): the very same command, folder and user, at
+most 5 times in 10 minutes, ended by lock or switching off. The risk that stays: files the program opens itself can
+change between those runs.
 
 Known limit of the file check: it covers files named in the arguments. Files a program opens by itself (a Makefile in
 the folder) and files inside a folder given as an argument are not checked, so the dialog must show the folder and say

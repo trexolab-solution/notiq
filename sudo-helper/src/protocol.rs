@@ -14,6 +14,8 @@ pub enum FromClient {
     Run {
         cwd: String,
         argv: Vec<String>,
+        #[serde(default)]
+        reason: String,
     },
     /// Notiq, through the bridge: tell me what is waiting.
     Watch,

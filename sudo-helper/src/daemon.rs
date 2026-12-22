@@ -33,6 +33,10 @@ pub trait System: Send + Sync {
         request: &Request,
         output: &mut dyn FnMut(ToClient) -> bool,
     ) -> Result<i32, String>;
+    /// The name a user id has here, if any.
+    fn user_name(&self, _uid: u32) -> String {
+        String::new()
+    }
     /// The command and what was decided; never its output.
     fn log(&self, line: &str);
 }
@@ -87,7 +91,7 @@ impl<S: System> Daemon<S> {
     /// Serves one connection. `uid` is what the socket says about the other end.
     pub fn serve(&self, uid: u32, mut input: impl BufRead + Send, mut output: impl Write + Send) {
         match receive(&mut input) {
-            Some(FromClient::Run { cwd, argv }) => self.submit(uid, cwd, argv, &mut output),
+            Some(FromClient::Run { cwd, argv, reason }) => self.submit(uid, cwd, argv, reason, &mut output),
             Some(FromClient::Watch) => self.watch(input, output),
             _ => {
                 let why = "not understood".to_string();
@@ -96,7 +100,7 @@ impl<S: System> Daemon<S> {
         }
     }
 
-    fn ask(&self, uid: u32, cwd: String, argv: Vec<String>) -> Result<Request, String> {
+    fn ask(&self, uid: u32, cwd: String, argv: Vec<String>, reason: String) -> Result<Request, String> {
         let argv = self.system.prepare(&cwd, argv)?;
         let request = Request {
             version: VERSION,
@@ -104,6 +108,8 @@ impl<S: System> Daemon<S> {
             request_id: 0,
             nonce: self.system.nonce()?,
             requester_uid: uid,
+            requester: self.system.user_name(uid),
+            reason,
             run_as: "root".into(),
             cwd,
             argv,
@@ -144,8 +150,8 @@ impl<S: System> Daemon<S> {
         }
     }
 
-    fn submit(&self, uid: u32, cwd: String, argv: Vec<String>, output: &mut impl Write) {
-        let asked = match self.ask(uid, cwd, argv) {
+    fn submit(&self, uid: u32, cwd: String, argv: Vec<String>, reason: String, output: &mut impl Write) {
+        let asked = match self.ask(uid, cwd, argv, reason) {
             Ok(asked) => asked,
             Err(why) => {
                 send(output, &ToClient::Refused { why });
@@ -356,6 +362,7 @@ mod tests {
             &FromClient::Run {
                 cwd: "/root".into(),
                 argv: vec!["id".into()],
+                reason: "who am I".into(),
             },
         );
         let ToClient::Waiting { requests } = next(&mut watcher) else {
@@ -442,6 +449,7 @@ mod tests {
         let bad = FromClient::Run {
             cwd: "/".into(),
             argv: vec!["bad".into()],
+            reason: String::new(),
         };
         assert!(refused(line(&bad)).contains("others can change"));
         assert!(refused(b"{\"op\":\"run\"}\n".to_vec()).contains("not understood"));

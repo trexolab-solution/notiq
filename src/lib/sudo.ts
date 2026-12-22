@@ -10,6 +10,8 @@ export interface SudoSetup {
   problem: string | null;
   /** The line that sets the server up, when it can be made. */
   install: string | null;
+  /** What may run again without asking. */
+  auto: { command: string; runsLeft: number; secondsLeft: number }[];
 }
 
 export interface SudoAsk {
@@ -21,14 +23,21 @@ export interface SudoAsk {
   folder: string;
   runAs: string;
   uid: number;
+  /** The user's name on the server; empty when it has none. */
+  user: string;
+  /** The requester's own words, checked by nobody. */
+  reason: string;
+  /** Seconds since 1970 UTC, by the server's clock. */
+  askedAt: number;
   secondsLeft: number;
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });
 export const sudoWatch = (path: string, on: boolean) => invoke<SudoSetup>("sudo_watch", { path, on });
 export const sudoPending = () => invoke<SudoAsk[]>("sudo_pending");
-export const sudoAnswer = (key: string, allow: boolean, password: string | null) =>
-  invoke<void>("sudo_answer", { key, allow, password });
+export const sudoAnswer = (key: string, allow: boolean, password: string | null, remember = false) =>
+  invoke<void>("sudo_answer", { key, allow, password, remember });
+export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */
 export function onSudoChanged(cb: () => void): () => void {

@@ -66,7 +66,7 @@ fn ask(helper: &Helper, cwd: &Path, argv: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_notiq-run"))
         .arg("--socket")
         .arg(&helper.socket)
-        .arg("--")
+        .args(["--reason", "a test", "--"])
         .args(argv)
         .current_dir(cwd)
         .stdout(Stdio::piped())

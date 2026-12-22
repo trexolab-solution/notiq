@@ -35,7 +35,7 @@ if command -v systemd-socket-activate >/dev/null 2>&1; then
     helper=$!
     for _ in $(seq 50); do [ -S "$root/s" ] && break; sleep 0.1; done
     code=0
-    said=$("$root/usr/local/bin/notiq-run" --socket "$root/s" -- /no/such/program 2>&1) || code=$?
+    said=$("$root/usr/local/bin/notiq-run" --socket "$root/s" --reason test -- /no/such/program 2>&1) || code=$?
     [ "$code" = 126 ] && echo "$said" | grep -q "no program" || fail "activation: $code $said"
     echo "socket activation works"
 fi

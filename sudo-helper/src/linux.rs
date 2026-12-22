@@ -217,6 +217,19 @@ impl System for Machine {
             .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
     }
 
+    fn user_name(&self, uid: u32) -> String {
+        // SAFETY: the buffers outlive the call, and the name is copied out before they go.
+        unsafe {
+            let mut entry: libc::passwd = std::mem::zeroed();
+            let mut found = std::ptr::null_mut();
+            let mut buffer = [0 as libc::c_char; 4096];
+            if libc::getpwuid_r(uid, &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) != 0 || found.is_null() {
+                return String::new();
+            }
+            std::ffi::CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned()
+        }
+    }
+
     fn log(&self, line: &str) {
         // Under systemd this goes to the journal.
         eprintln!("{line}");

@@ -3,7 +3,7 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Signed first, so an approval can't be mistaken for any other signature made with the key.
 const DOMAIN: &[u8] = b"notiq-sudo-approval\0";
 
@@ -11,6 +11,8 @@ pub const MAX_ARGS: usize = 256;
 /// All arguments, the folder and the names together.
 pub const MAX_TEXT: usize = 16 * 1024;
 pub const MAX_FILES: usize = 32;
+/// Bytes of the requester's own words about why.
+pub const MAX_REASON: usize = 2000;
 /// Seconds a request may wait for its answer.
 pub const MAX_TTL: u64 = 600;
 
@@ -22,6 +24,10 @@ pub struct Request {
     /// Fresh from the helper for each request.
     pub nonce: [u8; 32],
     pub requester_uid: u32,
+    /// The name of that user on the server, empty when it has none.
+    pub requester: String,
+    /// What the requester says the command is for. Shown to the person, checked by nobody.
+    pub reason: String,
     pub run_as: String,
     pub cwd: String,
     /// No shell unless this names one. `argv[0]` is the path the helper resolved before anyone was asked.
@@ -58,13 +64,16 @@ impl Request {
         let texts = || {
             self.argv
                 .iter()
-                .chain([&self.cwd, &self.run_as, &self.server_id])
+                .chain([&self.cwd, &self.run_as, &self.server_id, &self.requester, &self.reason])
         };
         if texts().map(String::len).sum::<usize>() > MAX_TEXT {
             return Err("too long");
         }
         if texts().any(|t| t.contains('\0')) {
             return Err("a NUL character");
+        }
+        if self.reason.len() > MAX_REASON {
+            return Err("the reason is too long");
         }
         if self.file_sha256.len() > MAX_FILES {
             return Err("too many files");
@@ -83,6 +92,8 @@ impl Request {
         put(&mut out, &self.request_id.to_le_bytes());
         put(&mut out, &self.nonce);
         put(&mut out, &self.requester_uid.to_le_bytes());
+        put(&mut out, self.requester.as_bytes());
+        put(&mut out, self.reason.as_bytes());
         put(&mut out, self.run_as.as_bytes());
         put(&mut out, self.cwd.as_bytes());
         put(&mut out, &(self.argv.len() as u32).to_le_bytes());
@@ -136,6 +147,8 @@ pub(crate) mod tests {
             request_id: 1,
             nonce: [7; 32],
             requester_uid: 1000,
+            requester: "a".into(),
+            reason: "install the web server".into(),
             run_as: "root".into(),
             cwd: "/home/a".into(),
             argv: vec!["/usr/bin/apt-get".into(), "install".into(), "nginx".into()],
@@ -153,8 +166,10 @@ pub(crate) mod tests {
         let approvers = [me.verifying_key()];
         assert!(verify(&request, &signature, &approvers));
 
-        let changes: [fn(&mut Request); 12] = [
-            |r| r.version = 2,
+        let changes: [fn(&mut Request); 14] = [
+            |r| r.version += 1,
+            |r| r.requester.push('x'),
+            |r| r.reason.push('x'),
             |r| r.server_id.push('x'),
             |r| r.request_id += 1,
             |r| r.nonce[0] ^= 1,

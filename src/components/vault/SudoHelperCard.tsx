@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
-import { onSudoChanged, sudoSetup, sudoWatch, type SudoSetup } from "../../lib/sudo";
+import { onSudoChanged, sudoSetup, sudoStopAuto, sudoWatch, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path }: { path: string }) {
@@ -15,6 +15,13 @@ export function SudoHelperCard({ path }: { path: string }) {
     void Promise.resolve().then(() => sudoSetup(path)).then(setSetup).catch(() => setSetup(null));
   }, [path]);
   useEffect(() => { read(); return onSudoChanged(read); }, [read]);
+  // "Running without asking" runs out on its own.
+  const running = !!setup?.auto.length;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(read, 15_000);
+    return () => clearInterval(t);
+  }, [running, read]);
 
   if (!setup) return null;
 
@@ -41,6 +48,23 @@ export function SudoHelperCard({ path }: { path: string }) {
           : "Off. Needs the Notiq helper installed on the server. Turn it on to be asked about its root commands, until the vault locks."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
+      {setup.auto.length > 0 && (
+        <div className="mt-2 rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs">
+          <p className="m-0 font-medium">Running without asking</p>
+          <ul className="m-0 mt-1 list-none p-0">
+            {setup.auto.map((a) => (
+              <li key={a.command} className="break-all">
+                <code className="font-mono">{a.command}</code>
+                <span className="text-[var(--color-text-muted)]"> · {a.runsLeft} left, {Math.ceil(a.secondsLeft / 60)} min</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="mt-1 cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline"
+                  onClick={() => void sudoStopAuto(path).then(setSetup).catch((e) => setError(String(e)))}>
+            Ask again
+          </button>
+        </div>
+      )}
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
         <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
