@@ -16,6 +16,21 @@
   flex: 1;
 }
 
+/* The text column the user can widen or narrow (Live has the same rule in live.css). */
+.prose-scroll > .prose-body { max-width: var(--note-width, none); margin: 0 auto; }
+
+.note-width-handle {
+  position: absolute; top: 0; bottom: 0; z-index: 5;
+  width: 8px; cursor: col-resize; touch-action: none;
+  /* At the column's right edge, and never over the scrollbar. */
+  left: min(calc(50% + min(var(--note-width, var(--note-width-fallback)), 100%) / 2 - 8px), calc(100% - 22px));
+}
+.note-width-handle::after {
+  content: ""; position: absolute; top: 50%; left: 3px; width: 2px; height: 40px; margin-top: -20px;
+  border-radius: 2px; background: var(--color-border); opacity: 0; transition: opacity .15s;
+}
+.note-width-handle:hover::after, .note-width-handle:active::after { opacity: 1; background: var(--color-primary); }
+
 /* ══════════════════════════════════════════════════════════════════════════════
    TYPOGRAPHY — markdown preview
 ══════════════════════════════════════════════════════════════════════════════ */

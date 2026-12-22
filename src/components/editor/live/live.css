@@ -3,7 +3,7 @@
 .cm-live .cm-editor { flex: 1; min-width: 0; height: 100%; background: transparent; outline: none; }
 .cm-live .cm-editor.cm-focused { outline: none; }
 .cm-live .cm-scroller { overflow: auto; line-height: 1.75; font-family: inherit; }
-.cm-live .cm-content { max-width: 820px; margin: 0 auto; padding: 28px 40px 80px; caret-color: var(--color-primary); }
+.cm-live .cm-content { max-width: var(--note-width, 820px); margin: 0 auto; padding: 28px 40px 80px; caret-color: var(--color-primary); }
 .cm-live .cm-cursor { border-left-color: var(--color-primary); }
 .cm-live .cm-selectionBackground, .cm-live .cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--color-primary) 28%, transparent) !important; }
 .cm-live .cm-line { padding: 0 2px; }
@@ -134,4 +134,5 @@
 
 /* Toolbar above, text below. */
 .cm-live-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.cm-live-pane > .cm-live { flex: 1; min-height: 0; }
+.cm-live-area { position: relative; display: flex; flex: 1; min-height: 0; }
+.cm-live-area > .cm-live { flex: 1; min-width: 0; }

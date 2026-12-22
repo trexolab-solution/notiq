@@ -11,6 +11,7 @@ import { isVaultPath } from "../../../lib/vault";
 import { isVaultImageSrc } from "../../../lib/vaultImages";
 import { vaultImageCache } from "../VaultImage";
 import { createLiveAdapter } from "./liveAdapter";
+import { NoteWidthHandle } from "../NoteWidthHandle";
 import { Annotation, EditorSelection, EditorState, type Extension, type StateEffect } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -213,8 +214,11 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
   return (
     <div className="cm-live-pane">
       <MarkdownToolbar editorRef={editorRef} activeFormats={activeFormats} showFormat showViewOptions={false} />
-      <div ref={host} className="cm-live" data-testid="live-editor" data-light={light || undefined}
-           style={{ fontSize: editorFontSize, fontFamily: fontFamily || undefined }} />
+      <div className="cm-live-area">
+        <div ref={host} className="cm-live" data-testid="live-editor" data-light={light || undefined}
+             style={{ fontSize: editorFontSize, fontFamily: fontFamily || undefined }} />
+        <NoteWidthHandle fallback="820px" />
+      </div>
     </div>
   );
 }

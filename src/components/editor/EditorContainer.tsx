@@ -11,6 +11,7 @@ import { FileText, Plus } from "lucide-react";
 import { useAppStore } from "../../store";
 import type { PreviewHandle } from "./MarkdownPreview";
 import { PreviewSearchBar } from "./PreviewSearchBar";
+import { NoteWidthHandle } from "./NoteWidthHandle";
 import { Button } from "../ui/Button";
 import { getLanguageFromPath, isMarkdownLike } from "../../lib/language";
 import { displayPathOf } from "../../lib/vault";
@@ -150,6 +151,7 @@ export const EditorContainer = React.memo(function EditorContainer() {
             <Suspense fallback={<PaneFallback />}>
               <MarkdownPreview ref={previewOnlyHandleRef} content={content} />
             </Suspense>
+            <NoteWidthHandle fallback="100%" />
           </div>
         )}
       </div>
