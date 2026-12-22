@@ -28,3 +28,46 @@
 .cm-live .cm-live-rule { display: inline-block; width: 100%; height: 1px; background: var(--color-border); vertical-align: middle; }
 .cm-live .cm-panels { background: var(--color-bg-tertiary); color: var(--color-text); border-color: var(--color-border); }
 .cm-live .cm-panels input, .cm-live .cm-panels button { font: inherit; }
+
+/* Code: plain weight and no ligatures (--> must stay two characters), nested quotes, callouts, front matter, extras. */
+.cm-live .cm-live-code, .cm-live .cm-live-code-inline { font-weight: 400; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+.cm-live .cm-live-qd2 { padding-left: 30px; background-image: linear-gradient(var(--color-primary), var(--color-primary)); background-size: 3px 100%; background-repeat: no-repeat; background-position: 0 0; }
+.cm-live .cm-live-qd3 { padding-left: 46px; }
+.cm-live .cm-live-callout, .cm-live .cm-live-callout-title { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
+.cm-live .cm-live-callout-title { font-weight: 700; color: var(--color-primary); padding-top: 4px; }
+.cm-live .cm-live-frontmatter { font-family: var(--font-mono); font-size: .8em; color: var(--color-text-muted); background: var(--color-bg-tertiary); padding-left: 12px; font-variant-ligatures: none; }
+.cm-live .cm-live-highlight { background: color-mix(in srgb, #facc15 35%, transparent); border-radius: 3px; }
+.cm-live .cm-live-wikilink { color: var(--color-primary); border-bottom: 1px dashed var(--color-primary); cursor: pointer; }
+.cm-live .cm-live-olmark { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.cm-live .cm-live-image { max-width: 100%; max-height: 420px; border-radius: 8px; display: block; margin: 6px 0; }
+.cm-live .cm-live-image-missing { color: var(--color-text-muted); border: 1px dashed var(--color-border); border-radius: 6px; padding: 2px 8px; }
+.cm-live .cm-live-math-block { text-align: center; padding: 8px 0; overflow-x: auto; }
+.cm-live .cm-live-table-wrap { overflow-x: auto; margin: 6px 0; }
+.cm-live .cm-live-table { border-collapse: collapse; min-width: 50%; }
+.cm-live .cm-live-table th, .cm-live .cm-live-table td { border: 1px solid var(--color-border); padding: 6px 12px; }
+.cm-live .cm-live-table th { background: var(--color-bg-tertiary); font-weight: 600; }
+.cm-live .cm-live-mermaid { text-align: center; padding: 10px 0; overflow-x: auto; color: var(--color-text-muted); }
+.cm-live .cm-live-mermaid svg { max-width: 100%; height: auto; }
+.cm-live .cm-live-mermaid-error { color: #f87171; font-family: var(--font-mono); font-size: .85em; text-align: left; }
+
+/* Code colours (dark by default, a light set for light themes) and the rest of the inline pieces. */
+.cm-live { --tok-keyword: #c792ea; --tok-string: #a5d6a7; --tok-number: #f78c6c; --tok-comment: #7f8ea3; --tok-fn: #82aaff; --tok-type: #ffcb6b; --tok-prop: #89ddff; --tok-meta: #f07178; }
+.cm-live[data-light] { --tok-keyword: #7c3aed; --tok-string: #15803d; --tok-number: #c2410c; --tok-comment: #6b7280; --tok-fn: #1d4ed8; --tok-type: #b45309; --tok-prop: #0e7490; --tok-meta: #be123c; }
+.cm-live .tok-keyword, .cm-live .tok-operatorKeyword, .cm-live .tok-modifier, .cm-live .tok-controlKeyword, .cm-live .tok-definitionKeyword { color: var(--tok-keyword); }
+.cm-live .tok-string, .cm-live .tok-string2, .cm-live .tok-regexp, .cm-live .tok-character { color: var(--tok-string); }
+.cm-live .tok-number, .cm-live .tok-bool, .cm-live .tok-atom, .cm-live .tok-null, .cm-live .tok-integer, .cm-live .tok-float { color: var(--tok-number); }
+.cm-live .tok-comment, .cm-live .tok-lineComment, .cm-live .tok-blockComment { color: var(--tok-comment); font-style: italic; }
+.cm-live .tok-variableName2, .cm-live .tok-function, .cm-live .tok-macroName { color: var(--tok-fn); }
+.cm-live .tok-typeName, .cm-live .tok-className, .cm-live .tok-namespace { color: var(--tok-type); }
+.cm-live .tok-propertyName, .cm-live .tok-attributeName, .cm-live .tok-labelName { color: var(--tok-prop); }
+.cm-live .tok-tagName, .cm-live .tok-meta, .cm-live .tok-invalid { color: var(--tok-meta); }
+.cm-live .cm-live-code { background: color-mix(in srgb, var(--color-bg-tertiary) 55%, var(--color-editor-bg)); }
+.cm-live .cm-live-sub { font-size: .75em; vertical-align: sub; }
+.cm-live .cm-live-sup { font-size: .75em; vertical-align: super; }
+.cm-live .cm-live-footref { color: var(--color-primary); font-size: .8em; vertical-align: super; }
+.cm-live .cm-live-html { color: var(--color-text-muted); }
+.cm-live .cm-live-task-text-done { text-decoration: line-through; color: var(--color-text-muted); }
+.cm-live .cm-live-h-u { text-decoration: underline; }
+.cm-live .cm-live-h-mark { background: color-mix(in srgb, #facc15 35%, transparent); border-radius: 3px; }
+.cm-live .cm-live-h-kbd { font-family: var(--font-mono); font-size: .85em; border: 1px solid var(--color-border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--color-bg-tertiary); }
+.cm-live .cm-live-h-small { font-size: .8em; }

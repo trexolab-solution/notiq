@@ -3,10 +3,16 @@ import { Annotation, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { languages } from "@codemirror/language-data";
+import { syntaxHighlighting } from "@codemirror/language";
+import { classHighlighter } from "@lezer/highlight";
+import { isLightTheme } from "../../../lib/themes";
 import { search, searchKeymap } from "@codemirror/search";
 import { useAppStore } from "../../../store";
 import { useMonacoEditorPreferences } from "../../../store/selectors";
 import { liveMarkdown } from "./liveExtension";
+import { liveBlocks } from "./liveBlocks";
+import "katex/dist/katex.min.css";
 import "./live.css";
 
 /** Marks a change that came from the tab (a reload, an AI edit), so it is not written back to the tab. */
@@ -39,6 +45,7 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
   const write = useRef(updateTabContent);
   write.current = updateTabContent;
   const { editorFontSize, fontFamily } = useMonacoEditorPreferences();
+  const light = useAppStore((s) => isLightTheme(s.themeId));
 
   // One editor per tab: switching tabs builds a fresh state (and so a fresh undo history).
   useEffect(() => {
@@ -47,8 +54,10 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
       history(),
       drawSelection(),
       EditorView.lineWrapping,
-      markdown({ base: markdownLanguage }),
+      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      syntaxHighlighting(classHighlighter),
       liveMarkdown,
+      liveBlocks,
       search({ top: true }),
       keymap.of([
         { key: "Mod-b", run: toggleWrap("**") },
@@ -75,7 +84,7 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
   }, [content]);
 
   return (
-    <div ref={host} className="cm-live" data-testid="live-editor"
+    <div ref={host} className="cm-live" data-testid="live-editor" data-light={light || undefined}
          style={{ fontSize: editorFontSize, fontFamily: fontFamily || undefined }} />
   );
 }

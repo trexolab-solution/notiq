@@ -1,6 +1,8 @@
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { EditorState, Range } from "@codemirror/state";
+import katex from "katex";
+import { frontmatterEnd } from "./liveBlocks";
 
 /**
  * Live preview in one pane: the markdown stays the text of the document, and these decorations only change how it is
@@ -18,13 +20,28 @@ export const MARKS = {
   code: mark("cm-live-code-inline"),
   link: mark("cm-live-link"),
   dim: mark("cm-live-dim"),
+  highlight: mark("cm-live-highlight"),
+  wiki: mark("cm-live-wikilink"),
+  olMark: mark("cm-live-olmark"),
+  sub: mark("cm-live-sub"),
+  sup: mark("cm-live-sup"),
+  footRef: mark("cm-live-footref"),
+  html: mark("cm-live-html"),
+  done: mark("cm-live-task-text-done"),
+  tag: {
+    u: mark("cm-live-h-u"), mark: mark("cm-live-h-mark"), kbd: mark("cm-live-h-kbd"), small: mark("cm-live-h-small"),
+    sub: mark("cm-live-sub"), sup: mark("cm-live-sup"), b: mark("cm-live-strong"), i: mark("cm-live-em"),
+  } as Record<string, Decoration>,
 };
 const line = (cls: string) => Decoration.line({ class: cls });
 export const LINES = {
   heading: [1, 2, 3, 4, 5, 6].map((n) => line(`cm-live-h cm-live-h${n}`)),
   quote: line("cm-live-quote"),
   code: line("cm-live-code"),
-  done: line("cm-live-task-done"),
+  quoteDeep: [1, 2, 3, 4].map((n) => line(`cm-live-qd${n}`)),
+  callout: line("cm-live-callout"),
+  calloutTitle: line("cm-live-callout-title"),
+  frontmatter: line("cm-live-frontmatter"),
 };
 
 /** A bullet drawn in place of `-`, `*` or `+`. */
@@ -55,13 +72,56 @@ export class CheckboxWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+/** An image drawn in place of `![alt](url)`; only addresses the page can load (http, https, data) are drawn. */
+class ImageWidget extends WidgetType {
+  constructor(readonly src: string, readonly alt: string) { super(); }
+  eq(o: ImageWidget) { return o.src === this.src && o.alt === this.alt; }
+  toDOM() {
+    const img = document.createElement("img");
+    img.className = "cm-live-image";
+    img.src = this.src;
+    img.alt = this.alt;
+    img.addEventListener("error", () => { img.replaceWith(Object.assign(document.createElement("span"), { className: "cm-live-image-missing", textContent: this.alt || "image not found" })); });
+    return img;
+  }
+}
+/** Inline math drawn by KaTeX. */
+class MathWidget extends WidgetType {
+  constructor(readonly tex: string) { super(); }
+  eq(o: MathWidget) { return o.tex === this.tex; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-live-math";
+    try { s.innerHTML = katex.renderToString(this.tex, { throwOnError: false, output: "html" }); }
+    catch { s.textContent = this.tex; }
+    return s;
+  }
+}
+/** `&amp;`, `&copy;` … drawn as the character. */
+class EntityWidget extends WidgetType {
+  constructor(readonly entity: string) { super(); }
+  eq(o: EntityWidget) { return o.entity === this.entity; }
+  toDOM() {
+    const t = document.createElement("textarea");
+    t.innerHTML = this.entity;
+    const s = document.createElement("span");
+    s.textContent = t.value;
+    return s;
+  }
+}
+export const isDrawableImage = (src: string) => /^(https?:|data:image\/)/i.test(src);
+
 export const BULLET = Decoration.replace({ widget: new BulletWidget() });
 export const RULE = Decoration.replace({ widget: new RuleWidget() });
 
 /** Does the selection touch `from..to`? (An unfocused editor shows everything rendered.) */
-function touches(state: EditorState, from: number, to: number, focused: boolean): boolean {
+export function touches(state: EditorState, from: number, to: number, focused: boolean): boolean {
   return focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
 }
+
+const CALLOUT = /^>\s*\[!([A-Za-z]+)\][+-]?\s*(.*)$/;
+const INLINE_TEXT = /==([^=\n]+)==|\[\[([^\]\n]+)\]\]|\$([^$\n]+)\$|(?<!~)~([^~\s]+)~(?!~)|(?<!\^)\^([^^\s]+)\^|\[\^([^\]\s]+)\](?!:)/g;
+const HTML_PAIR = /<(u|mark|kbd|small|sub|sup|b|i)>([^<\n]*)<\/\1>/g;
 
 /** Decorations for the parts of the document inside `ranges` (the visible ones). */
 export function liveDecorations(state: EditorState, ranges: readonly { from: number; to: number }[], focused = true): DecorationSet {
@@ -70,11 +130,16 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
   const lineTouched = (pos: number) => { const l = doc.lineAt(pos); return touches(state, l.from, l.to, focused); };
   /** The mark and the space after it, so no stray space is left in front of the text. */
   const hideMark = (from: number, to: number) => out.push(HIDE.range(from, doc.sliceString(to, to + 1) === " " ? to + 1 : to));
+  const front = frontmatterEnd(state);
+
+  // The front matter at the top is metadata: dimmed, and not read as a rule and a heading.
+  if (front > 0) for (let n = 1; n <= doc.lineAt(front).number; n++) out.push(LINES.frontmatter.range(doc.line(n).from));
 
   for (const r of ranges) {
     syntaxTree(state).iterate({
       from: r.from, to: r.to,
       enter(node) {
+        if (node.to <= front && node.name !== "Document") return false;
         const name = node.name;
         const heading = /^ATXHeading([1-6])$/.exec(name);
         if (heading) {
@@ -83,13 +148,21 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           if (m && !lineTouched(node.from)) hideMark(m.from, m.to);
           return;
         }
+        const setext = /^SetextHeading([12])$/.exec(name);
+        if (setext) {
+          // The text lines are the heading; the === or --- line under it stays, dimmed.
+          const first = doc.lineAt(node.from), last = doc.lineAt(node.to);
+          for (let n = first.number; n < last.number; n++) out.push(LINES.heading[Number(setext[1]) - 1].range(doc.line(n).from));
+          out.push(MARKS.dim.range(last.from, last.to));
+          return;
+        }
         if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough" || name === "InlineCode") {
           const deco = name === "StrongEmphasis" ? MARKS.strong : name === "Emphasis" ? MARKS.em : name === "Strikethrough" ? MARKS.strike : MARKS.code;
           out.push(deco.range(node.from, node.to));
           if (!touches(state, node.from, node.to, focused)) {
             for (const m of node.node.getChildren(name === "InlineCode" ? "CodeMark" : name === "Strikethrough" ? "StrikethroughMark" : "EmphasisMark")) out.push(HIDE.range(m.from, m.to));
           }
-          return;
+          return name === "InlineCode" ? false : undefined;
         }
         if (name === "Link" && node.node.getChild("URL")) {
           const marks = node.node.getChildren("LinkMark");
@@ -102,8 +175,52 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           }
           return;
         }
+        if (name === "Image") {
+          const url = node.node.getChild("URL");
+          const marks = node.node.getChildren("LinkMark");
+          const src = url ? doc.sliceString(url.from, url.to) : "";
+          if (url && marks.length >= 2 && isDrawableImage(src) && !touches(state, node.from, node.to, focused)) {
+            out.push(Decoration.replace({ widget: new ImageWidget(src, doc.sliceString(marks[0].to, marks[1].from)) }).range(node.from, node.to));
+          }
+          return false;
+        }
+        if (name === "Escape") { if (!touches(state, node.from, node.to, focused)) out.push(HIDE.range(node.from, node.from + 1)); return false; }
+        if (name === "Entity") {
+          if (!touches(state, node.from, node.to, focused)) out.push(Decoration.replace({ widget: new EntityWidget(doc.sliceString(node.from, node.to)) }).range(node.from, node.to));
+          return false;
+        }
+        if (name === "LinkReference") { out.push(MARKS.dim.range(node.from, node.to)); return false; }
+        if (name === "Link" && node.node.getChild("LinkLabel")) {
+          // [text][label]: only the text shows
+          const marks = node.node.getChildren("LinkMark");
+          const label = node.node.getChild("LinkLabel")!;
+          if (marks.length >= 2) {
+            out.push(MARKS.link.range(marks[0].to, marks[1].from));
+            if (!touches(state, node.from, node.to, focused)) { out.push(HIDE.range(node.from, marks[0].to)); out.push(HIDE.range(marks[1].from, label.to)); }
+          }
+          return;
+        }
+        if (name === "Autolink") {
+          const marks = node.node.getChildren("LinkMark");
+          out.push(MARKS.link.range(node.from, node.to));
+          if (marks.length >= 2 && !touches(state, node.from, node.to, focused)) { out.push(HIDE.range(marks[0].from, marks[0].to)); out.push(HIDE.range(marks[1].from, marks[1].to)); }
+          return false;
+        }
         if (name === "Blockquote") {
-          for (let n = doc.lineAt(node.from).number; n <= doc.lineAt(node.to).number; n++) out.push(LINES.quote.range(doc.line(n).from));
+          let depth = 0;
+          for (let p: typeof node.node | null = node.node; p; p = p.parent) if (p.name === "Blockquote") depth++;
+          const first = doc.lineAt(node.from), last = doc.lineAt(node.to);
+          const callout = depth === 1 ? CALLOUT.exec(first.text) : null;
+          for (let n = first.number; n <= last.number; n++) {
+            const l = doc.line(n);
+            out.push(LINES.quote.range(l.from));
+            out.push(LINES.quoteDeep[Math.min(depth, 4) - 1].range(l.from));
+            if (callout) out.push((n === first.number ? LINES.calloutTitle : LINES.callout).range(l.from));
+          }
+          if (callout && !lineTouched(first.from)) {
+            const at = first.from + first.text.indexOf("[!");
+            out.push(HIDE.range(at, at + 2 + callout[1].length + 1));   // "[!note]"
+          }
           return;
         }
         if (name === "QuoteMark") { if (!lineTouched(node.from)) hideMark(node.from, node.to); return; }
@@ -112,21 +229,58 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           const isTask = node.node.nextSibling?.name === "Task";
           if (/^[-*+]$/.test(text) && !lineTouched(node.from)) {
             if (isTask) hideMark(node.from, node.to); else out.push(BULLET.range(node.from, node.to));
-          }
+          } else if (/^\d+[.)]$/.test(text)) out.push(MARKS.olMark.range(node.from, node.to));
           return;
         }
         if (name === "TaskMarker") {
           const checked = /x/i.test(doc.sliceString(node.from, node.to));
           out.push(Decoration.replace({ widget: new CheckboxWidget(checked, node.from) }).range(node.from, node.to));
-          if (checked) out.push(LINES.done.range(doc.lineAt(node.from).from));
+          const task = node.node.parent;
+          if (checked && task && task.to > node.to) out.push(MARKS.done.range(node.to, task.to));
           return;
         }
-        if (name === "FencedCode") {
+        if (name === "FencedCode" || name === "CodeBlock") {
           for (let n = doc.lineAt(node.from).number; n <= doc.lineAt(node.to).number; n++) out.push(LINES.code.range(doc.line(n).from));
           for (const m of node.node.getChildren("CodeMark")) out.push(MARKS.dim.range(m.from, m.to));
-          return;
+          for (const q of node.node.getChildren("QuoteMark")) if (!lineTouched(q.from)) hideMark(q.from, q.to);
+          return false;
         }
         if (name === "HorizontalRule" && !lineTouched(node.from)) out.push(RULE.range(node.from, node.to));
+        // ==highlight==, [[wiki links]] and $math$ are not markdown syntax: found in the text of plain paragraphs and headings.
+        if (name === "Paragraph" || /^ATXHeading/.test(name)) {
+          const text = doc.sliceString(node.from, node.to);
+          for (const m of text.matchAll(INLINE_TEXT)) {
+            const from = node.from + (m.index ?? 0), to = from + m[0].length;
+            const near = touches(state, from, to, focused);
+            if (m[1] !== undefined) {
+              out.push(MARKS.highlight.range(from + 2, to - 2));
+              if (!near) { out.push(HIDE.range(from, from + 2)); out.push(HIDE.range(to - 2, to)); }
+            } else if (m[2] !== undefined) {
+              out.push(MARKS.wiki.range(from + 2, to - 2));
+              if (!near) { out.push(HIDE.range(from, from + 2)); out.push(HIDE.range(to - 2, to)); }
+            } else if (m[3] !== undefined && !near && !/^\s|\s$/.test(m[3])) {
+              out.push(Decoration.replace({ widget: new MathWidget(m[3]) }).range(from, to));
+            } else if (m[4] !== undefined || m[5] !== undefined) {
+              out.push((m[4] !== undefined ? MARKS.sub : MARKS.sup).range(from + 1, to - 1));
+              if (!near) { out.push(HIDE.range(from, from + 1)); out.push(HIDE.range(to - 1, to)); }
+            } else if (m[6] !== undefined) {
+              out.push(MARKS.footRef.range(from, to));
+            }
+          }
+        }
+        // A few inline HTML tags (<u>, <mark>, <kbd> …) are drawn; other HTML stays as source, dimmed.
+        if (name === "Paragraph" || name === "HTMLBlock" || /^ATXHeading/.test(name)) {
+          const text = doc.sliceString(node.from, node.to);
+          let any = false;
+          for (const m of text.matchAll(HTML_PAIR)) {
+            any = true;
+            const from = node.from + (m.index ?? 0), to = from + m[0].length, open = m[1].length + 2;
+            out.push(MARKS.tag[m[1]].range(from + open, to - open - 1));
+            if (!touches(state, from, to, focused)) { out.push(HIDE.range(from, from + open)); out.push(HIDE.range(to - open - 1, to)); }
+          }
+          if (name === "HTMLBlock" && !any) out.push(MARKS.html.range(node.from, node.to));
+          return name === "HTMLBlock" ? false : undefined;
+        }
       },
     });
   }

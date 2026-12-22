@@ -11,13 +11,13 @@ function decorate(doc: string, cursor: number | null) {
   ensureSyntaxTree(state, doc.length, 5000);
   const kinds = new Map<unknown, string>([
     [HIDE, "hide"], [BULLET, "bullet"], [RULE, "rule"], [MARKS.strong, "strong"], [MARKS.em, "em"], [MARKS.strike, "strike"],
-    [MARKS.code, "code"], [MARKS.link, "link"], [MARKS.dim, "dim"], [LINES.quote, "quote"], [LINES.code, "codeline"], [LINES.done, "done"],
+    [MARKS.code, "code"], [MARKS.sub, "sub"], [MARKS.sup, "sup"], [MARKS.highlight, "highlight"], [MARKS.wiki, "wiki"], [MARKS.footRef, "footref"], [MARKS.done, "taskdone"], [MARKS.html, "html"], [MARKS.tag.u, "u"], [MARKS.tag.kbd, "kbd"], [MARKS.link, "link"], [MARKS.dim, "dim"], [LINES.quote, "quote"], [LINES.code, "codeline"],
     ...LINES.heading.map((h, i) => [h, `h${i + 1}`] as [unknown, string]),
   ]);
   const found: [number, number, string][] = [];
   liveDecorations(state, [{ from: 0, to: doc.length }], cursor !== null).between(0, doc.length, (from, to, value) => {
     const spec = value.spec as { widget?: unknown };
-    found.push([from, to, kinds.get(value) ?? (spec.widget instanceof CheckboxWidget ? "checkbox" : "other")]);
+    found.push([from, to, kinds.get(value) ?? (spec.widget instanceof CheckboxWidget ? "checkbox" : (spec.widget as object | undefined)?.constructor.name ?? "other")]);
   });
   return found;
 }
@@ -59,7 +59,7 @@ describe("live markdown decorations", () => {
     expect(has(list, 0, 1, "bullet")).toBe(true);
     const tasks = decorate("- [ ] todo\n- [x] done", 99);
     expect(tasks.filter((f) => f[2] === "checkbox").length).toBe(2);
-    expect(tasks.some((f) => f[2] === "done")).toBe(true);
+    expect(tasks.some((f) => f[2] === "taskdone")).toBe(true);
     expect(tasks.some((f) => f[2] === "bullet")).toBe(false);    // a task has no bullet
   });
 
@@ -79,5 +79,41 @@ describe("live markdown decorations", () => {
   it("replaces a horizontal rule unless the cursor is on it", () => {
     expect(decorate("a\n\n---\n\nb", 0).some((f) => f[2] === "rule")).toBe(true);
     expect(decorate("a\n\n---\n\nb", 4).some((f) => f[2] === "rule")).toBe(false);
+  });
+
+  it("hides the backslash of an escape and draws an entity as its character", () => {
+    expect(has(decorate("\\* not bold", 20), 0, 1, "hide")).toBe(true);
+    const ent = decorate("Tom &amp; Jerry", 20);
+    expect(ent.some((f) => f[2] === "EntityWidget")).toBe(true);
+  });
+
+  it("draws sub and superscripts, highlights, wiki links and footnote marks", () => {
+    const f = decorate("H~2~O and mc^2^ ==hi== [[Note]] ref[^1]", 99);
+    expect(has(f, 2, 3, "sub")).toBe(true);
+    expect(has(f, 13, 14, "sup")).toBe(true);
+    expect(f.some((x) => x[2] === "highlight")).toBe(true);
+    expect(f.some((x) => x[2] === "wiki")).toBe(true);
+    expect(f.some((x) => x[2] === "footref")).toBe(true);
+  });
+
+  it("draws a few inline html tags and leaves other html as dimmed source", () => {
+    const f = decorate("<u>under</u> and <kbd>Ctrl</kbd>\n\n<div align=\"center\">\n\nx\n\n</div>", 999);
+    expect(f.some((x) => x[2] === "u")).toBe(true);
+    expect(f.some((x) => x[2] === "kbd")).toBe(true);
+    expect(f.filter((x) => x[2] === "hide").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("strikes only the text of a done task, not the indent, and draws [text][ref] as its text", () => {
+    const f = decorate("  - [x] done thing\n\n[GitHub][gh]\n\n[gh]: https://github.com", 999);
+    expect(f.some((x) => x[2] === "taskdone" && x[0] > 2)).toBe(true);
+    expect(has(f, 20, 21, "hide")).toBe(true);   // the opening [ of [GitHub][gh]
+  });
+
+  it("styles a callout and leaves the front matter alone", () => {
+    const callout = decorate("> [!note] Title\n> body", 99);
+    expect(has(callout, 2, 9, "hide")).toBe(true);   // "[!note]" is not shown
+    const front = decorate("---\ntitle: x\n---\n\n# Head", 99);
+    expect(front.some((f) => f[2] === "h1")).toBe(true);
+    expect(front.some((f) => f[2] === "rule")).toBe(false);
   });
 });

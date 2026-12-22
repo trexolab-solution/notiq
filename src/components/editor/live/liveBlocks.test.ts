@@ -1,0 +1,45 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "vitest";
+import { EditorSelection, EditorState } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { DisplayMathWidget, TableWidget, blockDecorations, frontmatterEnd, splitRow } from "./liveBlocks";
+
+const state = (doc: string, cursor = doc.length) => {
+  const s = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })], selection: EditorSelection.cursor(cursor) });
+  ensureSyntaxTree(s, doc.length, 5000);
+  return s;
+};
+const widgets = (s: EditorState) => { const w: object[] = []; blockDecorations(s).between(0, s.doc.length, (_f, _t, v) => { w.push(v.spec.widget); }); return w; };
+
+describe("live blocks", () => {
+  it("finds where the front matter ends", () => {
+    expect(frontmatterEnd(state("---\ntitle: x\n---\n\ntext"))).toBe(16);
+    expect(frontmatterEnd(state("# Title\n---\n"))).toBe(0);
+    expect(frontmatterEnd(state("---\nnever closed"))).toBe(0);
+  });
+
+  it("splits table rows into cells, keeping an escaped pipe", () => {
+    expect(splitRow("| a | b | c |")).toEqual(["a", "b", "c"]);
+    expect(splitRow("| A \\| B | x |")).toEqual(["A | B", "x"]);
+  });
+
+  it("draws a table as a table until the cursor is in it", () => {
+    const doc = "text\n\n| a | b |\n|---|--:|\n| 1 | 2 |\n\nafter";
+    expect(widgets(state(doc, doc.length)).some((w) => w instanceof TableWidget)).toBe(true);
+    expect(widgets(state(doc, doc.indexOf("| 1"))).length).toBe(0);
+  });
+
+  it("draws $$ blocks as math, but not inside a code block", () => {
+    const doc = "a\n\n$$\nx^2\n$$\n\nb";
+    expect(widgets(state(doc, 0)).some((w) => w instanceof DisplayMathWidget)).toBe(true);
+    const code = "```\n$$\nx\n$$\n```";
+    expect(widgets(state(code, code.length + 0)).length).toBe(0);
+  });
+
+  it("renders the table cells with inline markdown", () => {
+    const el = new TableWidget("| h |\n|---|\n| **b** |").toDOM();
+    expect(el.querySelector("td")?.textContent).toBe("b");
+    expect(el.querySelectorAll("th").length).toBe(1);
+  });
+});
