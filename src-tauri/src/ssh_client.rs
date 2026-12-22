@@ -46,9 +46,9 @@ pub trait Sink: Send + Sync {
     /// (the file manager's prompt); otherwise the question is asked in the terminal.
     fn approve_host(&self, _host: &UnknownHost) -> bool { false }
 
-    /// The saved key doesn't match, and the terminal is about to ask whether to replace it. A sink with a window
-    /// shows that question as a dialog, which answers by typing into the terminal.
-    fn host_changed(&self, _host: &UnknownHost) {}
+    /// The terminal is about to ask about this key: a first one to trust, or one to replace the saved `old`. A sink
+    /// with a window shows the question as a dialog too, which answers by typing into the terminal.
+    fn host_question(&self, _host: &UnknownHost) {}
 }
 
 /// What the user is shown before trusting a server for the first time.
@@ -331,7 +331,7 @@ impl client::Handler for Hk {
                 say_err(&*sink, &format!(
                     "WARNING: THE HOST KEY FOR {}:{} HAS CHANGED.\r\nSomeone may be intercepting this connection, or the server was reinstalled.\r\nKnown:  {old}\r\nServer: {fp}",
                     self.host, self.port));
-                sink.host_changed(&host);
+                sink.host_question(&host);
                 say(&*sink, "Replace the saved key with the server's new one (yes/no)? ");
                 // Only the whole word: this is not a question to answer by habit.
                 let answer = self.prompter.lock().await.line(true).await;
@@ -345,10 +345,12 @@ impl client::Handler for Hk {
                 }
             }
             Known::Unknown => {
-                if sink.approve_host(&UnknownHost { host: self.host.clone(), port: self.port, alg: alg.clone(), fp: fp.clone(), old: None }) {
+                let host = UnknownHost { host: self.host.clone(), port: self.port, alg: alg.clone(), fp: fp.clone(), old: None };
+                if sink.approve_host(&host) {
                     self.known.remember(&self.host, self.port, &alg, &fp)?;
                     return Ok(true);
                 }
+                sink.host_question(&host);
                 say(&*sink, &format!(
                     "The authenticity of host '{}' (port {}) can't be established.\r\n{alg} key fingerprint is {fp}.\r\nAre you sure you want to continue connecting (yes/no)? ",
                     self.host, self.port));
@@ -605,7 +607,7 @@ impl TauriSink {
 
 #[cfg(desktop)]
 impl Sink for TauriSink {
-    fn host_changed(&self, host: &UnknownHost) {
+    fn host_question(&self, host: &UnknownHost) {
         use tauri::Emitter;
         self.flush_now();
         #[derive(serde::Serialize, Clone)]

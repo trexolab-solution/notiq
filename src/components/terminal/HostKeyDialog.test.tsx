@@ -20,4 +20,13 @@ describe("HostKeyDialog", () => {
     expect(onAnswer.mock.calls).toEqual([[false], [true]]);
     act(() => { root.unmount(); });
   });
+
+  it("asks about a first key with one fingerprint", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    act(() => { root.render(<HostKeyDialog host={{ host: "h", port: 22, alg: "ssh-ed25519", fp: "SHA256:first" }} onAnswer={() => {}} />); });
+    expect(document.body.textContent).toContain("Trust this server?");
+    expect(document.body.textContent).not.toContain("Saved key");
+    act(() => { root.unmount(); });
+  });
 });
