@@ -32,6 +32,8 @@ export const MARKS = {
   tag: {
     u: mark("cm-live-h-u"), mark: mark("cm-live-h-mark"), kbd: mark("cm-live-h-kbd"), small: mark("cm-live-h-small"),
     sub: mark("cm-live-sub"), sup: mark("cm-live-sup"), b: mark("cm-live-strong"), i: mark("cm-live-em"),
+    strong: mark("cm-live-strong"), em: mark("cm-live-em"), del: mark("cm-live-strike"), s: mark("cm-live-strike"),
+    ins: mark("cm-live-h-u"), code: mark("cm-live-code-inline"), a: mark("cm-live-link"),
   } as Record<string, Decoration>,
 };
 const line = (cls: string) => Decoration.line({ class: cls });
@@ -43,6 +45,7 @@ export const LINES = {
   callout: line("cm-live-callout"),
   calloutTitle: line("cm-live-callout-title"),
   frontmatter: line("cm-live-frontmatter"),
+  fenceEnd: line("cm-live-fence-end"),
   footdef: line("cm-live-footdef"),
   term: line("cm-live-dt"),
   definition: line("cm-live-dd"),
@@ -139,6 +142,49 @@ export function definitions(state: EditorState) {
   return { refs, abbrs };
 }
 
+/** The style properties a note's HTML may set: looks only, nothing that moves or covers the page. */
+export const SAFE_STYLE = ["color", "background-color", "text-align", "font-weight", "font-style", "text-decoration"];
+export function safeStyle(css: string): string {
+  const out: string[] = [];
+  for (const part of css.split(";")) {
+    const i = part.indexOf(":");
+    const prop = part.slice(0, i).trim().toLowerCase(), value = part.slice(i + 1).trim();
+    if (i > 0 && SAFE_STYLE.includes(prop) && /^[#\w\s.,%()-]+$/.test(value) && !/url|expression/i.test(value)) out.push(`${prop}: ${value}`);
+  }
+  return out.join("; ");
+}
+
+/** The first line of a code block while the cursor is elsewhere: the language and a copy button, not ```. */
+class FenceWidget extends WidgetType {
+  constructor(readonly lang: string, readonly code: string) { super(); }
+  eq(o: FenceWidget) { return o.lang === this.lang && o.code === this.code; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-live-fence";
+    const lang = document.createElement("span");
+    lang.textContent = this.lang;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "cm-live-copy";
+    copy.textContent = "Copy";
+    copy.addEventListener("mousedown", (e) => e.preventDefault());
+    copy.addEventListener("click", () => {
+      void navigator.clipboard.writeText(this.code).then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {});
+    });
+    s.append(lang, copy);
+    return s;
+  }
+  /** The button's clicks are its own; a click anywhere else on the line goes to the editor. */
+  ignoreEvent(e: Event) { return !!(e.target as Element | null)?.closest?.("button"); }
+}
+
+/** "Note", "Tip" … drawn where `[!note]` is, for a callout that has no title of its own. */
+class CalloutLabel extends WidgetType {
+  constructor(readonly type: string) { super(); }
+  eq(o: CalloutLabel) { return o.type === this.type; }
+  toDOM() { const s = document.createElement("span"); s.textContent = this.type[0].toUpperCase() + this.type.slice(1).toLowerCase(); return s; }
+}
+
 export const BULLET = Decoration.replace({ widget: new BulletWidget() });
 export const RULE = Decoration.replace({ widget: new RuleWidget() });
 
@@ -149,7 +195,8 @@ export function touches(state: EditorState, from: number, to: number, focused: b
 
 const CALLOUT = /^>\s*\[!([A-Za-z]+)\][+-]?\s*(.*)$/;
 const INLINE_TEXT = /==([^=\n]+)==|\[\[([^\]\n]+)\]\]|\$([^$\n]+)\$|(?<!~)~([^~\s]+)~(?!~)|(?<!\^)\^([^^\s]+)\^|\[\^([^\]\s]+)\](?!:)/g;
-const HTML_PAIR = /<(u|mark|kbd|small|sub|sup|b|i)>([^<\n]*)<\/\1>/g;
+const HTML_PAIR = /<(u|mark|kbd|small|sub|sup|b|i|strong|em|del|ins|s|code|abbr|span|a|font)(\s[^<>\n]*)?>([^<\n]*)<\/\1>/g;
+const ATTR = (attrs: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs)?.slice(1).find((v) => v !== undefined) ?? "";
 
 /** Decorations for the parts of the document inside `ranges` (the visible ones). */
 export function liveDecorations(state: EditorState, ranges: readonly { from: number; to: number }[], focused = true): DecorationSet {
@@ -287,11 +334,15 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
             const l = doc.line(n);
             out.push(LINES.quote.range(l.from));
             out.push(LINES.quoteDeep[Math.min(depth, 4) - 1].range(l.from));
-            if (callout) out.push((n === first.number ? LINES.calloutTitle : LINES.callout).range(l.from));
+            if (callout) {
+              out.push((n === first.number ? LINES.calloutTitle : LINES.callout).range(l.from));
+              out.push(Decoration.line({ class: `cm-live-co-${callout[1].toLowerCase()}` }).range(l.from));
+            }
           }
           if (callout && !lineTouched(first.from)) {
             const at = first.from + first.text.indexOf("[!");
-            out.push(HIDE.range(at, at + 2 + callout[1].length + 1));   // "[!note]"
+            const end = at + 2 + callout[1].length + 1;   // "[!note]"
+            out.push(callout[2] ? HIDE.range(at, end) : Decoration.replace({ widget: new CalloutLabel(callout[1]) }).range(at, end));
           }
           return;
         }
@@ -313,7 +364,17 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
         }
         if (name === "FencedCode" || name === "CodeBlock") {
           for (let n = doc.lineAt(node.from).number; n <= doc.lineAt(node.to).number; n++) out.push(LINES.code.range(doc.line(n).from));
-          for (const m of node.node.getChildren("CodeMark")) out.push(MARKS.dim.range(m.from, m.to));
+          const marks = node.node.getChildren("CodeMark");
+          if (name === "FencedCode" && marks.length && !touches(state, node.from, node.to, focused)) {
+            const info = node.node.getChild("CodeInfo");
+            const code = node.node.getChildren("CodeText").map((c) => doc.sliceString(c.from, c.to)).join("");
+            const first = doc.lineAt(marks[0].from);
+            out.push(Decoration.replace({ widget: new FenceWidget(info ? doc.sliceString(info.from, info.to) : "", code) }).range(marks[0].from, first.to));
+            const last = marks[marks.length - 1];
+            if (marks.length > 1 && doc.lineAt(last.from).number > first.number) {
+              out.push(HIDE.range(last.from, last.to), LINES.fenceEnd.range(doc.lineAt(last.from).from));
+            }
+          } else for (const m of marks) out.push(MARKS.dim.range(m.from, m.to));
           for (const q of node.node.getChildren("QuoteMark")) if (!lineTouched(q.from)) hideMark(q.from, q.to);
           return false;
         }
@@ -353,9 +414,18 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           let any = false;
           for (const m of text.matchAll(HTML_PAIR)) {
             any = true;
-            const from = node.from + (m.index ?? 0), to = from + m[0].length, open = m[1].length + 2;
-            out.push(MARKS.tag[m[1]].range(from + open, to - open - 1));
-            if (!touches(state, from, to, focused)) { out.push(HIDE.range(from, from + open)); out.push(HIDE.range(to - open - 1, to)); }
+            const from = node.from + (m.index ?? 0), to = from + m[0].length;
+            const attrs = m[2] ?? "", open = m[1].length + attrs.length + 2, close = m[1].length + 3;
+            if (to - close <= from + open) continue;
+            const extra: Record<string, string> = {};
+            const css = safeStyle([ATTR(attrs, "style"), m[1] === "font" && ATTR(attrs, "color") ? `color: ${ATTR(attrs, "color")}` : ""].join(";"));
+            if (css) extra.style = css;
+            const title = ATTR(attrs, "title");
+            if (title) extra.title = title;
+            if (MARKS.tag[m[1]]) out.push(MARKS.tag[m[1]].range(from + open, to - close));
+            if (m[1] === "abbr") out.push(Decoration.mark({ class: "cm-live-abbr", attributes: extra }).range(from + open, to - close));
+            else if (css || title) out.push(Decoration.mark({ attributes: extra }).range(from + open, to - close));
+            if (!touches(state, from, to, focused)) { out.push(HIDE.range(from, from + open)); out.push(HIDE.range(to - close, to)); }
           }
           if (name === "HTMLBlock" && !any) out.push(MARKS.html.range(node.from, node.to));
           return name === "HTMLBlock" ? false : undefined;

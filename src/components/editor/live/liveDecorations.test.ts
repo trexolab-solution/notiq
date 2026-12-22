@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { BULLET, CheckboxWidget, HIDE, LINES, MARKS, RULE, liveDecorations } from "./liveDecorations";
+import { BULLET, CheckboxWidget, HIDE, LINES, MARKS, RULE, liveDecorations, safeStyle } from "./liveDecorations";
 
 /** The decorations for `doc` with the cursor at `cursor` (or unfocused when null), as [from, to, kind] triples. */
 function decorate(doc: string, cursor: number | null) {
@@ -130,5 +130,17 @@ describe("live markdown decorations", () => {
     expect(has(decorate("Term\n\n: meaning\n\nx", 999), 6, 8, "hide")).toBe(true);
     const abbr = decorate("*[HTML]: Markup\n\nHTML here", 999);
     expect(abbr.some((f) => f[0] === 17 && f[1] === 21)).toBe(true);
+  });
+
+  it("hides the ``` lines of a code block until the cursor is in it", () => {
+    const doc = "```js\nconst a = 1;\n```\n\nx";
+    const away = decorate(doc, 999);
+    expect(away.some((f) => f[2] === "FenceWidget" && f[0] === 0)).toBe(true);
+    expect(has(away, 19, 22, "hide")).toBe(true);
+    expect(decorate(doc, 8).some((f) => f[2] === "FenceWidget")).toBe(false);
+  });
+
+  it("keeps only look-changing styles from a note's HTML", () => {
+    expect(safeStyle("color: green; position: fixed; background-color: url(x)")).toBe("color: green");
   });
 });

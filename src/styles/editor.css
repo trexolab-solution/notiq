@@ -20,6 +20,7 @@
    TYPOGRAPHY — markdown preview
 ══════════════════════════════════════════════════════════════════════════════ */
 .prose-body {
+  overflow-wrap: break-word;
   color: var(--color-editor-text);
   font-size: 15px;
   line-height: 1.75;

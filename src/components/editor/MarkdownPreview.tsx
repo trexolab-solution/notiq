@@ -17,6 +17,7 @@ import { useAppStore } from "../../store";
 import { useScrollSync } from "../../hooks/useScrollSync";
 import { remarkWikiLinks } from "../../lib/remarkWikiLinks";
 import { remarkAlerts } from "../../lib/remarkAlerts";
+import { escapeStrayMath } from "../../lib/strayMath";
 import { resolveNoteHref } from "../../lib/resolveNote";
 import { Backlinks } from "./Backlinks";
 import { dirname, isAbsolute, joinPath } from "../../lib/pathUtils";
@@ -65,6 +66,7 @@ const sanitizeSchema: typeof defaultSchema = {
       "className", "style",
     ],
     span: ["className", "style", "ariaHidden"],
+    p: [...(defaultSchema.attributes?.["p"] ?? []), "style"],
     mark: [],
     abbr: ["title"],
     video: ["src", "controls", "autoPlay", "loop", "muted", "poster", "width", "height"],
@@ -527,7 +529,7 @@ export const MarkdownPreview = React.memo(
               components={components}
               urlTransform={keepAppLinks}
             >
-              {content || ""}
+              {escapeStrayMath(content || "")}
             </ReactMarkdown>
             <Backlinks tab={activeTab} />
           </div>

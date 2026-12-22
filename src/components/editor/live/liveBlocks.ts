@@ -4,7 +4,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { marked } from "marked";
-import { imageResolver } from "./liveDecorations";
+import { imageResolver, safeStyle } from "./liveDecorations";
 
 /** Where the front matter (`---` … `---` at the very top) ends, or 0 when there is none. */
 export function frontmatterEnd(state: EditorState): number {
@@ -74,7 +74,7 @@ export class DisplayMathWidget extends WidgetType {
   }
 }
 
-/** A `<div>…</div>` or `<details>…</details>` block drawn as HTML (sanitised), with the markdown inside it. */
+/** A block of HTML in the note drawn as HTML (sanitised), with any markdown inside it. */
 export class HtmlWidget extends WidgetType {
   constructor(readonly source: string, readonly resolve: (src: string) => string | null) { super(); }
   eq(o: HtmlWidget) { return o.source === this.source; }
@@ -84,8 +84,14 @@ export class HtmlWidget extends WidgetType {
     d.className = "cm-live-html-block";
     d.innerHTML = DOMPurify.sanitize(marked.parse(this.source, { async: false }) as string, {
       FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
-      FORBID_ATTR: ["style", "class", "id"],
+      FORBID_ATTR: ["class", "id"],
     });
+    // Only styles that change the look are kept, set through the DOM (a style attribute may be refused by the CSP).
+    for (const el of d.querySelectorAll<HTMLElement>("[style]")) {
+      const css = safeStyle(el.getAttribute("style") ?? "");
+      el.removeAttribute("style");
+      for (const rule of css.split("; ").filter(Boolean)) el.style.setProperty(rule.slice(0, rule.indexOf(":")), rule.slice(rule.indexOf(":") + 2));
+    }
     for (const img of d.querySelectorAll("img")) {
       const src = this.resolve(img.getAttribute("src") ?? "");
       if (src) img.setAttribute("src", src); else img.removeAttribute("src");
@@ -166,6 +172,13 @@ export function blockDecorations(state: EditorState): DecorationSet {
   tree.iterate({
     enter(node) {
       if (node.name !== "Document" && drawnAsHtml(node.from)) return false;
+      if (node.name === "HTMLBlock" && node.node.parent?.name === "Document") {
+        const from = doc.lineAt(node.from).from, to = doc.lineAt(node.to).to;
+        const source = doc.sliceString(from, to);
+        // (<div> and <details> were taken whole above.)
+        if (/^\s*<(?!(div|details)\b)[a-z]/i.test(source) && !selectionTouches(state, from, to)) out.push(Decoration.replace({ widget: new HtmlWidget(source, state.facet(imageResolver)), block: true }).range(from, to));
+        return false;
+      }
       if (node.name === "FencedCode" || node.name === "CodeBlock") {
         inCode.push([node.from, node.to]);
         const info = node.node.getChild("CodeInfo");
@@ -190,7 +203,11 @@ export function blockDecorations(state: EditorState): DecorationSet {
     let tex = "";
     if (t.length > 4 && t.endsWith("$$")) { end = n; tex = t.slice(2, -2); }
     else if (t === "$$") {
-      for (let m = n + 1; m <= Math.min(doc.lines, n + 60); m++) if (doc.line(m).text.trim() === "$$") { end = m; break; }
+      for (let m = n + 1; m <= Math.min(doc.lines, n + 60); m++) {
+        const next = doc.line(m).text.trim();
+        if (next === "$$") end = m;
+        if (next === "$$" || !next) break;   // a blank line ends the search: a lone $$ is just text
+      }
       if (end > 0) tex = doc.sliceString(doc.line(n + 1).from, doc.line(end - 1).to);
       if (end > 0 && end === n + 1) tex = "";
     }
