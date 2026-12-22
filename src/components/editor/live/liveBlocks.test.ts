@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { DisplayMathWidget, TableWidget, blockDecorations, frontmatterEnd, splitRow } from "./liveBlocks";
+import { DisplayMathWidget, HtmlWidget, TableWidget, blockDecorations, frontmatterEnd, splitRow } from "./liveBlocks";
 
 const state = (doc: string, cursor = doc.length) => {
   const s = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })], selection: EditorSelection.cursor(cursor) });
@@ -41,5 +41,14 @@ describe("live blocks", () => {
     const el = new TableWidget("| h |\n|---|\n| **b** |").toDOM();
     expect(el.querySelector("td")?.textContent).toBe("b");
     expect(el.querySelectorAll("th").length).toBe(1);
+  });
+
+  it("draws a div or details block as one piece of sanitised HTML", () => {
+    const doc = "a\n\n<div>\n\n**bold**\n\n</div>\n\nb";
+    expect(widgets(state(doc, 0)).some((w) => w instanceof HtmlWidget)).toBe(true);
+    expect(widgets(state(doc, doc.indexOf("**"))).length).toBe(0);
+    // Sanitising itself is DOMPurify's job and needs a real browser DOM; here only the image addresses are checked.
+    const el = new HtmlWidget('<div><img src="a.png">hi</div>', (s) => "https://r.test/" + s).toDOM();
+    expect(el.querySelector("img")?.getAttribute("src")).toBe("https://r.test/a.png");
   });
 });

@@ -116,4 +116,19 @@ describe("live markdown decorations", () => {
     expect(front.some((f) => f[2] === "h1")).toBe(true);
     expect(front.some((f) => f[2] === "rule")).toBe(false);
   });
+
+  it("draws a reference image from its definition, and leaves an unknown one as text", () => {
+    const known = decorate("![A][p]\n\n[p]: https://x.test/a.png", 999);
+    expect(known.some((f) => f[2] === "ImageWidget")).toBe(true);
+    expect(decorate("![A][nope]\n\nx", 999).some((f) => f[2] === "ImageWidget")).toBe(false);
+  });
+
+  it("hides the syntax of footnotes and definition lists, and marks abbreviations", () => {
+    const foot = decorate("a[^1]\n\n[^1]: note\n\nx", 999);
+    expect(has(foot, 1, 3, "hide")).toBe(true);   // "[^" of the reference
+    expect(has(foot, 7, 9, "hide")).toBe(true);   // "[^" of the definition
+    expect(has(decorate("Term\n\n: meaning\n\nx", 999), 6, 8, "hide")).toBe(true);
+    const abbr = decorate("*[HTML]: Markup\n\nHTML here", 999);
+    expect(abbr.some((f) => f[0] === 17 && f[1] === 21)).toBe(true);
+  });
 });

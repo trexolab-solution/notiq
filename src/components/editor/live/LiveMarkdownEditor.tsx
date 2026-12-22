@@ -7,6 +7,9 @@ import { languages } from "@codemirror/language-data";
 import { syntaxHighlighting } from "@codemirror/language";
 import { classHighlighter } from "@lezer/highlight";
 import { isLightTheme } from "../../../lib/themes";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { dirname, isAbsolute, joinPath } from "../../../lib/pathUtils";
+import { imageResolver, isDrawableImage } from "./liveDecorations";
 import { search, searchKeymap } from "@codemirror/search";
 import { useAppStore } from "../../../store";
 import { useMonacoEditorPreferences } from "../../../store/selectors";
@@ -16,6 +19,15 @@ import "katex/dist/katex.min.css";
 import "./live.css";
 
 /** Marks a change that came from the tab (a reload, an AI edit), so it is not written back to the tab. */
+/** Image address in the note → one the page can load: attachments and relative paths resolve like in the preview. */
+function resolveImage(tabId: string, src: string): string | null {
+  if (isDrawableImage(src) || /^(blob|asset):/i.test(src)) return src;
+  if (!src || /^[a-z][a-z0-9+.-]+:/i.test(src)) return null;   // vault: and other schemes stay as text
+  const tab = useAppStore.getState().tabs.find((t) => t.id === tabId);
+  const path = tab?.attachments?.[src] ?? (isAbsolute(src) ? src : tab?.filePath ? joinPath(dirname(tab.filePath), src) : null);
+  try { return path ? convertFileSrc(path) : null; } catch { return null; }
+}
+
 const fromTab = Annotation.define<boolean>();
 
 /** Wraps the selection in `mark` (or removes it when already wrapped): Ctrl+B, Ctrl+I, Ctrl+E. */
@@ -58,6 +70,8 @@ export function LiveMarkdownEditor({ tabId, content }: { tabId: string; content:
       syntaxHighlighting(classHighlighter),
       liveMarkdown,
       liveBlocks,
+      EditorView.perLineTextDirection.of(true),
+      imageResolver.of((src) => resolveImage(tabId, src)),
       search({ top: true }),
       keymap.of([
         { key: "Mod-b", run: toggleWrap("**") },

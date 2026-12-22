@@ -1,6 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
-import type { EditorState, Range } from "@codemirror/state";
+import { Facet, type EditorState, type Range } from "@codemirror/state";
 import katex from "katex";
 import { frontmatterEnd } from "./liveBlocks";
 
@@ -26,6 +26,7 @@ export const MARKS = {
   sub: mark("cm-live-sub"),
   sup: mark("cm-live-sup"),
   footRef: mark("cm-live-footref"),
+  footId: mark("cm-live-footid"),
   html: mark("cm-live-html"),
   done: mark("cm-live-task-text-done"),
   tag: {
@@ -42,6 +43,9 @@ export const LINES = {
   callout: line("cm-live-callout"),
   calloutTitle: line("cm-live-callout-title"),
   frontmatter: line("cm-live-frontmatter"),
+  footdef: line("cm-live-footdef"),
+  term: line("cm-live-dt"),
+  definition: line("cm-live-dd"),
 };
 
 /** A bullet drawn in place of `-`, `*` or `+`. */
@@ -111,6 +115,30 @@ class EntityWidget extends WidgetType {
 }
 export const isDrawableImage = (src: string) => /^(https?:|data:image\/)/i.test(src);
 
+/** How an image address in the note becomes one the page can load; null leaves the markdown as text. */
+export const imageResolver = Facet.define<(src: string) => string | null, (src: string) => string | null>({
+  combine: (v) => v[0] ?? ((src) => (isDrawableImage(src) ? src : null)),
+});
+
+const REFERENCE = /^ {0,3}\[([^\]^][^\]]*)\]:\s*<?([^\s>]+)>?/;
+const ABBR = /^\*\[([^\]]+)\]:\s*(.+)$/;
+const FOOTDEF = /^\[\^([^\]\s]+)\]:/;
+const DEFINITION = /^:[ \t]+/;
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const RTL_LINE = Decoration.line({ attributes: { dir: "auto" } });
+
+/** `[label]: url` and `*[ABBR]: meaning` lines, which other lines point at. */
+export function definitions(state: EditorState) {
+  const refs = new Map<string, string>(), abbrs = new Map<string, string>();
+  for (const text of state.doc.iterLines()) {
+    const r = REFERENCE.exec(text);
+    if (r) refs.set(r[1].toLowerCase(), r[2]);
+    const a = ABBR.exec(text);
+    if (a) abbrs.set(a[1], a[2].trim());
+  }
+  return { refs, abbrs };
+}
+
 export const BULLET = Decoration.replace({ widget: new BulletWidget() });
 export const RULE = Decoration.replace({ widget: new RuleWidget() });
 
@@ -131,6 +159,43 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
   /** The mark and the space after it, so no stray space is left in front of the text. */
   const hideMark = (from: number, to: number) => out.push(HIDE.range(from, doc.sliceString(to, to + 1) === " " ? to + 1 : to));
   const front = frontmatterEnd(state);
+
+  const { refs, abbrs } = definitions(state);
+  const resolve = state.facet(imageResolver);
+  const abbrPattern = abbrs.size ? new RegExp(`(?<![\\w*\\[])(${[...abbrs.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\w\\]])`, "g") : null;
+  const inCodeBlock = (pos: number) => {
+    for (let n: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (n.name === "FencedCode" || n.name === "CodeBlock") return true;
+    return false;
+  };
+
+  // Things that are a matter of whole lines: footnotes, definition lists, abbreviations, right-to-left text.
+  for (const r of ranges) {
+    for (let n = doc.lineAt(r.from).number; n <= doc.lineAt(r.to).number; n++) {
+      const l = doc.line(n);
+      if (l.from < front || inCodeBlock(l.from)) continue;
+      const near = touches(state, l.from, l.to, focused);
+      if (RTL.test(l.text)) out.push(RTL_LINE.range(l.from));
+      const foot = FOOTDEF.exec(l.text);
+      if (foot) {
+        const id = l.from + 2, close = id + foot[1].length;
+        out.push(LINES.footdef.range(l.from), MARKS.footId.range(id, close));
+        if (!near) out.push(HIDE.range(l.from, id), HIDE.range(close, close + 2));
+      }
+      if (ABBR.test(l.text)) out.push(MARKS.dim.range(l.from, l.to));
+      const def = DEFINITION.exec(l.text);
+      if (def) {
+        // The term is the line above, with at most one blank line between.
+        let t = n - 1;
+        if (t > 0 && !doc.line(t).text.trim()) t--;
+        const term = t > 0 ? doc.line(t).text : "";
+        if (term.trim()) {
+          out.push(LINES.definition.range(l.from));
+          if (!DEFINITION.test(term)) out.push(LINES.term.range(doc.line(t).from));
+          if (!near) out.push(HIDE.range(l.from, l.from + def[0].length));
+        }
+      }
+    }
+  }
 
   // The front matter at the top is metadata: dimmed, and not read as a rule and a heading.
   if (front > 0) for (let n = 1; n <= doc.lineAt(front).number; n++) out.push(LINES.frontmatter.range(doc.line(n).from));
@@ -178,9 +243,13 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
         if (name === "Image") {
           const url = node.node.getChild("URL");
           const marks = node.node.getChildren("LinkMark");
-          const src = url ? doc.sliceString(url.from, url.to) : "";
-          if (url && marks.length >= 2 && isDrawableImage(src) && !touches(state, node.from, node.to, focused)) {
-            out.push(Decoration.replace({ widget: new ImageWidget(src, doc.sliceString(marks[0].to, marks[1].from)) }).range(node.from, node.to));
+          if (marks.length >= 2 && !touches(state, node.from, node.to, focused)) {
+            const alt = doc.sliceString(marks[0].to, marks[1].from);
+            const label = node.node.getChild("LinkLabel");
+            const key = (label ? doc.sliceString(label.from + 1, label.to - 1) : "") || alt;
+            const raw = url ? doc.sliceString(url.from, url.to) : refs.get(key.toLowerCase());
+            const src = raw ? resolve(raw.replace(/^<|>$/g, "")) : null;
+            if (src) out.push(Decoration.replace({ widget: new ImageWidget(src, alt) }).range(node.from, node.to));
           }
           return false;
         }
@@ -189,7 +258,10 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
           if (!touches(state, node.from, node.to, focused)) out.push(Decoration.replace({ widget: new EntityWidget(doc.sliceString(node.from, node.to)) }).range(node.from, node.to));
           return false;
         }
-        if (name === "LinkReference") { out.push(MARKS.dim.range(node.from, node.to)); return false; }
+        if (name === "LinkReference") {
+          if (!FOOTDEF.test(doc.lineAt(node.from).text)) out.push(MARKS.dim.range(node.from, node.to));
+          return false;
+        }
         if (name === "Link" && node.node.getChild("LinkLabel")) {
           // [text][label]: only the text shows
           const marks = node.node.getChildren("LinkMark");
@@ -264,7 +336,14 @@ export function liveDecorations(state: EditorState, ranges: readonly { from: num
               out.push((m[4] !== undefined ? MARKS.sub : MARKS.sup).range(from + 1, to - 1));
               if (!near) { out.push(HIDE.range(from, from + 1)); out.push(HIDE.range(to - 1, to)); }
             } else if (m[6] !== undefined) {
-              out.push(MARKS.footRef.range(from, to));
+              out.push(MARKS.footRef.range(from + 2, to - 1));
+              if (!near) out.push(HIDE.range(from, from + 2), HIDE.range(to - 1, to));
+            }
+          }
+          if (abbrPattern) {
+            for (const m of text.matchAll(abbrPattern)) {
+              const from = node.from + (m.index ?? 0);
+              if (!ABBR.test(doc.lineAt(from).text)) out.push(Decoration.mark({ class: "cm-live-abbr", attributes: { title: abbrs.get(m[1])! } }).range(from, from + m[1].length));
             }
           }
         }

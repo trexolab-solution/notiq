@@ -4,6 +4,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { marked } from "marked";
+import { imageResolver } from "./liveDecorations";
 
 /** Where the front matter (`---` … `---` at the very top) ends, or 0 when there is none. */
 export function frontmatterEnd(state: EditorState): number {
@@ -73,6 +74,41 @@ export class DisplayMathWidget extends WidgetType {
   }
 }
 
+/** A `<div>…</div>` or `<details>…</details>` block drawn as HTML (sanitised), with the markdown inside it. */
+export class HtmlWidget extends WidgetType {
+  constructor(readonly source: string, readonly resolve: (src: string) => string | null) { super(); }
+  eq(o: HtmlWidget) { return o.source === this.source; }
+  get estimatedHeight() { return 24 * this.source.split("\n").length; }
+  toDOM() {
+    const d = document.createElement("div");
+    d.className = "cm-live-html-block";
+    d.innerHTML = DOMPurify.sanitize(marked.parse(this.source, { async: false }) as string, {
+      FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
+      FORBID_ATTR: ["style", "class", "id"],
+    });
+    for (const img of d.querySelectorAll("img")) {
+      const src = this.resolve(img.getAttribute("src") ?? "");
+      if (src) img.setAttribute("src", src); else img.removeAttribute("src");
+    }
+    // A link must not navigate the app window away.
+    d.addEventListener("click", (e) => { if ((e.target as Element).closest("a")) e.preventDefault(); });
+    return d;
+  }
+  /** Opening and closing <details> stays with the page; any other click goes to the editor and shows the source. */
+  ignoreEvent(e: Event) { return !!(e.target as Element | null)?.closest?.("summary"); }
+}
+
+/** The line where the `<tag>` opened on line `n` closes, or -1. */
+function closingLine(state: EditorState, n: number, tag: string): number {
+  let depth = 0;
+  for (let m = n; m <= Math.min(state.doc.lines, n + 300); m++) {
+    const t = state.doc.line(m).text;
+    depth += (t.match(new RegExp(`<${tag}\\b`, "gi"))?.length ?? 0) - (t.match(new RegExp(`</${tag}>`, "gi"))?.length ?? 0);
+    if (depth <= 0) return m;
+  }
+  return -1;
+}
+
 let mermaidCount = 0;
 /** A ```mermaid block drawn as a diagram (the library loads on first use). */
 export class MermaidWidget extends WidgetType {
@@ -102,14 +138,34 @@ export class MermaidWidget extends WidgetType {
 
 const selectionTouches = (state: EditorState, from: number, to: number) => state.selection.ranges.some((r) => r.from <= to && r.to >= from);
 
-/** Blocks that span lines (tables, display math). Block decorations have to come from a state field, not a plugin. */
+/** Blocks that span lines (tables, display math, HTML). Block decorations have to come from a state field, not a plugin. */
 export function blockDecorations(state: EditorState): DecorationSet {
   const out: Range<Decoration>[] = [];
   const doc = state.doc;
   const tree = syntaxTree(state);
   const inCode: [number, number][] = [];
+  const codeAt = (pos: number) => {
+    for (let n: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1); n; n = n.parent) if (n.name === "FencedCode" || n.name === "CodeBlock") return true;
+    return false;
+  };
+  const inHtml: [number, number][] = [];
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    const open = /^ {0,3}<(div|details)\b/i.exec(line.text);
+    if (!open || codeAt(line.from)) continue;
+    const end = closingLine(state, n, open[1]);
+    if (end < 0) continue;
+    const from = line.from, to = doc.line(end).to;
+    if (!selectionTouches(state, from, to)) {
+      inHtml.push([from, to]);
+      out.push(Decoration.replace({ widget: new HtmlWidget(doc.sliceString(from, to), state.facet(imageResolver)), block: true }).range(from, to));
+    }
+    n = end;
+  }
+  const drawnAsHtml = (pos: number) => inHtml.some(([a, b]) => pos >= a && pos <= b);
   tree.iterate({
     enter(node) {
+      if (node.name !== "Document" && drawnAsHtml(node.from)) return false;
       if (node.name === "FencedCode" || node.name === "CodeBlock") {
         inCode.push([node.from, node.to]);
         const info = node.node.getChild("CodeInfo");
@@ -129,7 +185,7 @@ export function blockDecorations(state: EditorState): DecorationSet {
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n);
     const t = line.text.trim();
-    if (!t.startsWith("$$") || skipped(line.from)) continue;
+    if (!t.startsWith("$$") || skipped(line.from) || drawnAsHtml(line.from)) continue;
     let end = -1;
     let tex = "";
     if (t.length > 4 && t.endsWith("$$")) { end = n; tex = t.slice(2, -2); }

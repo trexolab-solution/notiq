@@ -71,3 +71,20 @@
 .cm-live .cm-live-h-mark { background: color-mix(in srgb, #facc15 35%, transparent); border-radius: 3px; }
 .cm-live .cm-live-h-kbd { font-family: var(--font-mono); font-size: .85em; border: 1px solid var(--color-border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--color-bg-tertiary); }
 .cm-live .cm-live-h-small { font-size: .8em; }
+
+.cm-live .cm-live-footid { color: var(--color-primary); font-weight: 600; }
+.cm-live .cm-live-footid::after { content: ". "; }
+.cm-live .cm-live-footdef { font-size: .88em; color: var(--color-text-muted); }
+.cm-live .cm-live-dt { font-weight: 700; }
+.cm-live .cm-live-dd { padding-left: 2em !important; color: var(--color-text-muted); }
+.cm-live .cm-live-abbr { text-decoration: underline dotted; cursor: help; }
+.cm-live .cm-live-html-block { white-space: normal; padding: 4px 0; }
+.cm-live .cm-live-html-block [align="center"] { text-align: center; }
+.cm-live .cm-live-html-block [align="right"] { text-align: right; }
+.cm-live .cm-live-html-block :is(h1, h2, h3, h4, h5, h6) { margin: .4em 0; font-weight: 700; font-size: 1.25em; }
+.cm-live .cm-live-html-block p { margin: .4em 0; }
+.cm-live .cm-live-html-block img { max-width: 100%; }
+.cm-live .cm-live-html-block summary { cursor: pointer; font-weight: 600; }
+.cm-live .cm-live-html-block ul { list-style: disc; padding-left: 1.6em; }
+.cm-live .cm-live-html-block ol { list-style: decimal; padding-left: 1.6em; }
+.cm-live .cm-live-html-block a { color: var(--color-primary); text-decoration: underline; }
