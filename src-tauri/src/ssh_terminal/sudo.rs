@@ -272,6 +272,8 @@ pub struct Setup {
     problem: Option<String>,
     /// The line that sets the server up, when the entry's user name can go on a command line as it is.
     install: Option<String>,
+    /// The same with the download and its check in front, in a release build.
+    download: Option<String>,
     /// What may run again without asking.
     auto: Vec<Allowed>,
 }
@@ -282,6 +284,25 @@ pub struct Allowed {
     command: String,
     runs_left: u32,
     seconds_left: u64,
+}
+
+const RELEASES: &str = "https://github.com/trexolab-solution/notiq/releases/download";
+/// Set by the release build; a build without them has no helper to point at.
+const HELPER_SUMS: (Option<&str>, Option<&str>) = (option_env!("NOTIQ_HELPER_SHA256_X86_64"), option_env!("NOTIQ_HELPER_SHA256_AARCH64"));
+
+/// One line for a root shell: fetches this version's helper into a new folder only root can touch, runs it only if
+/// it is the very file this Notiq was built with, and installs it. `install` is [`install_line`]'s result.
+fn download_line(install: &str, version: &str, sums: (Option<&str>, Option<&str>)) -> Option<String> {
+    let (x86, arm) = (sums.0?, sums.1?);
+    let hex = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let install = install.strip_prefix("sudo ")?;
+    (hex(x86) && hex(arm)).then(|| format!(
+        "umask 022 && cd \"$(mktemp -d /root/notiq-helper.XXXXXX)\" && a=$(uname -m) && \
+         case $a in x86_64) s={x86};; aarch64) s={arm};; *) echo \"no helper for $a\"; false;; esac && \
+         curl -fsSL -o h.tar.gz {RELEASES}/v{version}/notiq-helper-$a.tar.gz && \
+         echo \"$s  h.tar.gz\" | sha256sum -c - && \
+         tar -xzf h.tar.gz --no-same-owner --no-same-permissions && {install}"
+    ))
 }
 
 /// Run on the server from the folder that holds install.sh and the two programs.
@@ -296,10 +317,12 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let id = server_id(key.as_ref(), entry);
     let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
     let user = crate::ssh_connect::load_session_by_id(vault, entry).ok().and_then(|s| s.user);
+    let install = user.and_then(|u| install_line(&id, &approver, &u));
     let state = hub(app);
     let inner = state.sudo.inner();
     Ok(Setup {
-        install: user.and_then(|u| install_line(&id, &approver, &u)),
+        download: install.as_deref().and_then(|line| download_line(line, env!("CARGO_PKG_VERSION"), HELPER_SUMS)),
+        install,
         server_id: id,
         approver,
         watching: inner.watched.contains_key(entry),
@@ -498,6 +521,19 @@ mod tests {
         for bad in ["", "-x", "a b", "a;id", "A"] {
             assert_eq!(install_line("i", "k", bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_download_line_checks_the_file_before_running_anything_from_it() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let install = install_line("i", "k", "web").unwrap();
+        let line = download_line(&install, "1.2.3", (Some(&a), Some(&b))).unwrap();
+        assert!(line.contains("/releases/download/v1.2.3/notiq-helper-$a.tar.gz"));
+        assert!(line.find("sha256sum -c").unwrap() < line.find("tar -xzf").unwrap());
+        assert!(line.ends_with("&& sh install.sh --server-id i --approver k --allow web"));
+        assert!(!line.contains('\n') && !line.contains("  s="));
+        assert_eq!(download_line(&install, "1.2.3", (None, Some(&b))), None);
+        assert_eq!(download_line(&install, "1.2.3", (Some("x; rm"), Some(&b))), None);
     }
 
     #[test]

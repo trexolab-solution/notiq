@@ -6,7 +6,25 @@ on:
     tags: ["v*"]
 
 jobs:
+  # The root helper for servers (sudo-helper/). Built first: the app is built knowing these files' SHA-256.
+  helper:
+    strategy:
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and package
+        run: sh sudo-helper/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helper-${{ matrix.runner }}
+          path: sudo-helper/dist/notiq-helper-*.tar.gz
+          if-no-files-found: error
+
   release:
+    needs: helper
     permissions:
       contents: write
     strategy:
@@ -34,6 +52,22 @@ jobs:
             librsvg2-dev \
             patchelf \
             libgtk-3-dev
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: helper-*
+          path: helper
+          merge-multiple: true
+
+      # Read by option_env! in src-tauri/src/ssh_terminal/sudo.rs; the install command checks against these.
+      - name: Helper checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in x86_64 aarch64; do
+            sum=$(sha256sum "helper/notiq-helper-$arch.tar.gz" | cut -d' ' -f1)
+            echo "NOTIQ_HELPER_SHA256_${arch^^}=$sum" >>"$GITHUB_ENV"
+          done
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -95,6 +129,12 @@ jobs:
         with:
           node-version: 20
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: helper-*
+          path: dist
+          merge-multiple: true
+
       - name: Build extension packages
         run: node browser-extension/build.mjs --out dist
 
@@ -117,7 +157,7 @@ jobs:
       # the REST list endpoint (which includes drafts for a token with contents: write), then POST
       # each file to the uploads endpoint for that id. Assets with the same name are deleted first
       # so re-running the job is safe.
-      - name: Upload zips to the draft release
+      - name: Upload zips and the server helper to the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -129,13 +169,13 @@ jobs:
             exit 1
           fi
           echo "Release id: $RELEASE_ID"
-          for f in dist/notiq-autofill-*.zip; do
+          for f in dist/notiq-autofill-*.zip dist/notiq-helper-*.tar.gz; do
             name=$(basename "$f")
             old=$(gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --paginate --jq ".[] | select(.name==\"$name\") | .id")
             for id in $old; do
               gh api --method DELETE "repos/${{ github.repository }}/releases/assets/$id"
             done
             gh api --method POST "https://uploads.github.com/repos/${{ github.repository }}/releases/$RELEASE_ID/assets?name=$name" \
-              -H "Content-Type: application/zip" --input "$f" --silent
+              -H "Content-Type: application/octet-stream" --input "$f" --silent
             echo "Uploaded $name"
           done

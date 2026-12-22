@@ -4,7 +4,8 @@ Status, 2026-12-22: **phase 1 is built.** Phase 2 has begun: the request, its si
 waiting requests, the daemon, `notiq-run` and the bridge (`sudo-helper/`), tested on Linux with the test standing in
 for Notiq. Notiq's side is in (`src-tauri/src/ssh_terminal/sudo.rs`): following a server, the dialog, signing after
 the master password. `sudo-helper/build.sh` makes static programs
-and `install.sh` puts them on a server. Missing: release builds that ship with Notiq (and their SHA-256 shown), Windows
+and `install.sh` puts them on a server. Release builds now carry the helper and Notiq gives one command that downloads, checks and installs it
+(untried until a release is made). Missing: Windows
 Hello, a log in Notiq, and the security review.
 
 Changed from the design below: the approval key and each entry's server id are derived from the vault key instead of

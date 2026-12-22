@@ -67,27 +67,42 @@ export function SudoHelperCard({ path }: { path: string }) {
       )}
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
-        <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
-          <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
-          <li>
-            Log in as root itself (the provider's web console), not <span className="font-mono">su</span> from the account your AI agent uses.
-            Copy the folder where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code>
-          </li>
-          <li>
-            Check the copies with <code className="font-mono">sha256sum *</code> against the files on this computer, not against
-            a list that came with them.
-          </li>
-          <li>Then run:</li>
-        </ol>
-        {setup.install ? (
-          <div className="mt-1 flex items-start gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.install}</code>
-            <CopyIconButton value={setup.install} label="install command" />
-          </div>
+        {setup.download ? (
+          <>
+            <p className="m-0 mt-1 text-[var(--color-text-muted)]">
+              Log in to the server as root itself (the provider's web console), not <span className="font-mono">su</span> from the
+              account your AI agent uses, and run this one command. It downloads the helper, checks it and installs it.
+            </p>
+            <div className="mt-1 flex items-start gap-2">
+              <code className="max-h-32 min-w-0 flex-1 overflow-auto break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.download}</code>
+              <CopyIconButton value={setup.download} label="install command" />
+            </div>
+          </>
         ) : (
-          <p className="m-0 mt-1 text-[var(--color-text-muted)]">
-            Run install.sh with server id <span className="break-all font-mono">{setup.serverId}</span> and approval key <span className="break-all font-mono">{setup.approver}</span>.
-          </p>
+          <>
+          <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
+            <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
+            <li>
+              Log in as root itself (the provider's web console), not <span className="font-mono">su</span> from the account your AI agent uses.
+              Copy the folder where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code>
+            </li>
+            <li>
+              Check the copies with <code className="font-mono">sha256sum *</code> against the files on this computer, not against
+              a list that came with them.
+            </li>
+            <li>Then run:</li>
+          </ol>
+          {setup.install ? (
+            <div className="mt-1 flex items-start gap-2">
+              <code className="min-w-0 flex-1 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.install}</code>
+              <CopyIconButton value={setup.install} label="install command" />
+            </div>
+          ) : (
+            <p className="m-0 mt-1 text-[var(--color-text-muted)]">
+              Run install.sh with server id <span className="break-all font-mono">{setup.serverId}</span> and approval key <span className="break-all font-mono">{setup.approver}</span>.
+            </p>
+          )}
+          </>
         )}
         <p className="m-0 mt-1 text-[var(--color-text-muted)]">Not security reviewed yet: try it on a test server first.</p>
       </details>

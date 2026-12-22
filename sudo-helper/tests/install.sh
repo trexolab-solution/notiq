@@ -42,4 +42,8 @@ fi
 
 sh dist/install.sh --root "$root" --remove
 [ ! -e "$root/etc/notiq" ] && [ ! -e "$root/usr/local/bin/notiq-run" ] || fail "remove"
+# The packaged form holds the same three files, ready to install.
+mkdir "$root/pkg"
+tar -xzf "dist/notiq-helper-$(uname -m).tar.gz" -C "$root/pkg" --no-same-owner --no-same-permissions
+sh "$root/pkg/install.sh" --root "$root" --server-id "$id" --approver "$key" --allow alice
 echo "install.sh: all checks passed"

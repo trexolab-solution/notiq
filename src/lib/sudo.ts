@@ -10,6 +10,8 @@ export interface SudoSetup {
   problem: string | null;
   /** The line that sets the server up, when it can be made. */
   install: string | null;
+  /** One command that downloads, checks and installs; only a release build has it. */
+  download: string | null;
   /** What may run again without asking. */
   auto: { command: string; runsLeft: number; secondsLeft: number }[];
 }
