@@ -5,6 +5,8 @@
 //! that travelled back to it, so whatever sits between it and Notiq can't change what runs.
 
 pub mod book;
+pub mod daemon;
+pub mod protocol;
 pub mod request;
 
 pub use book::{Book, Refused};
