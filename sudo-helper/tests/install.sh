@@ -13,7 +13,9 @@ id=0123456789abcdef0123456789abcdef
 # Any valid public key will do: nothing is approved here.
 key=d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
 
+chmod -x dist/notiq-sudod dist/notiq-run 2>/dev/null || true
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow alice
+chmod -x dist/notiq-sudod dist/notiq-run 2>/dev/null || true
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow alice
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers"
 [ "$(stat -c %a "$root/usr/local/libexec/notiq-sudod")" = 755 ] || fail "mode"

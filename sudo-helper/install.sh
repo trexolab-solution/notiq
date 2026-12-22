@@ -59,7 +59,7 @@ fi
 hex "$server_id" 32 || die "--server-id must be the 32 characters Notiq shows"
 hex "$approver" 64 || die "--approver must be the 64 characters Notiq shows"
 [ -n "$allow" ] || die "name who may talk to the helper with --allow USER"
-[ -x "$here/notiq-sudod" ] && [ -x "$here/notiq-run" ] || die "notiq-sudod and notiq-run aren't next to this script"
+[ -f "$here/notiq-sudod" ] && [ -f "$here/notiq-run" ] || die "notiq-sudod and notiq-run aren't next to this script"
 if real; then
     for user in $allow; do id "$user" >/dev/null 2>&1 || die "there is no user $user"; done
 fi
