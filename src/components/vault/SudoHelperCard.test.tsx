@@ -37,12 +37,11 @@ describe("SudoHelperCard", () => {
     await act(async () => { root.unmount(); });
   });
 
-  it("keeps uninstalling behind the menu and its own window where the helper is there", async () => {
+  it("keeps uninstalling behind its button and its own window where the helper is there", async () => {
     const root = await render({ installed: true });
     expect(named("Set up server")).toBeUndefined();
     expect(named("Remove from server")).toBeUndefined();
-    await act(async () => { (document.querySelector("[aria-label='Server helper']") as HTMLButtonElement).click(); });
-    await act(async () => { named("Uninstall…")!.click(); });
+    await act(async () => { (document.querySelector("[aria-label='Uninstall the helper']") as HTMLButtonElement).click(); });
     expect(named("Remove from server")?.disabled).toBe(true);
     await act(async () => { root.unmount(); });
   });

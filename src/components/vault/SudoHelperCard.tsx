@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
+import { KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "lucide-react";
+import { Tooltip } from "../ui/Tooltip";
 import { Dialog, DialogBody } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
@@ -72,6 +74,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     }
   };
   const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
+  const icon = "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]";
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
   const there = setup.installed || setup.watching;
   const [dot, state] = updating
@@ -170,19 +173,35 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
         {history.length > 0 && <button type="button" className={plain} onClick={() => open("history")}>History ({history.length})</button>}
         {there && <button type="button" className={plain} onClick={() => open("computers")}>Computers</button>}
         {there && !updating && (
-          <div className="relative ml-auto" onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}
-               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
-            <button type="button" aria-label="Server helper" aria-haspopup="menu" aria-expanded={menu} className={plain}
-                    onClick={() => setMenu(!menu)}>⋯</button>
-            {menu && (
-              <div role="menu" className="absolute right-0 bottom-full z-10 mb-1 flex min-w-40 flex-col rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-1 shadow-lg">
-                {/* Kept within reach: what the server says its version is comes through the login's shell. */}
-                {setup.watching && setup.download && <Item disabled={busy} onClick={() => { setMenu(false); void update(); }}>Reinstall helper</Item>}
-                <Item onClick={() => open("setup")}>Set up again</Item>
-                {setup.download && <Item onClick={() => open("manual")}>Commands to run by hand</Item>}
-                <Item danger onClick={() => open("remove")}>Uninstall…</Item>
-              </div>
-            )}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Tooltip content="Uninstall the helper">
+              <button type="button" aria-label="Uninstall the helper" onClick={() => open("remove")}
+                      className={`${icon} hover:!border-[var(--color-danger,#dc2626)] hover:!text-[var(--color-danger,#dc2626)]`}>
+                <Trash2 size={14} aria-hidden />
+              </button>
+            </Tooltip>
+            <div className="relative" onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}
+                 onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
+              <Tooltip content="More" disabled={menu}>
+                <button type="button" aria-label="Server helper" aria-haspopup="menu" aria-expanded={menu} className={icon}
+                        onClick={() => setMenu(!menu)}>
+                  <MoreHorizontal size={14} aria-hidden />
+                </button>
+              </Tooltip>
+              {menu && (
+                <div role="menu" className="absolute right-0 bottom-full z-10 mb-1.5 flex w-64 flex-col gap-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-1 shadow-xl">
+                  {/* Kept within reach: what the server says its version is comes through the login's shell. */}
+                  {setup.watching && setup.download && (
+                    <Item icon={<RefreshCw size={14} />} hint="You approve it here" disabled={busy}
+                          onClick={() => { setMenu(false); void update(); }}>Reinstall helper</Item>
+                  )}
+                  <Item icon={<KeyRound size={14} />} hint="Over SSH, with the sudo password" onClick={() => open("setup")}>Set up again</Item>
+                  {setup.download && (
+                    <Item icon={<Terminal size={14} />} hint="Commands for a root shell" onClick={() => open("manual")}>Do it by hand</Item>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -212,11 +231,17 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   );
 }
 
-function Item({ children, danger, disabled, onClick }: { children: React.ReactNode; danger?: boolean; disabled?: boolean; onClick: () => void }) {
+function Item({ children, icon, hint, disabled, onClick }: {
+  children: React.ReactNode; icon: React.ReactNode; hint: string; disabled?: boolean; onClick: () => void;
+}) {
   return (
     <button type="button" role="menuitem" disabled={disabled} onClick={onClick}
-            className={`cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-left text-xs hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 ${danger ? "text-[var(--color-danger,#dc2626)]" : "text-[var(--color-text)]"}`}>
-      {children}
+            className="flex cursor-pointer items-start gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:cursor-default disabled:opacity-50">
+      <span aria-hidden className="mt-0.5 shrink-0 text-[var(--color-text-muted)]">{icon}</span>
+      <span className="flex flex-col">
+        <span className="text-xs font-medium">{children}</span>
+        <span className="text-[11px] text-[var(--color-text-muted)]">{hint}</span>
+      </span>
     </button>
   );
 }
