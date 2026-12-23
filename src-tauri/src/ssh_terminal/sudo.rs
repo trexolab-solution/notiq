@@ -540,7 +540,7 @@ fn as_update(line: &str) -> Option<String> {
 async fn run_once(upstream: &super::relay::Upstream, command: &str, input: Option<&[u8]>) -> Result<String, String> {
     let ran = async {
         let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
-        channel.exec(true, command).await.map_err(|e| format!("Couldn't start the install: {e}"))?;
+        channel.exec(true, command).await.map_err(|e| format!("Couldn't start it: {e}"))?;
         if let Some(input) = input {
             channel.data(input).await.map_err(|e| e.to_string())?;
         }
@@ -555,14 +555,14 @@ async fn run_once(upstream: &super::relay::Upstream, command: &str, input: Optio
                     output.drain(..over);
                 }
                 ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
-                ChannelMsg::Failure => return Err("The server refused to run the install.".to_string()),
+                ChannelMsg::Failure => return Err("The server refused to run it.".to_string()),
                 _ => {}
             }
         }
         let text = visible(&String::from_utf8_lossy(&output));
-        if code == Some(0) { Ok(text) } else { Err(format!("The install failed.\n{text}")) }
+        if code == Some(0) { Ok(text) } else { Err(format!("The server answered with an error.\n{text}")) }
     };
-    tokio::time::timeout(INSTALL_FOR, ran).await.map_err(|_| "The install took too long. Check the server before trying again.".to_string())?
+    tokio::time::timeout(INSTALL_FOR, ran).await.map_err(|_| "The server took too long. Check it before trying again.".to_string())?
 }
 
 /// Cleared however the install ends.
@@ -695,7 +695,10 @@ pub async fn sudo_devices(path: String, window: WebviewWindow, app: AppHandle) -
     let entry = crate::ssh_connect::entry_id(&vault, &path)?;
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let own = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
-    Ok(devices(&run_on(&app, &vault, &entry, "cat /etc/notiq/approvers").await?, &own))
+    let file = run_on(&app, &vault, &entry, "cat /etc/notiq/approvers").await.map_err(|e| {
+        if e.contains("No such file") { "The Notiq helper isn't installed on this server yet.".to_string() } else { e }
+    })?;
+    Ok(devices(&file, &own))
 }
 
 /// Asks the server to add this computer (`remove` empty) or to take one off. Either is a root command like any other:
