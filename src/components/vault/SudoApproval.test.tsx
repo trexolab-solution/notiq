@@ -103,6 +103,20 @@ describe("SudoApproval", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("colours the countdown as it runs out, and tells its window when there is nothing left", async () => {
+    let asks = [{ ...ASK, secondsLeft: 8 }];
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? asks : undefined));
+    const told: boolean[] = [];
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval onAsking={(a) => told.push(a)} />); });
+    await flush();
+    expect(document.querySelector("[data-testid=sudo-countdown]")?.className).toContain("animate-pulse");
+    asks = [];
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    expect(told).toEqual([true, false]);
+    await act(async () => { root.unmount(); });
+  });
+
   it("says when a request only looks like the helper update", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: false }] : undefined));
     const root = createRoot(document.body.appendChild(document.createElement("div")));

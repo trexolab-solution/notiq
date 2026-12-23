@@ -1669,7 +1669,7 @@ fn foreground_window() -> Foreground {}
 
 /// Hands the focus back to `prev` (our process is the foreground one at this point, so Windows allows it).
 #[cfg(windows)]
-fn restore_foreground(prev: Foreground) {
+pub(crate) fn restore_foreground(prev: Foreground) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
     // SAFETY: both calls only read/act on a window handle and tolerate stale handles (checked with IsWindow).
     unsafe {
@@ -1679,7 +1679,7 @@ fn restore_foreground(prev: Foreground) {
     }
 }
 #[cfg(not(windows))]
-fn restore_foreground(_prev: Foreground) {}
+pub(crate) fn restore_foreground(_prev: Foreground) {}
 
 /// The window that was in front when the prompt was shown (raw HWND; 0 = none).
 #[cfg(windows)]
@@ -1687,7 +1687,7 @@ static PREV_FOREGROUND: std::sync::atomic::AtomicIsize = std::sync::atomic::Atom
 
 /// Remembers the current foreground window, unless it is the prompt itself (shown twice in a row).
 #[cfg(windows)]
-fn remember_prev_foreground(prompt: &tauri::WebviewWindow) {
+pub(crate) fn remember_prev_foreground(prompt: &tauri::WebviewWindow) {
     let h = foreground_window();
     let ours = prompt.hwnd().map(|w| w.0 as isize == h as isize).unwrap_or(false);
     if !ours {
@@ -1695,14 +1695,14 @@ fn remember_prev_foreground(prompt: &tauri::WebviewWindow) {
     }
 }
 #[cfg(not(windows))]
-fn remember_prev_foreground(_prompt: &tauri::WebviewWindow) {}
+pub(crate) fn remember_prev_foreground(_prompt: &tauri::WebviewWindow) {}
 
 #[cfg(windows)]
-fn take_prev_foreground() -> Foreground {
+pub(crate) fn take_prev_foreground() -> Foreground {
     PREV_FOREGROUND.swap(0, Ordering::AcqRel) as Foreground
 }
 #[cfg(not(windows))]
-fn take_prev_foreground() -> Foreground {}
+pub(crate) fn take_prev_foreground() -> Foreground {}
 
 /// The UI answers a request (allowed credentials, a `choose` list, or an error such as `denied`).
 #[tauri::command]

@@ -832,7 +832,7 @@ pub fn run() {
                         StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
                     )
                     // Sized to its content and centred on each show; nothing to remember.
-                    .with_denylist(&[autofill::PROMPT_LABEL])
+                    .with_denylist(&[autofill::PROMPT_LABEL, ssh_terminal::sudo_window::LABEL])
                     .build(),
             )
             // Auto-start on machine boot (cross-platform). The "--hidden" arg
@@ -888,6 +888,9 @@ pub fn run() {
         ssh_terminal::sudo::sudo_setup,
         ssh_terminal::sudo::sudo_watch,
         ssh_terminal::sudo::sudo_pending,
+        ssh_terminal::sudo_window::sudo_prompt_ready,
+        ssh_terminal::sudo_window::sudo_prompt_show,
+        ssh_terminal::sudo_window::sudo_prompt_hide,
         ssh_terminal::sudo::sudo_answer,
         ssh_terminal::sudo::sudo_stop_auto,
         ssh_terminal::sudo::sudo_history,
@@ -1218,6 +1221,10 @@ pub fn run() {
                 // Kept alive (hidden) between requests; closing it (Alt+F4) answers the open request with Deny.
                 api.prevent_close();
                 let _ = window.emit_to(autofill::PROMPT_LABEL, autofill::DISMISS_EVENT, ());
+            } else if window.label() == ssh_terminal::sudo_window::LABEL {
+                // Alt+F4 is a Deny of the request on screen.
+                api.prevent_close();
+                let _ = window.emit_to(ssh_terminal::sudo_window::LABEL, "sudo:dismiss", ());
             }
         }
     });

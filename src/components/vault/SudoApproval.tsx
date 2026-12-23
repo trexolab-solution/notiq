@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Clock } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
@@ -11,9 +12,12 @@ import { helloStatus } from "../../lib/hello";
 const askedAt = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" });
 
-/** Asks about a command a server wants to run as root. Mounted once in the main window's shell. */
-export function SudoApproval() {
-  const [asks, setAsks] = useState<SudoAsk[]>([]);
+/**
+ * Asks about a command a server wants to run as root. In its own small window (`SudoPromptApp`), and mounted in the
+ * main window too, which only gets the requests when that window can't be made.
+ */
+export function SudoApproval({ onAsking, onListening }: { onAsking?: (asking: boolean) => void; onListening?: () => void } = {}) {
+  const [asks, setAsks] = useState<SudoAsk[] | null>(null);
   const seq = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -25,15 +29,20 @@ export function SudoApproval() {
       // Not the desktop app.
     }
   }, []);
-  useEffect(() => { const off = onSudoChanged(() => { void refresh(); }); void refresh(); return off; }, [refresh]);
+  const listening = useRef(onListening);
+  useEffect(() => { const off = onSudoChanged(() => { void refresh(); }); void refresh(); listening.current?.(); return off; }, [refresh]);
+  const waiting = asks ? asks.length : null;
+  const tell = useRef(onAsking);
+  useEffect(() => { tell.current = onAsking; });
+  useEffect(() => { if (waiting !== null) tell.current?.(waiting > 0); }, [waiting]);
   // A request runs out on its own; nothing else would say so.
   useEffect(() => {
-    if (!asks.length) return;
+    if (!waiting) return;
     const t = setInterval(() => { void refresh(); }, 1000);
     return () => clearInterval(t);
-  }, [asks.length, refresh]);
+  }, [waiting, refresh]);
 
-  const ask = asks[0];
+  const ask = asks?.[0];
   // Keyed: the next request starts with an empty password and Deny focused.
   return ask ? <SudoDialog key={ask.key} ask={ask} onDone={refresh} /> : null;
 }
@@ -63,11 +72,20 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     const mark = end.current;
     const body = mark?.closest("[data-dialog-body]");
     if (!mark || !body) return;
-    const look = () => { if (mark.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 2) setInView(true); };
+    const look = () => { const box = body.getBoundingClientRect();
+      if (mark.getBoundingClientRect().bottom <= box.bottom + 2) setInView(true); };
     look();
     body.addEventListener("scroll", look);
     window.addEventListener("resize", look);
-    return () => { body.removeEventListener("scroll", look); window.removeEventListener("resize", look); };
+    // In a window still hidden nothing has a size yet: looked again once it is on screen.
+    const later = setTimeout(look, ARM_MS);
+    window.addEventListener("focus", look);
+    return () => {
+      clearTimeout(later);
+      body.removeEventListener("scroll", look);
+      window.removeEventListener("resize", look);
+      window.removeEventListener("focus", look);
+    };
   }, []);
 
   const answer = async (allow: boolean) => {
@@ -92,6 +110,16 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid})`],
     ["Asked at", askedAt(ask.askedAt)],
   ];
+  // Alt+F4 on the small window.
+  const deny = useRef(() => {});
+  useEffect(() => { deny.current = () => { void answer(false); }; });
+  useEffect(() => {
+    const off = Promise.resolve().then(() => listen("sudo:dismiss", () => deny.current())).catch(() => undefined);
+    return () => { void off.then((un) => un?.()); };
+  }, []);
+  // The last half minute catches the eye, the last ten seconds more so.
+  const urgency = ask.secondsLeft <= 10 ? "font-bold text-[var(--color-danger,#dc2626)] motion-safe:animate-pulse"
+    : ask.secondsLeft <= 30 ? "font-semibold text-[var(--color-warning)]" : "text-[var(--color-text-muted)]";
   const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
   return (
@@ -163,7 +191,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
           )}
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
       </div>
-      <DialogFooter start={<span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--color-text-muted)]"><Clock size={13} aria-hidden />Expires in {left}</span>}>
+      <DialogFooter start={<span data-testid="sudo-countdown" className={`inline-flex items-center gap-1.5 text-xs tabular-nums ${urgency}`}><Clock size={13} aria-hidden />Expires in {left}</span>}>
         <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
         <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>{hello ? "Run with Windows Hello" : `Run as ${ask.runAs}`}</DialogButton>
       </DialogFooter>

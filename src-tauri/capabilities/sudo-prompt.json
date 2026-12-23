@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "sudo-prompt",
+  "description": "Minimal capability for the small window a server's root request is answered in (its commands are app commands)",
+  "windows": ["sudo-prompt"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging"
+  ]
+}

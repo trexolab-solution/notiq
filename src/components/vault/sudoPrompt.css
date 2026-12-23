@@ -1,0 +1,3 @@
+/* The approval dialog fills its own borderless window: no scrim around it, no rounded card inside a card. */
+.sudo-window .dlg-scrim { padding: 0; background: var(--color-bg-secondary); }
+.sudo-window .dlg-panel { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border: 0; border-radius: 0; animation: none; }

@@ -18,9 +18,10 @@ const isStickyNotesList = hash === "#/sticky-notes-list";
 const isQuickSearch = hash === "#/quick-search"; // 0.7.0 quick search
 const isAutofillPrompt = hash === "#/autofill-prompt"; // browser-autofill approval window
 const isRemoteFiles = hash.startsWith("#/remote-files"); // a saved server's file manager in its own window
+const isSudoPrompt = hash === "#/sudo-prompt"; // a server's root request, in its own small window
 
 // Every window's uncaught errors go to the local error log (Settings → About → Report a bug); nothing is sent.
-installErrorCapture(isStickyNote || isStickyNotesList ? "sticky" : isQuickSearch ? "quick-search" : isAutofillPrompt ? "autofill" : isRemoteFiles ? "files" : "main");
+installErrorCapture(isStickyNote || isStickyNotesList ? "sticky" : isQuickSearch ? "quick-search" : isAutofillPrompt ? "autofill" : isRemoteFiles ? "files" : isSudoPrompt ? "autofill" : "main");
 
 if (isStickyNote) {
   // ── Sticky Note window ────────────────────────────────────────────────────
@@ -70,6 +71,16 @@ if (isStickyNote) {
           <AutofillPromptApp />
         </Suspense>
       </PromptErrorBoundary>
+    </React.StrictMode>,
+  );
+} else if (isSudoPrompt) {
+  const SudoPromptApp = lazy(() => import("./components/vault/SudoPromptApp"));
+
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <Suspense fallback={null}>
+        <SudoPromptApp />
+      </Suspense>
     </React.StrictMode>,
   );
 } else if (isRemoteFiles) {

@@ -23,7 +23,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
-use super::{data_dir, from_main, hex, sign_in, sudo_log, SshTerminalState};
+use super::{data_dir, from_main, hex, sign_in, sudo_log, sudo_window, SshTerminalState};
 use crate::ssh_client::{Connect, KnownHosts};
 use crate::vault::{VaultState, ERR_LOCKED};
 
@@ -413,6 +413,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
 
 fn changed(app: &AppHandle) {
     let _ = app.emit_to("main", CHANGED, ());
+    let _ = app.emit_to(sudo_window::LABEL, CHANGED, ());
 }
 
 fn hub(app: &AppHandle) -> State<'_, SshTerminalState> {
@@ -805,7 +806,13 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
                 Some(FromClient::Approve { id: request.request_id, signature: sign(request, &device).to_vec() })
             };
             let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, approve, |new| {
-                if new { super::bring_forward(&app2); }
+                if new {
+                    // Asked in its own small window; the main one only when that can't be made.
+                    sudo_window::open(&app2, |app| {
+                        super::bring_forward(app);
+                        changed(app);
+                    });
+                }
                 changed(&app2);
             }).await;
             super::relay::disconnect(&upstream).await;
@@ -849,9 +856,18 @@ pub struct Ask {
     touches: bool,
 }
 
+/// Where a request may be read and answered.
+fn asking(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == sudo_window::LABEL { Ok(()) } else { from_main(window) }
+}
+
 #[tauri::command]
 pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<Vec<Ask>, String> {
-    from_main(&window)?;
+    asking(&window)?;
+    // The small window asks while there is one.
+    if window.label() == "main" && sudo_window::asks() {
+        return Ok(Vec::new());
+    }
     let waiting: Vec<(String, String, Request, Instant)> = hub(&app).sudo.inner().waiting.iter()
         .map(|(key, w)| (key.clone(), w.entry.clone(), w.request.clone(), w.seen))
         .collect();
@@ -902,7 +918,7 @@ pub fn sudo_stop_auto(path: String, window: WebviewWindow, app: AppHandle, vault
 /// Approving takes the master password or Windows Hello: a program that can click in this window still can't approve.
 #[tauri::command]
 pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hello: Option<bool>, remember: Option<bool>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
-    from_main(&window)?;
+    asking(&window)?;
     let vault = app.state::<VaultState>();
     if allow {
         prove(&app, &vault, password, hello).await?;

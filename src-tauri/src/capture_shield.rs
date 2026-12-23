@@ -166,6 +166,7 @@ pub fn refresh(app: &AppHandle) {
     apply_to(app, MAIN_LABEL, vault);
     apply_to(app, crate::quick_search::WINDOW_LABEL, vault);
     apply_to(app, crate::autofill::PROMPT_LABEL, should_protect(m, unlocked, Kind::Prompt));
+    apply_to(app, crate::ssh_terminal::sudo_window::LABEL, should_protect(m, unlocked, Kind::Prompt));
 }
 
 /// Loads the saved mode and applies it. Call once at startup.

@@ -72,6 +72,8 @@ export interface SudoRecord {
 
 export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });
 /** Resolves with what the server printed. An empty password means the one saved with the entry. */
+/** The small approval window: its page listens, has something to ask, has nothing left. */
+export const sudoPrompt = (step: "ready" | "show" | "hide") => invoke<void>(`sudo_prompt_${step}`);
 /** What the installer writes for AI agents when asked to; a test holds it to install.sh. */
 export const AGENT_NOTE = `## Root commands (Notiq)
 
