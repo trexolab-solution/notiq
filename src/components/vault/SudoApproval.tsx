@@ -141,7 +141,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
       <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--color-border)] px-[var(--dlg-pad-x)] py-3">
           <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
-            <PasswordInput autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
+            <PasswordInput autoFocus autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
           </label>
           {ours || ask.approver || ask.touches ? null : ask.script ? (

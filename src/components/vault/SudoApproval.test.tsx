@@ -94,6 +94,15 @@ describe("SudoApproval", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("opens with the cursor in the password box", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [ASK] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    expect((document.activeElement as HTMLInputElement | null)?.autocomplete).toBe("current-password");
+    await act(async () => { root.unmount(); });
+  });
+
   it("says when a request only looks like the helper update", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: false }] : undefined));
     const root = createRoot(document.body.appendChild(document.createElement("div")));
