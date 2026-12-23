@@ -417,6 +417,8 @@ pub struct Setup {
     install: Option<String>,
     /// The same with the download and its check in front, in a release build.
     download: Option<String>,
+    /// The line that takes the helper off again, for a root shell; only where `download` is there.
+    removal: Option<String>,
     /// The entry's user, and whether a password is saved with it (never the password).
     login: String,
     password_saved: bool,
@@ -435,6 +437,8 @@ pub struct Allowed {
 const RELEASES: &str = "https://github.com/trexolab-solution/notiq/releases/download";
 /// Set by the release build; a build without them has no helper to point at.
 const HELPER_SUMS: (Option<&str>, Option<&str>) = (option_env!("NOTIQ_HELPER_SHA256_X86_64"), option_env!("NOTIQ_HELPER_SHA256_AARCH64"));
+
+const REMOVE: &str = "sudo sh install.sh --remove";
 
 /// One line for a root shell: fetches this version's helper into a new folder only root can touch, runs it only if
 /// it is the very file this Notiq was built with, and installs it. `install` is [`install_line`]'s result.
@@ -471,6 +475,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let state = hub(app);
     let inner = state.sudo.inner();
     Ok(Setup {
+        removal: download_line(REMOVE, env!("CARGO_PKG_VERSION"), HELPER_SUMS),
         download: install.as_deref().and_then(|line| download_line(line, env!("CARGO_PKG_VERSION"), HELPER_SUMS)),
         install,
         login,
@@ -594,6 +599,19 @@ async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<St
 pub async fn sudo_install(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
                           window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
+    install_or_remove(app, path, false, password, master, hello).await
+}
+
+/// Takes the helper off the server, the same way it was put on.
+#[tauri::command]
+pub async fn sudo_remove(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
+                         window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+    from_main(&window)?;
+    install_or_remove(app, path, true, password, master, hello).await
+}
+
+async fn install_or_remove(app: AppHandle, path: String, remove: bool, password: Option<String>, master: Option<String>,
+                           hello: Option<bool>) -> Result<String, String> {
     let password = password.map(Zeroizing::new);
     let vault = app.state::<VaultState>();
     let entry = crate::ssh_connect::entry_id(&vault, &path)?;
@@ -603,7 +621,7 @@ pub async fn sudo_install(path: String, password: Option<String>, master: Option
     let id = server_id(key.as_ref(), &entry);
     let approver = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
     let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
-    let install = format!("{} --watch {}", name(&connect.user)?, connect.user);
+    let install = if remove { REMOVE.to_string() } else { format!("{} --watch {}", name(&connect.user)?, connect.user) };
     let line = download_line(&install, env!("CARGO_PKG_VERSION"), HELPER_SUMS).ok_or("This build of Notiq has no helper to install. Use a release.")?;
     let command = as_root(&connect.user, &line).ok_or("The command can't be quoted.")?;
     let secret = if connect.user == "root" {

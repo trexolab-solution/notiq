@@ -892,6 +892,7 @@ pub fn run() {
         ssh_terminal::sudo::sudo_stop_auto,
         ssh_terminal::sudo::sudo_history,
         ssh_terminal::sudo::sudo_install,
+        ssh_terminal::sudo::sudo_remove,
         ssh_terminal::sudo::sudo_update,
         ssh_terminal::sudo::sudo_devices,
         ssh_terminal::sudo::sudo_device_change,

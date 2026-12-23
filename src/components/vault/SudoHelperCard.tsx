@@ -4,6 +4,7 @@ import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
+import { SudoHistory } from "./SudoHistory";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
@@ -150,35 +151,30 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       )}
       <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
         <SudoDevices path={path} code={setup.code} />
-        {/* Kept within reach: what the server says its version is comes through the login's shell. */}
-        {setup.watching && !setup.outdated && setup.download && !updating && (
+        {!updating && (setup.watching || history.length > 0) && (
           <details className="text-xs">
             <summary className={summary}>Server helper</summary>
-            <p className={`${muted} mt-1`}>No update is needed. {reinstall("Install it again")}</p>
+            {/* Kept within reach: what the server says its version is comes through the login's shell. */}
+            {setup.watching && !setup.outdated && setup.download && (
+              <p className={`${muted} mt-1`}>No update is needed. {reinstall("Install it again")}</p>
+            )}
+            <details className="mt-1">
+              <summary className={summary}>Remove it from the server</summary>
+              {setup.removal ? (
+                <>
+                  <SudoInstall remove path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={read} />
+                  <details className="mt-2">
+                    <summary className={summary}>Remove by hand instead</summary>
+                    <Command value={setup.removal} />
+                  </details>
+                </>
+              ) : (
+                <p className={`${muted} mt-1`}>As root on the server, from the helper's folder: <code className="font-mono">sh install.sh --remove</code></p>
+              )}
+            </details>
           </details>
         )}
-        {history.length > 0 && (
-          <details className="text-xs">
-            <summary className={summary}>History</summary>
-            <ul className="m-0 mt-1 max-h-48 list-none overflow-auto p-0">
-              {history.map((r, i) => (
-                <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] py-1 first:border-t-0">
-                  <code className="break-all font-mono">{r.command}</code>
-                  {r.script && (
-                    <details>
-                      <summary className={summary}>Script</summary>
-                      <pre className="m-0 mt-1 overflow-auto whitespace-pre-wrap break-all font-mono [direction:ltr] [unicode-bidi:bidi-override]">{r.script}</pre>
-                    </details>
-                  )}
-                  <div className="text-[var(--color-text-muted)]">
-                    <span className={r.decision === "denied" ? "text-[var(--color-danger,#dc2626)]" : ""}>{r.decision}</span>
-                    {" · "}{r.user} in {r.folder} · {new Date(r.at * 1000).toLocaleString()}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+        {history.length > 0 && <SudoHistory records={history} />}
       </div>
     </Section>
   );
@@ -189,7 +185,7 @@ function Command({ value }: { value: string }) {
   return (
     <div className="mt-1 flex items-start gap-2">
       <code className="max-h-16 min-w-0 flex-1 overflow-auto break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{value}</code>
-      <CopyIconButton value={value} label="install command" />
+      <CopyIconButton value={value} label="command" />
     </div>
   );
 }

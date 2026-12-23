@@ -16,6 +16,8 @@ export interface SudoSetup {
   install: string | null;
   /** One command that downloads, checks and installs; only a release build has it. */
   download: string | null;
+  /** The line that takes the helper off again. */
+  removal: string | null;
   /** The entry's user, and whether a password is saved with it. */
   login: string;
   passwordSaved: boolean;
@@ -70,6 +72,8 @@ export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history"
 /** Resolves with what the server printed. An empty password means the one saved with the entry. */
 export const sudoInstall = (path: string, password: string, master: string, hello: boolean) =>
   invoke<string>("sudo_install", { path, password: password || null, master: master || null, hello });
+export const sudoRemove = (path: string, password: string, master: string, hello: boolean) =>
+  invoke<string>("sudo_remove", { path, password: password || null, master: master || null, hello });
 /** Resolves with what the server printed, once the update was approved and ran. */
 export const sudoUpdate = (path: string) => invoke<string>("sudo_update", { path });
 export interface SudoDevice {

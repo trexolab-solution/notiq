@@ -41,6 +41,17 @@ describe("SudoInstall", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("takes the helper off with the same proof", async () => {
+    invoke.mockImplementation(async () => "Removed.");
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoInstall remove path="a.ssh" login="alpha" passwordSaved onSavePassword={() => {}} onInstalled={() => {}} />); });
+    await type("master-made-up", "current-password");
+    const go = [...document.querySelectorAll("button")].find((b) => b.textContent === "Remove from server") as HTMLButtonElement;
+    await act(async () => { go.click(); });
+    expect(invoke).toHaveBeenCalledWith("sudo_remove", { path: "a.ssh", password: null, master: "master-made-up", hello: false });
+    await act(async () => { root.unmount(); });
+  });
+
   it("asks for a missing password and keeps it in the entry unless unticked", async () => {
     for (const keep of [true, false]) {
       const saved = vi.fn();
