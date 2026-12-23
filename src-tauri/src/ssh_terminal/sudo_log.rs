@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "ssh_sudo_log";
 /// The oldest go first.
 const KEEP: usize = 500;
+/// And past this size: the file is rewritten on every decision, and scripts make long lines.
+const MOST_BYTES: usize = 2 * 1024 * 1024;
 const AAD: &[u8] = b"notiq-sudo-log";
 const NONCE: usize = 24;
 
@@ -62,7 +64,12 @@ pub fn add(dir: &Path, key: &[u8; 32], record: &Record) -> Result<(), String> {
     let mut lines: Vec<&str> = old.lines().collect();
     let line = seal(key, record).ok_or("couldn't encrypt the log line")?;
     lines.push(&line);
-    let from = lines.len().saturating_sub(KEEP);
+    let mut from = lines.len().saturating_sub(KEEP);
+    let mut size: usize = lines[from..].iter().map(|l| l.len() + 1).sum();
+    while size > MOST_BYTES && from + 1 < lines.len() {
+        size -= lines[from].len() + 1;
+        from += 1;
+    }
     crate::vault::atomic_write(&path, format!("{}\n", lines[from..].join("\n")).as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -94,6 +101,11 @@ mod tests {
         assert_eq!(read(&dir, &[1; 32], "e", 2), vec![record(KEEP + 1), record(KEEP)]);
         assert!(read(&dir, &[2; 32], "e", 10).is_empty());
         assert!(read(&dir, &[1; 32], "other", 10).is_empty());
+        let long = Record { script: Some("x".repeat(MOST_BYTES / 3)), ..record(0) };
+        for _ in 0..3 {
+            add(&dir, &[1; 32], &long).unwrap();
+        }
+        assert!(std::fs::metadata(dir.join(FILE)).unwrap().len() <= MOST_BYTES as u64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -162,13 +162,26 @@ fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
 
 const HARMLESS: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
+/// A program's name without its version, the shells counted as one.
+fn family(program: &Path) -> &str {
+    let name = program.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    match name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+        "sh" | "bash" | "dash" | "zsh" | "ksh" => "sh",
+        other => other,
+    }
+}
+
 /// Refuses text an interpreter could read differently from how it is shown: Python (and others) decode a file by the
 /// encoding its first lines name, and a lone carriage return ends a line for some of them.
 fn reads_as_shown(text: &str) -> Result<(), &'static str> {
+    // Some skip the mark and still read the #! line behind it.
+    if text.starts_with('\u{feff}') {
+        return Err("starts with a byte order mark");
+    }
     if text.replace("\r\n", "\n").contains('\r') {
         return Err("has a carriage return inside a line");
     }
-    for line in text.trim_start_matches('\u{feff}').split('\n').take(2) {
+    for line in text.split('\n').take(2) {
         let line = line.trim_start();
         let Some(at) = line.find("coding").filter(|_| line.starts_with('#')) else { continue };
         for (at, _) in line[at..].match_indices("coding").map(|(i, w)| (i + at, w)) {
@@ -245,11 +258,21 @@ fn check_command(cwd: &Path, argv: &[String], script: Option<&Script>) -> Result
     check_folder(cwd)?;
     let program = Path::new(argv.first().ok_or("no command")?);
     let copied = script.map(|s| s.arg as usize);
-    match script {
-        Some(s) if s.arg == 0 => {
-            shebang(&s.text)?;
+    // Held to the same rules wherever the script stands: perl and ruby act on the #! line themselves.
+    if let Some(s) = script.filter(|s| s.arg == 0 || s.text.starts_with("#!")) {
+        let (interpreter, option) = shebang(&s.text)?;
+        if s.arg != 0 {
+            let named = match option {
+                Some(name) if Path::new(interpreter).ends_with("env") => Path::new(name),
+                _ => Path::new(interpreter),
+            };
+            if family(named) != family(program) {
+                return Err(format!("the script's #! line names another program than {}", program.display()));
+            }
         }
-        _ => roots_own(program)?,
+    }
+    if script.map_or(true, |s| s.arg != 0) {
+        roots_own(program)?;
     }
     for (_, arg) in argv.iter().enumerate().skip(1).filter(|(i, _)| Some(*i) != copied) {
         for value in paths_in(arg) {

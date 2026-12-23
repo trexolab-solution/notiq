@@ -129,7 +129,13 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
     reached.current = el.scrollTop + el.clientHeight;
     onSeen?.(atEnd(el));
     // A smaller window can hide an end that was in view.
-    const resized = () => { setMore(el.scrollHeight - el.clientHeight > 2); if (!atEnd(el)) onSeen?.(false); };
+    // The text wraps anew, so what was read no longer says where: from the top again.
+    const resized = () => {
+      el.scrollTop = 0;
+      reached.current = el.clientHeight;
+      setMore(el.scrollHeight - el.clientHeight > 2);
+      onSeen?.(atEnd(el));
+    };
     window.addEventListener("resize", resized);
     return () => window.removeEventListener("resize", resized);
   }, [command, onSeen]);

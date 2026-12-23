@@ -184,6 +184,19 @@ fn asked_approved_and_run_as_root() {
         assert!(!self::text(&done).1.contains("nobody answered"), "{text:?} was asked about");
     }
 
+    // Handed to perl, which would follow these lines itself.
+    for text in [
+        "#!/bin/sh /tmp/other.sh\n",
+        "#!/bin/sh\necho\n",
+        "#!/usr/bin/perl -I/tmp -MEvil\n",
+        "\u{feff}#!/bin/sh\necho\n",
+    ] {
+        write(text, 0o777);
+        let done = ask(&helper, root, &["perl", mine.to_str().unwrap()]).wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(126), "{text:?}");
+        assert!(!self::text(&done).1.contains("nobody answered"), "{text:?} was asked about");
+    }
+
     // A terminal is not a file to read commands from.
     let done = ask(&helper, root, &["sh", "/dev/tty"]).wait_with_output().unwrap();
     assert!(done.status.code() == Some(126) && !text(&done).1.contains("nobody answered"));
