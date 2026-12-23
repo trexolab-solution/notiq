@@ -7,7 +7,7 @@ import { SudoDevices } from "./SudoDevices";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
-export function SudoHelperCard({ path }: { path: string }) {
+export function SudoHelperCard({ path, onSavePassword }: { path: string; onSavePassword: (password: string) => void }) {
   const [setup, setSetup] = useState<SudoSetup | null>(null);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<SudoRecord[]>([]);
@@ -123,7 +123,7 @@ export function SudoHelperCard({ path }: { path: string }) {
         <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
         {setup.download ? (
           <>
-            <SudoInstall path={path} login={setup.login} passwordSaved={setup.passwordSaved} onInstalled={() => void change(true)} />
+            <SudoInstall path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={() => void change(true)} />
             <p className="m-0 mt-1 text-[var(--color-text-muted)]">
               Log in to the server as root itself (the provider's web console), not <span className="font-mono">su</span> from the
               account your AI agent uses, and run this one command. It downloads the helper, checks it and installs it.

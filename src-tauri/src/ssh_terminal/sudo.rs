@@ -252,6 +252,10 @@ impl Hub {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub fn watching(&self, entry: &str) -> bool {
+        self.inner().watched.contains_key(entry)
+    }
+
     pub fn installing(&self, server: &str) -> bool {
         self.installing.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(server)
     }
@@ -460,7 +464,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let approver = public_hex(&device_key(&data_dir(app)?, key.as_ref())?);
     let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
     let connect = session.and_then(|s| Connect::from_session(s).ok());
-    let password_saved = connect.as_ref().is_some_and(|c| c.password.is_some());
+    let password_saved = crate::ssh_connect::saved_password(vault, entry).is_some();
     let user = connect.map(|c| c.user);
     let login = user.clone().unwrap_or_default();
     let install = user.and_then(|u| install_line(&id, &approver, &u));
@@ -584,10 +588,10 @@ async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<St
     crate::vault_backup::verify_open_password(app, vault, master, open).await
 }
 
-/// Installs the helper over SSH with the entry's login. The password is the one typed here, or else the one saved
-/// with the entry; it goes to sudo on the server and is kept nowhere.
+/// Installs the helper over SSH with the entry's login, which is also who may ask. The password is the one typed here,
+/// or else the one saved with the entry; it goes to sudo on the server and is not kept here.
 #[tauri::command]
-pub async fn sudo_install(path: String, agent: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
+pub async fn sudo_install(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
                           window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
     let password = password.map(Zeroizing::new);
@@ -599,17 +603,14 @@ pub async fn sudo_install(path: String, agent: String, password: Option<String>,
     let id = server_id(key.as_ref(), &entry);
     let approver = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
     let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
-    name(&connect.user)?;
-    if agent.trim() == connect.user {
-        return Err("The agent needs a user of its own: on the account Notiq logs in with it could take the password. Install from the provider's web console instead.".into());
-    }
-    let install = format!("{} --watch {}", name(agent.trim())?, connect.user);
+    let install = format!("{} --watch {}", name(&connect.user)?, connect.user);
     let line = download_line(&install, env!("CARGO_PKG_VERSION"), HELPER_SUMS).ok_or("This build of Notiq has no helper to install. Use a release.")?;
     let command = as_root(&connect.user, &line).ok_or("The command can't be quoted.")?;
     let secret = if connect.user == "root" {
         None
     } else {
-        let typed = password.as_deref().filter(|p| !p.is_empty()).or(connect.password.as_deref());
+        let saved = crate::ssh_connect::saved_password(&vault, &entry);
+        let typed = password.as_deref().filter(|p| !p.is_empty()).or(saved.as_deref()).map(String::as_str);
         Some(Zeroizing::new(format!("{}\n", typed.ok_or("Enter the sudo password")?)))
     };
 

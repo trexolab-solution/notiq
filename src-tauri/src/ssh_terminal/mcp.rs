@@ -19,6 +19,7 @@ const NOT_RUNNING: &str = "Notiq isn't running, or terminal access is off. Open 
 pub enum Op {
     List,
     Run { server: String, command: String, reason: String, timeout_seconds: Option<u64> },
+    RunAsRoot { server: String, argv: Vec<String>, reason: String, timeout_seconds: Option<u64> },
 }
 
 /// The app's one-line answer.
@@ -42,7 +43,7 @@ fn tools() -> Value {
         },
         {
             "name": "run_command",
-            "description": "Run one shell command on a server over SSH. The user sees the exact command and your reason in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password. A command that needs root, on a server with the Notiq helper: notiq-run --reason \"why, for the user\" -- program arguments (the user approves it in Notiq). Run it from / with full paths (cd / && notiq-run …): the helper refuses a folder or file that anyone but root can change.",
+            "description": "Run one shell command on a server over SSH. The user sees the exact command and your reason in Notiq and allows or denies it; wait for that. No terminal and no input are given, so use non-interactive flags. There is no sudo password. For a command that needs root use run_as_root.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -52,6 +53,21 @@ fn tools() -> Value {
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Default 120." }
                 },
                 "required": ["server", "command", "reason"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "run_as_root",
+            "description": "Run one program as root on a server that has the Notiq helper. The user sees the exact program, arguments and your reason in Notiq and approves or denies it; wait for that. It runs in / with no input, so use non-interactive flags and full paths; files you name must be ones only root can change. For pipes or several commands give [\"/bin/sh\", \"-c\", \"...\"].",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "server": { "type": "string", "description": "A name from list_servers." },
+                    "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The program and its arguments, one per item, e.g. [\"/usr/bin/apt-get\", \"update\"]." },
+                    "reason": { "type": "string", "description": "Shown to the user before they approve, in the user's language and at most 500 characters: why, and what it changes on the server." },
+                    "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Includes the wait for the user. Default 300." }
+                },
+                "required": ["server", "argv", "reason"],
                 "additionalProperties": false
             }
         }
@@ -64,6 +80,11 @@ fn op_of(params: &Value) -> Result<Op, String> {
     match params["name"].as_str() {
         Some("list_servers") => Ok(Op::List),
         Some("run_command") => Ok(Op::Run { server: text("server")?, command: text("command")?, reason: text("reason")?, timeout_seconds: args["timeout_seconds"].as_u64() }),
+        Some("run_as_root") => {
+            let argv = args["argv"].as_array().and_then(|a| a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<Vec<_>>>())
+                .ok_or("\"argv\" must be a list of strings.")?;
+            Ok(Op::RunAsRoot { server: text("server")?, argv, reason: text("reason")?, timeout_seconds: args["timeout_seconds"].as_u64() })
+        }
         _ => Err("There is no such tool.".into()),
     }
 }

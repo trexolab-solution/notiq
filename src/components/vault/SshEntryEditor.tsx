@@ -446,7 +446,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
 
         </Section>
         <SshTerminalCard key={tab.filePath} tab={tab} />
-        {tab.filePath && <SudoHelperCard key={`sudo-${tab.filePath}`} path={tab.filePath} />}
+        {tab.filePath && <SudoHelperCard key={`sudo-${tab.filePath}`} path={tab.filePath} onSavePassword={(p) => setField("password", p)} />}
           </>) },
           { id: "signin", label: "Sign in", content: (<>
         <Section title="Sign in"

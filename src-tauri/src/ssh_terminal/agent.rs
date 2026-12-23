@@ -19,6 +19,25 @@ const RUN_FOR: u64 = 120;
 const RUN_AT_MOST: u64 = 600;
 const OFF: &str = "AI agents are turned off in Notiq (Settings, terminal access).";
 
+const ROOT_FOR: u64 = 300;
+
+/// One word for the server's shell, whatever it holds.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// The line that asks the helper. Everything the agent gave is quoted, so the login itself runs nothing but this.
+fn root_line(argv: &[String], reason: &str) -> Result<String, String> {
+    if argv.first().is_none_or(|p| p.trim().is_empty() || p.starts_with('-')) {
+        return Err("The program is missing.".into());
+    }
+    check_shown(reason, "reason", MAX_REASON)?;
+    // Checked as one text: an empty argument is fine, hidden characters and great length are not.
+    check_command(&argv.join(" "))?;
+    let words: Vec<String> = argv.iter().map(|a| quoted(a)).collect();
+    Ok(format!("cd / && notiq-run --reason {} -- {}", quoted(reason), words.join(" ")))
+}
+
 /// What the person reads must be what runs: nothing invisible, nothing that reorders the text.
 fn check_command(command: &str) -> Result<(), String> {
     check_shown(command, "command", MAX_COMMAND)
@@ -81,6 +100,7 @@ pub(super) async fn serve(app: &AppHandle, op: Op, program: Option<super::who::P
     let done = match op {
         Op::List => list(app),
         Op::Run { server, command, reason, timeout_seconds } => run(app, &server, &command, &reason, timeout_seconds, program).await,
+        Op::RunAsRoot { server, argv, reason, timeout_seconds } => run_as_root(app, &server, &argv, &reason, timeout_seconds).await,
     };
     match done {
         Ok(text) => Answer { ok: true, text },
@@ -101,10 +121,37 @@ async fn run(app: &AppHandle, server: &str, command: &str, reason: &str, timeout
     open_settings(app)?;
     let id = entry(app, server).ok_or_else(|| format!("No server called \"{server}\". Use a name from list_servers."))?;
     let on = || entry(app, server).as_deref() == Some(id.as_str());
-    let mut ended = app.state::<SshTerminalState>().end.subscribe();
+    let ended = app.state::<SshTerminalState>().end.subscribe();
     let upstream = super::allow_and_sign_in(app, Kind::Run, server, &id, Some((command, reason)), program, &on).await?;
+    execute(upstream, command, timeout.unwrap_or(RUN_FOR), ended).await
+}
 
-    let limit = Duration::from_secs(timeout.unwrap_or(RUN_FOR).clamp(1, RUN_AT_MOST));
+/// Asked about once, by the helper's own question, which shows the program and takes the master password or Windows
+/// Hello. So only where Notiq is watching for that question; the sign-in itself runs nothing else.
+async fn run_as_root(app: &AppHandle, server: &str, argv: &[String], reason: &str, timeout: Option<u64>) -> Result<String, String> {
+    let command = root_line(argv, reason)?;
+    open_settings(app)?;
+    let id = entry(app, server).ok_or_else(|| format!("No server called \"{server}\". Use a name from list_servers."))?;
+    let state = app.state::<SshTerminalState>();
+    if !state.sudo.watching(&id) {
+        return Err("Notiq isn't watching this server for root commands. Ask the user to open its entry, Connection, \"Approve root commands\", and turn it on (installing the helper first if needed).".into());
+    }
+    let ended = state.end.subscribe();
+    let vault = app.state::<VaultState>();
+    let known = super::KnownHosts::new(super::data_dir(app)?.join("ssh_known_hosts.json"));
+    let load = || {
+        let connect = super::Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, &id)?)?;
+        if state.sudo.installing(&super::sudo::server_of(&connect)) {
+            return Err("The root helper is being installed on this server. Try again in a minute.".into());
+        }
+        Ok(connect)
+    };
+    let upstream = super::sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
+    execute(upstream, &command, timeout.unwrap_or(ROOT_FOR), ended).await
+}
+
+async fn execute(upstream: super::relay::Upstream, command: &str, seconds: u64, mut ended: tokio::sync::watch::Receiver<u64>) -> Result<String, String> {
+    let limit = Duration::from_secs(seconds.clamp(1, RUN_AT_MOST));
     let (mut out, mut err, mut code) = (Captured::default(), Captured::default(), None);
     let ran = async {
         let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
@@ -148,6 +195,17 @@ mod tests {
             assert!(check_command(bad).is_err(), "{bad:?}");
         }
         assert!(check_command(&"a".repeat(MAX_COMMAND + 1)).is_err());
+    }
+
+    #[test]
+    fn a_root_request_hands_the_login_nothing_but_quoted_words() {
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(root_line(&argv(&["/bin/echo", "a'; id #", ""]), "it's $(x)").unwrap(),
+                   r#"cd / && notiq-run --reason 'it'\''s $(x)' -- '/bin/echo' 'a'\''; id #' ''"#);
+        for bad in [argv(&[]), argv(&[" "]), argv(&["-x"]), argv(&["ls", "a\u{202E}b"])] {
+            assert!(root_line(&bad, "why").is_err(), "{bad:?}");
+        }
+        assert!(root_line(&argv(&["ls"]), " ").is_err());
     }
 
     #[test]

@@ -162,6 +162,12 @@ Never tried on a server. After
 its review: an update leaves the approvers alone, the helper takes only the exact form of the change command, and any
 request that names the approvers file or command is warned about. The list shown comes through the login account.
 
+Changed after 0.34.0, at the owner's choice: **Install on server** sets up the entry's own login (`--allow` and
+`--watch` the same user), with the saved password, or a typed one that is then kept in the entry by default. An AI agent
+may therefore share the account that has sudo. Accepted risk: an agent that already ran there could have set a trap for
+the password at install time. Root commands still need the approval in Notiq. The MCP server has `run_as_root`, asked
+about once, by the helper's question, and only while Notiq watches that server. Not security reviewed.
+
 ## 4. In Notiq
 
 ### 4.1 Dialog

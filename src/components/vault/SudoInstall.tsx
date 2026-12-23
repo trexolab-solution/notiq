@@ -3,13 +3,12 @@ import { PasswordInput } from "../ui/PasswordInput";
 import { sudoInstall } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
 
-/** Installs the helper from here, over the entry's own login. Only where this build knows the helper's checksum. */
-export function SudoInstall({ path, login, passwordSaved, onInstalled }: {
-  path: string; login: string; passwordSaved: boolean; onInstalled: () => void;
+/** Installs the helper from here, on the entry's own login. Only where this build knows the helper's checksum. */
+export function SudoInstall({ path, login, passwordSaved, onSavePassword, onInstalled }: {
+  path: string; login: string; passwordSaved: boolean; onSavePassword: (password: string) => void; onInstalled: () => void;
 }) {
-  const [agent, setAgent] = useState("");
   const [password, setPassword] = useState("");
-  const [clean, setClean] = useState(false);
+  const [keep, setKeep] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [failed, setFailed] = useState("");
@@ -18,15 +17,16 @@ export function SudoInstall({ path, login, passwordSaved, onInstalled }: {
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   const hello = helloOn && !master;
   const root = login === "root";
-  const same = agent.trim() === login;
-  const ready = !!agent.trim() && !same && clean && (root || passwordSaved || !!password) && (!!master || hello) && !busy;
+  const ready = (root || passwordSaved || !!password) && (!!master || hello) && !busy;
 
   const install = async () => {
     setBusy(true);
     setFailed("");
     setResult("");
     try {
-      setResult(await sudoInstall(path, agent.trim(), password, master, hello));
+      setResult(await sudoInstall(path, password, master, hello));
+      // Only now: sudo took it.
+      if (keep && password && !root) onSavePassword(password);
       setPassword("");
       setMaster("");
       onInstalled();
@@ -39,20 +39,13 @@ export function SudoInstall({ path, login, passwordSaved, onInstalled }: {
     }
   };
 
-  const field = "w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-xs text-[var(--color-text)]";
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-2">
       <p className="m-0 font-medium">Install from here</p>
-      <label className="flex flex-col gap-1">
-        User your AI agent runs as on the server
-        <input className={field} value={agent} spellCheck={false} autoComplete="off" onChange={(e) => setAgent(e.target.value)} />
-      </label>
-      {same && (
-        <p role="alert" className="m-0 text-[var(--color-warning)]">
-          That is the account Notiq logs in with: the agent could take the password there. Give the agent its own user without
-          sudo, or install from your provider's web console with the command below.
-        </p>
-      )}
+      <p className="m-0 text-[var(--color-text-muted)]">
+        Sets up <span className="font-mono">{login}</span>: its root commands then wait for your approval here. If an AI agent
+        already ran as {login}, it could have set a trap for the password: use the command below instead.
+      </p>
       {!root && (
         <label className="flex flex-col gap-1">
           sudo password for {login}
@@ -60,10 +53,12 @@ export function SudoInstall({ path, login, passwordSaved, onInstalled }: {
                          placeholder={passwordSaved ? "Leave empty to use the one saved in this entry" : "Not saved: type it"} />
         </label>
       )}
-      <label className="flex items-start gap-2">
-        <input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />
-        No AI agent has ever run as {login} on this server, through Notiq or otherwise.
-      </label>
+      {!root && !passwordSaved && (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+          Save this password in the entry
+        </label>
+      )}
       <label className="flex flex-col gap-1">
         Notiq master password
         <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)}

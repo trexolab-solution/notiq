@@ -15,30 +15,41 @@ const button = () => [...document.querySelectorAll("button")].find((b) => b.text
 afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); });
 
 describe("SudoInstall", () => {
-  it("asks for the agent's user and the promise, warns about one account, and leaves a saved password to the app", async () => {
+  const render = async (passwordSaved: boolean, saved: () => void) => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_install" ? "Installed." : undefined));
-    const installed = vi.fn();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => { root.render(<SudoInstall path="a.ssh" login="alpha" passwordSaved onInstalled={installed} />); });
-    const user = document.querySelector("input[spellcheck=false]") as HTMLInputElement;
-    const type = async (value: string, into: HTMLInputElement = user) => act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(into, value);
-      into.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await type("alpha");
-    expect(document.body.textContent).toContain("take the password");
-    await type("agent");
-    expect(document.body.textContent).not.toContain("take the password");
+    await act(async () => { root.render(<SudoInstall path="a.ssh" login="alpha" passwordSaved={passwordSaved} onSavePassword={saved} onInstalled={() => {}} />); });
+    return root;
+  };
+  const type = async (value: string, autocomplete: string) => act(async () => {
+    const into = document.querySelector(`input[autocomplete=${autocomplete}]`) as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(into, value);
+    into.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("needs only the master password where the entry has a password", async () => {
+    const saved = vi.fn();
+    const root = await render(true, saved);
+    expect(document.querySelector("input[type=checkbox]")).toBeNull();
     expect(button().disabled).toBe(true);
-    await act(async () => { (document.querySelector("input[type=checkbox]") as HTMLInputElement).click(); });
-    expect(button().disabled).toBe(true);
-    await type("master-made-up", document.querySelector("input[autocomplete=current-password]") as HTMLInputElement);
-    await type("alpha");
-    expect(button().disabled).toBe(true);
-    await type("agent");
+    await type("master-made-up", "current-password");
     await act(async () => { button().click(); });
-    expect(invoke).toHaveBeenCalledWith("sudo_install", { path: "a.ssh", agent: "agent", password: null, master: "master-made-up", hello: false });
-    expect(installed).toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("sudo_install", { path: "a.ssh", password: null, master: "master-made-up", hello: false });
+    expect(saved).not.toHaveBeenCalled();
     await act(async () => { root.unmount(); });
+  });
+
+  it("asks for a missing password and keeps it in the entry unless unticked", async () => {
+    for (const keep of [true, false]) {
+      const saved = vi.fn();
+      const root = await render(false, saved);
+      await type("made-up-sudo", "off");
+      await type("master-made-up", "current-password");
+      if (!keep) await act(async () => { (document.querySelector("input[type=checkbox]") as HTMLInputElement).click(); });
+      await act(async () => { button().click(); });
+      expect(saved.mock.calls).toEqual(keep ? [["made-up-sudo"]] : []);
+      await act(async () => { root.unmount(); });
+      document.body.innerHTML = "";
+    }
   });
 });

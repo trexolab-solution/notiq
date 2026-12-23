@@ -89,6 +89,13 @@ pub fn load_session_by_id(state: &VaultState, id: &str) -> Result<SshSession, St
     parse_session(&raw, if secret(&v, "privateKey").is_some() { Auth::Key } else { Auth::Password })
 }
 
+/// The password saved with the entry, also where it signs in with a key: sudo on the server asks for it.
+pub fn saved_password(state: &VaultState, id: &str) -> Option<Zeroizing<String>> {
+    let raw = content_by_id(state, id).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    secret(&v, "password").map(|p| Zeroizing::new(p.to_string()))
+}
+
 /// What a terminal name is suggested from.
 pub fn title_by_id(state: &VaultState, id: &str) -> Result<String, String> {
     let raw = content_by_id(state, id)?;
