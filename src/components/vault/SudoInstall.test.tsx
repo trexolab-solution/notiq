@@ -16,14 +16,14 @@ afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); });
 
 describe("SudoInstall", () => {
   it("asks for the agent's user and the promise, warns about one account, and leaves a saved password to the app", async () => {
-    invoke.mockResolvedValue("Installed.");
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_install" ? "Installed." : undefined));
     const installed = vi.fn();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => { root.render(<SudoInstall path="a.ssh" login="alpha" passwordSaved onInstalled={installed} />); });
     const user = document.querySelector("input[spellcheck=false]") as HTMLInputElement;
-    const type = async (value: string) => act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(user, value);
-      user.dispatchEvent(new Event("input", { bubbles: true }));
+    const type = async (value: string, into: HTMLInputElement = user) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(into, value);
+      into.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await type("alpha");
     expect(document.body.textContent).toContain("take the password");
@@ -31,8 +31,13 @@ describe("SudoInstall", () => {
     expect(document.body.textContent).not.toContain("take the password");
     expect(button().disabled).toBe(true);
     await act(async () => { (document.querySelector("input[type=checkbox]") as HTMLInputElement).click(); });
+    expect(button().disabled).toBe(true);
+    await type("master-made-up", document.querySelector("input[autocomplete=current-password]") as HTMLInputElement);
+    await type("alpha");
+    expect(button().disabled).toBe(true);
+    await type("agent");
     await act(async () => { button().click(); });
-    expect(invoke).toHaveBeenCalledWith("sudo_install", { path: "a.ssh", agent: "agent", password: null });
+    expect(invoke).toHaveBeenCalledWith("sudo_install", { path: "a.ssh", agent: "agent", password: null, master: "master-made-up", hello: false });
     expect(installed).toHaveBeenCalled();
     await act(async () => { root.unmount(); });
   });

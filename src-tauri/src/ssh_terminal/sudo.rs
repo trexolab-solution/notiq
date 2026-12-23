@@ -160,7 +160,8 @@ struct Inner {
 
 #[derive(Default)]
 pub struct Hub {
-    /// The entry whose helper is being installed. Agents get no new way into it while the password is in use.
+    /// The server ([`server_of`]) whose helper is being installed. No entry that leads there opens anything new
+    /// while the password is in use.
     installing: std::sync::Mutex<Option<String>>,
     inner: Mutex<Inner>,
 }
@@ -170,8 +171,8 @@ impl Hub {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn installing(&self, entry: &str) -> bool {
-        self.installing.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(entry)
+    pub fn installing(&self, server: &str) -> bool {
+        self.installing.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(server)
     }
 
     /// Locked or turned off: nothing is followed, nothing can be approved.
@@ -406,12 +407,19 @@ const INSTALL_OUTPUT: usize = 16 * 1024;
 
 /// What is run over SSH to install as root. `line` is [`download_line`]'s result.
 fn as_root(login: &str, line: &str) -> Option<String> {
+    // The script gets no input: where sudo asked for no password, the one written is still waiting there.
     (!line.contains('\'')).then(|| if login == "root" {
-        format!("/bin/sh -c '{line}'")
+        format!("/bin/sh -c 'exec </dev/null; {line}'")
     } else {
-        // -k: always asks, so what is written is the answer to that and nothing else.
-        format!("/usr/bin/sudo -k -S -p '' -- /bin/sh -c '{line}'")
+        // -k: nothing remembered from before stands in for the password.
+        format!("/usr/bin/sudo -k -S -p '' -- /bin/sh -c 'exec </dev/null; {line}'")
     })
+}
+
+/// Where an entry leads, to tell two entries for one server apart from two servers. A server written two ways (name
+/// and address) is not seen through.
+pub fn server_of(c: &Connect) -> String {
+    format!("{}:{}", c.host.trim_end_matches('.').to_ascii_lowercase(), c.port)
 }
 
 /// Cleared however the install ends.
@@ -423,10 +431,21 @@ impl Drop for Installing<'_> {
     }
 }
 
+/// The person, not merely something that can click in this window: the master password or Windows Hello.
+async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<String>, hello: Option<bool>) -> Result<(), String> {
+    let open = vault.key_copy().ok_or(ERR_LOCKED)?.0;
+    if hello == Some(true) {
+        return crate::hello::verify_open(app, &open).await;
+    }
+    let master = master.ok_or("Enter your master password")?;
+    crate::vault_backup::verify_open_password(app, vault, master, open).await
+}
+
 /// Installs the helper over SSH with the entry's login. The password is the one typed here, or else the one saved
 /// with the entry; it goes to sudo on the server and is kept nowhere.
 #[tauri::command]
-pub async fn sudo_install(path: String, agent: String, password: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+pub async fn sudo_install(path: String, agent: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
+                          window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
     let password = password.map(Zeroizing::new);
     let vault = app.state::<VaultState>();
@@ -438,6 +457,9 @@ pub async fn sudo_install(path: String, agent: String, password: Option<String>,
     let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
     let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
     name(&connect.user)?;
+    if agent.trim() == connect.user {
+        return Err("The agent needs a user of its own: on the account Notiq logs in with it could take the password. Install from the provider's web console instead.".into());
+    }
     let install = format!("{} --watch {}", name(agent.trim())?, connect.user);
     let line = download_line(&install, env!("CARGO_PKG_VERSION"), HELPER_SUMS).ok_or("This build of Notiq has no helper to install. Use a release.")?;
     let command = as_root(&connect.user, &line).ok_or("The command can't be quoted.")?;
@@ -448,13 +470,14 @@ pub async fn sudo_install(path: String, agent: String, password: Option<String>,
         Some(Zeroizing::new(format!("{}\n", typed.ok_or("Enter the sudo password")?)))
     };
 
+    prove(&app, &vault, master, hello).await?;
     let state = hub(&app);
     {
         let mut installing = state.sudo.installing.lock().unwrap_or_else(|e| e.into_inner());
         if installing.is_some() {
             return Err("Another install is still running.".into());
         }
-        *installing = Some(entry.clone());
+        *installing = Some(server_of(&connect));
     }
     let _installing = Installing(&state.sudo);
     // A session an agent already has could watch what happens to the account.
@@ -610,13 +633,7 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hel
     from_main(&window)?;
     let vault = app.state::<VaultState>();
     if allow {
-        let open = vault.key_copy().ok_or(ERR_LOCKED)?.0;
-        if hello == Some(true) {
-            crate::hello::verify_open(&app, &open).await?;
-        } else {
-            let password = password.ok_or("Enter your master password")?;
-            crate::vault_backup::verify_open_password(&app, &vault, password, open).await?;
-        }
+        prove(&app, &vault, password, hello).await?;
     }
     let Some((entry, request, answers)) = hub(&app).sudo.take(&key) else {
         changed(&app);
@@ -701,7 +718,7 @@ mod tests {
 
     #[test]
     fn only_root_s_own_login_installs_without_sudo() {
-        assert_eq!(as_root("root", "true").unwrap(), "/bin/sh -c 'true'");
+        assert_eq!(as_root("root", "true").unwrap(), "/bin/sh -c 'exec </dev/null; true'");
         assert!(as_root("web", "true").unwrap().starts_with("/usr/bin/sudo -k -S"));
         assert_eq!(as_root("web", "echo 'x'"), None);
     }

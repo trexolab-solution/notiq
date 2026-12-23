@@ -143,8 +143,9 @@ jumped. These fixes have not been reviewed again.
 Built (phase 3, part 2): in a release build the entry can install the helper itself. The login is root, or sudo gets
 the password typed there or else the one saved with the entry. The person names the agent's user and states that no
 agent has run as the login account; meanwhile Notiq opens nothing new for agents on that entry and refuses while it
-has connections open. It can't see an agent already on the server. Never tried on a server (needs a release); not
-security reviewed.
+has connections open. It can't see an agent already on the server. Never tried on a server (needs a release). After
+its security review: the agent's user must differ from the login, the master password or Hello is asked, every entry for
+the same host and port is held back, and the script gets no input. These fixes have not been reviewed again.
 
 ## 4. In Notiq
 

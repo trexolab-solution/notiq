@@ -181,6 +181,10 @@ fn reads_as_shown(text: &str) -> Result<(), &'static str> {
     if text.replace("\r\n", "\n").contains('\r') {
         return Err("has a carriage return inside a line");
     }
+    // Perl also finds a #! line behind spaces or a colon.
+    if text.split('\n').next().and_then(|first| first.find("#!")).is_some_and(|at| at > 0) {
+        return Err("has #! somewhere other than the very start of its first line");
+    }
     for line in text.split('\n').take(2) {
         let line = line.trim_start();
         let Some(at) = line.find("coding").filter(|_| line.starts_with('#')) else { continue };

@@ -58,8 +58,8 @@ export interface SudoRecord {
 
 export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });
 /** Resolves with what the server printed. An empty password means the one saved with the entry. */
-export const sudoInstall = (path: string, agent: string, password: string) =>
-  invoke<string>("sudo_install", { path, agent, password: password || null });
+export const sudoInstall = (path: string, agent: string, password: string, master: string, hello: boolean) =>
+  invoke<string>("sudo_install", { path, agent, password: password || null, master: master || null, hello });
 export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */

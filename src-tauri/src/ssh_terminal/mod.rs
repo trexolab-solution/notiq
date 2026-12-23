@@ -601,9 +601,6 @@ impl EntryGate {
 /// Asks the person, then signs in to the server they allowed (asking again about a server not trusted yet).
 async fn allow_and_sign_in(app: &AppHandle, kind: Kind, alias: &str, id: &str, run: Option<(&str, &str)>, program: Option<who::Program>,
                            on: &(dyn Fn() -> bool + Send + Sync)) -> Result<relay::Upstream, String> {
-    if app.state::<SshTerminalState>().sudo.installing(id) {
-        return Err("The root helper is being installed on this server. Try again in a minute.".into());
-    }
     let allowed = ask(app, kind, alias, id, None, run, program.clone(), on).await?;
     // Still on, and the same entry, now that the vault is open.
     if !on() {
@@ -614,6 +611,9 @@ async fn allow_and_sign_in(app: &AppHandle, kind: Kind, alias: &str, id: &str, r
     sign_in(
         || {
             let connect = Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, id)?)?;
+            if app.state::<SshTerminalState>().sudo.installing(&sudo::server_of(&connect)) {
+                return Err("The root helper is being installed on this server. Try again in a minute.".into());
+            }
             if target_text(&connect) != allowed {
                 return Err("The entry changed after you allowed it. Try again.".into());
             }
