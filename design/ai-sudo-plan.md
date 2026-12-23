@@ -168,6 +168,10 @@ may therefore share the account that has sudo. Accepted risk: an agent that alre
 the password at install time. Root commands still need the approval in Notiq. The MCP server has `run_as_root`, asked
 about once, by the helper's question, and only while Notiq watches that server. Not security reviewed.
 
+**Telling the agents** (`install.sh --tell-agents`, a ticked box in the install window): a marked block in
+`/etc/claude-code/CLAUDE.md` and, for Codex, in the user's `~/.codex/AGENTS.md`, written as that user. Convenience only:
+an agent that ignores it still can't get root without the approval. Removed on uninstall.
+
 ## 4. In Notiq
 
 ### 4.1 Dialog

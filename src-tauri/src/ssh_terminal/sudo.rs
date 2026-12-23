@@ -620,10 +620,10 @@ async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<St
 /// Installs the helper over SSH with the entry's login, which is also who may ask. The password is the one typed here,
 /// or else the one saved with the entry; it goes to sudo on the server and is not kept here.
 #[tauri::command]
-pub async fn sudo_install(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
+pub async fn sudo_install(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>, tell: Option<bool>,
                           window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
-    install_or_remove(app, path, false, password, master, hello).await
+    install_or_remove(app, path, false, tell == Some(true), password, master, hello).await
 }
 
 /// Takes the helper off the server, the same way it was put on.
@@ -631,10 +631,10 @@ pub async fn sudo_install(path: String, password: Option<String>, master: Option
 pub async fn sudo_remove(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
                          window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
-    install_or_remove(app, path, true, password, master, hello).await
+    install_or_remove(app, path, true, false, password, master, hello).await
 }
 
-async fn install_or_remove(app: AppHandle, path: String, remove: bool, password: Option<String>, master: Option<String>,
+async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: bool, password: Option<String>, master: Option<String>,
                            hello: Option<bool>) -> Result<String, String> {
     let password = password.map(Zeroizing::new);
     let vault = app.state::<VaultState>();
@@ -645,7 +645,8 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, password:
     let id = server_id(key.as_ref(), &entry);
     let approver = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
     let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
-    let install = if remove { REMOVE.to_string() } else { format!("{} --watch {}", name(&connect.user)?, connect.user) };
+    let tell = if tell { " --tell-agents" } else { "" };
+    let install = if remove { REMOVE.to_string() } else { format!("{} --watch {}{tell}", name(&connect.user)?, connect.user) };
     let line = download_line(&install, env!("CARGO_PKG_VERSION"), HELPER_SUMS).ok_or("This build of Notiq has no helper to install. Use a release.")?;
     let command = as_root(&connect.user, &line).ok_or("The command can't be quoted.")?;
     let secret = if connect.user == "root" {

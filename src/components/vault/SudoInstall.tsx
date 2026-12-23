@@ -3,7 +3,7 @@ import { CircleCheck, CircleX } from "lucide-react";
 import { PasswordInput } from "../ui/PasswordInput";
 import { DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { SudoDisclosure } from "./SudoDisclosure";
-import { sudoInstall, sudoRemove } from "../../lib/sudo";
+import { AGENT_NOTE, sudoInstall, sudoRemove } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
 
 /** Puts the helper on the server from here, over the entry's own login, or takes it off again. Only where this build
@@ -20,6 +20,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
   const [master, setMaster] = useState("");
   const [helloOn, setHelloOn] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [tell, setTell] = useState(true);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   const hello = helloOn && !typing;
   const root = login === "root";
@@ -31,7 +32,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
     setFailed("");
     setResult("");
     try {
-      setResult(await (remove ? sudoRemove : sudoInstall)(path, password, master, hello));
+      setResult(await (remove ? sudoRemove(path, password, master, hello) : sudoInstall(path, password, master, hello, tell)));
       // The field is only there where the entry has none, so nothing saved is replaced.
       if (keep && password) onSavePassword(password);
       setPassword("");
@@ -109,6 +110,18 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
           Notiq master password
           <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)} />
         </label>
+      )}
+      {!remove && (
+        <>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} />
+            Tell AI agents on this server how to ask for root
+          </label>
+          <SudoDisclosure title="What they are told">
+            <pre className="m-0 whitespace-pre-wrap text-[var(--color-text-muted)]">{AGENT_NOTE}</pre>
+            <p className="m-0 mt-2 text-[var(--color-text-muted)]">Added to Claude Code's system file and to Codex's file for {login}. Uninstalling takes it out again.</p>
+          </SudoDisclosure>
+        </>
       )}
       {failed && (
         <>

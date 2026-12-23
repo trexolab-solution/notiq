@@ -19,7 +19,7 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 hex() { [ "${#1}" -eq "$2" ] && case "$1" in *[!0-9a-f]*) false ;; *) true ;; esac; }
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-root='' server_id='' approver='' allow='' watch='' remove=''
+root='' server_id='' approver='' allow='' watch='' remove='' tell=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --server-id) server_id=${2:?}; shift 2 ;;
@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
             watch=$2; shift 2 ;;
         --root) root=${2:?}; shift 2 ;;
         --remove) remove=yes; shift ;;
+        --tell-agents) tell=yes; shift ;;
         *) die "unknown option $1" ;;
     esac
 done
@@ -47,7 +48,60 @@ bin=$root/usr/local/bin
 config=$root/etc/notiq
 units=$root/etc/systemd/system
 
+# Keeps one marked part of a file of instructions for AI agents: sh -s FILE add|remove. Everything else in the file
+# stays. Run as the file's owner, so that a link planted there leads only where that user could write anyway.
+note() {
+    cat <<'SCRIPT'
+set -eu
+file=$1 begin='<!-- notiq:begin -->' end='<!-- notiq:end -->'
+[ -d "$(dirname -- "$file")" ] || exit 0
+[ -f "$file" ] || [ "$2" = add ] || exit 0
+new=$(mktemp)
+if [ -f "$file" ]; then
+    # Cut only where both marks are there: a lone one must not take the rest of the file with it.
+    if grep -qxF "$begin" "$file" && grep -qxF "$end" "$file"; then
+        sed "/^$begin\$/,/^$end\$/d" "$file" >"$new"
+    else
+        cat "$file" >"$new"
+    fi
+fi
+if [ "$2" = add ]; then
+    {
+        echo "$begin"
+        cat <<'NOTE'
+## Root commands (Notiq)
+Do not use sudo here and never ask for a password. For anything that needs root, run:
+    cd / && notiq-run --reason "why, in simple words" -- /full/path/program arguments
+For pipes or several commands: cd / && notiq-run --reason "..." -- /bin/sh -c '...'
+The user approves or denies it on their own computer; wait up to 2 minutes. Exit code 126 means refused: do not retry.
+NOTE
+        echo "$end"
+    } >>"$new"
+fi
+if [ -s "$new" ]; then cat "$new" >"$file"; else rm -f "$file"; fi
+rm -f "$new"
+SCRIPT
+}
+
+# Claude Code reads the first for every user, and only root can change it. Codex has a file per user.
+tell_agents() {
+    claude=$root/etc/claude-code/CLAUDE.md
+    if [ "$1" = add ]; then mkdir -p "$(dirname -- "$claude")"; chmod 0755 "$(dirname -- "$claude")"; fi
+    note | sh -s -- "$claude" "$1"
+    if [ -f "$claude" ]; then chmod 0644 "$claude"; fi
+    if ! real; then return 0; fi
+    for user in $2; do
+        home=$(getent passwd "$user" | cut -d: -f6)
+        if [ -d "$home/.codex" ]; then
+            note | runuser -u "$user" -- sh -s -- "$home/.codex/AGENTS.md" "$1" ||
+                echo "Warning: couldn't write $user's Codex instructions." >&2
+        fi
+    done
+}
+
 if [ -n "$remove" ]; then
+    # Who was let in is read from the group, before it goes.
+    tell_agents remove "$(if real; then getent group notiq | cut -d: -f4 | tr ',' ' '; fi)"
     if real; then
         systemctl disable --now notiq-sudod.socket 2>/dev/null || true
         systemctl stop notiq-sudod.service 2>/dev/null || true
@@ -131,6 +185,7 @@ UNIT
 sync
 
 if ! real; then
+    [ -z "$tell" ] || tell_agents add ''
     echo "Files laid out under $root."
     exit 0
 fi
@@ -155,4 +210,8 @@ systemctl enable --now notiq-sudod.socket
 # Run by the helper itself (an update from Notiq), restarting it would cut off this and any other command under way.
 # It leaves by itself once it is idle and sees it was replaced.
 [ -n "${NOTIQ_UPDATING:-}" ] || systemctl try-restart notiq-sudod.service
+if [ -n "$tell" ]; then
+    tell_agents add "$(printf '%s\n' $allow $watch | sort -u)"
+    echo "AI agents on this server are told to ask through notiq-run."
+fi
 echo "Installed. Users added to the notiq group must log in again:$allow"

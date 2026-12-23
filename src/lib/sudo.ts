@@ -72,8 +72,14 @@ export interface SudoRecord {
 
 export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });
 /** Resolves with what the server printed. An empty password means the one saved with the entry. */
-export const sudoInstall = (path: string, password: string, master: string, hello: boolean) =>
-  invoke<string>("sudo_install", { path, password: password || null, master: master || null, hello });
+/** What the installer writes for AI agents when asked to; a test holds it to install.sh. */
+export const AGENT_NOTE = `## Root commands (Notiq)
+Do not use sudo here and never ask for a password. For anything that needs root, run:
+    cd / && notiq-run --reason "why, in simple words" -- /full/path/program arguments
+For pipes or several commands: cd / && notiq-run --reason "..." -- /bin/sh -c '...'
+The user approves or denies it on their own computer; wait up to 2 minutes. Exit code 126 means refused: do not retry.`;
+export const sudoInstall = (path: string, password: string, master: string, hello: boolean, tell: boolean) =>
+  invoke<string>("sudo_install", { path, password: password || null, master: master || null, hello, tell });
 export const sudoRemove = (path: string, password: string, master: string, hello: boolean) =>
   invoke<string>("sudo_remove", { path, password: password || null, master: master || null, hello });
 /** Resolves with what the server printed, once the update was approved and ran. */

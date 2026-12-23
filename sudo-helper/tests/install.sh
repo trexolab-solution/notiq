@@ -20,6 +20,11 @@ sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow al
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers"
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: added twice"
+claude=$root/etc/claude-code/CLAUDE.md
+[ ! -e "$claude" ] || fail "told agents unasked"
+mkdir -p "$root/etc/claude-code" && echo "keep me" >"$claude"
+for _ in 1 2; do sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --tell-agents; done
+[ "$(grep -c '^<!-- notiq:begin -->$' "$claude")" = 1 ] && grep -q notiq-run "$claude" && grep -qx "keep me" "$claude" || fail "agents note"
 NOTIQ_UPDATING=1 sh dist/install.sh --root "$root" --server-id "$id" --approver "${key%a}b" --allow alice
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: an update added one"
 [ "$(cat "$root/etc/notiq/watchers")" = alice ] || fail "watchers: a later user took over"
