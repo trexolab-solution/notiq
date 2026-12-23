@@ -10,7 +10,7 @@ use ed25519_dalek::VerifyingKey;
 
 use crate::book::{Book, Refused};
 use crate::protocol::{FromClient, ToClient, MAX_LINE};
-use crate::request::{Request, VERSION};
+use crate::request::{Request, Script, VERSION};
 
 /// Seconds a request waits for its answer.
 pub const TTL: u64 = 120;
@@ -25,8 +25,9 @@ pub trait System: Send + Sync {
     fn now(&self) -> u64;
     fn nonce(&self) -> Result<[u8; 32], String>;
     /// Resolves the program to a full path and refuses what can't be shown truthfully, such as a file that someone
-    /// other than root could change after it was approved.
-    fn prepare(&self, cwd: &str, argv: Vec<String>) -> Result<Vec<String>, String>;
+    /// other than root could change after it was approved. A script the requester owns is read now, to be shown and
+    /// run from that reading.
+    fn prepare(&self, uid: u32, cwd: &str, argv: Vec<String>) -> Result<(Vec<String>, Option<Script>), String>;
     /// Runs the request as root. `output` returning false means nobody is listening any more.
     fn run(
         &self,
@@ -101,7 +102,7 @@ impl<S: System> Daemon<S> {
     }
 
     fn ask(&self, uid: u32, cwd: String, argv: Vec<String>, reason: String) -> Result<Request, String> {
-        let argv = self.system.prepare(&cwd, argv)?;
+        let (argv, script) = self.system.prepare(uid, &cwd, argv)?;
         let request = Request {
             version: VERSION,
             server_id: self.server_id.clone(),
@@ -114,7 +115,7 @@ impl<S: System> Daemon<S> {
             cwd,
             argv,
             stdin_sha256: NO_STDIN,
-            file_sha256: Vec::new(),
+            script,
             created_at: 0,
             ttl: TTL,
         };
@@ -290,13 +291,13 @@ mod tests {
         fn nonce(&self) -> Result<[u8; 32], String> {
             Ok([9; 32])
         }
-        fn prepare(&self, _cwd: &str, mut argv: Vec<String>) -> Result<Vec<String>, String> {
+        fn prepare(&self, _uid: u32, _cwd: &str, mut argv: Vec<String>) -> Result<(Vec<String>, Option<Script>), String> {
             let program = argv.first_mut().ok_or("no command")?;
             if program == "bad" {
                 return Err("a file others can change".into());
             }
             *program = format!("/usr/bin/{program}");
-            Ok(argv)
+            Ok((argv, None))
         }
         fn run(
             &self,

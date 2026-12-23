@@ -34,6 +34,8 @@ export interface SudoAsk {
   secondsLeft: number;
   /** Runs a shell or interpreter: what that reaches is not checked. */
   script: boolean;
+  /** A script the server read and will run, as it read it. */
+  content: string | null;
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });

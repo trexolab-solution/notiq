@@ -153,18 +153,42 @@ fn asked_approved_and_run_as_root() {
     assert_eq!(done.status.code(), Some(126));
     assert!(text(&done).1.contains("denied"));
 
-    // A script someone else can rewrite is never asked about.
+    // A script of the requester's own is shown, and the reading that was shown is what runs.
+    let mine = helper.dir.join("mine.sh");
+    let write = |text: &str, mode: u32| {
+        std::fs::write(&mine, text).unwrap();
+        std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for argv in [vec![mine.to_str().unwrap(), "a"], vec!["sh", mine.to_str().unwrap(), "a"]] {
+        write("#!/bin/sh\necho shown $1\n", 0o777);
+        let run = ask(&helper, root, &argv);
+        std::thread::sleep(Duration::from_millis(500));
+        write("#!/bin/sh\necho swapped\n", 0o777);
+        let request = answer(&helper, true);
+        assert_eq!(request.script.unwrap().text, "#!/bin/sh\necho shown $1\n");
+        let done = run.wait_with_output().unwrap();
+        assert_eq!((done.status.code(), text(&done).0.as_str()), (Some(0), "shown a\n"), "{argv:?} {}", text(&done).1);
+    }
+
+    // Someone else's script is never asked about, nor one that is only a link to it.
+    let shadow = helper.dir.join("link.sh");
+    std::os::unix::fs::symlink("/etc/shadow", &shadow).unwrap();
+    std::os::unix::fs::lchown(&shadow, Some(65534), Some(65534)).unwrap();
     let script = helper.dir.join("deploy.sh");
     std::fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::os::unix::fs::chown(&script, Some(65534), Some(65534)).unwrap();
     let path = script.to_str().unwrap();
     for argv in [
         vec![path],
         vec!["sh", path],
+        vec!["sh", shadow.to_str().unwrap()],
+        vec!["sh", "-x", path],
         vec!["sh", "/tmp/not-there-yet.sh"],
     ] {
         let done = ask(&helper, root, &argv).wait_with_output().unwrap();
         assert_eq!(done.status.code(), Some(126), "{argv:?} {}", text(&done).1);
+        assert!(!text(&done).1.contains("nobody answered"), "{argv:?} was asked about");
     }
 
     // Ways around the check: each is refused without asking.
@@ -190,13 +214,16 @@ fn asked_approved_and_run_as_root() {
         (root, vec!["make", &glued]),
         (root, vec!["make", &relative]),
         (root, vec!["sh", pipe.to_str().unwrap()]),
-        (root, vec!["sh", &address]),
+        (root, vec!["ls", &address]),
         (root, vec!["sh", "-c", &inside]),
     ] {
         let done = ask(&helper, cwd, &argv).wait_with_output().unwrap();
         assert_eq!(done.status.code(), Some(126), "{argv:?} in {cwd:?} {}", text(&done).1);
+        // Refused at once, not merely left unanswered.
+        assert!(!text(&done).1.contains("nobody answered"), "{argv:?} was asked about");
     }
 
+    std::os::unix::fs::chown(&script, Some(0), Some(0)).unwrap();
     // The same script, made root's own, can be asked for; changed to shared while waiting, it does not run.
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let run = ask(&helper, root, &["sh", path]);

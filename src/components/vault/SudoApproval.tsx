@@ -45,11 +45,12 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   const [armed, setArmed] = useState(false);
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
   const [seen, setSeen] = useState(false);
+  const [scriptSeen, setScriptSeen] = useState(false);
   const [helloOn, setHelloOn] = useState(false);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   // A typed password wins; with none, the button asks Windows Hello.
   const hello = helloOn && !password;
-  const ready = armed && seen && (!!password || hello) && !busy;
+  const ready = armed && seen && (ask.content === null || scriptSeen) && (!!password || hello) && !busy;
 
   const answer = async (allow: boolean) => {
     setBusy(true);
@@ -80,6 +81,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
       <DialogBody>
         <div className="flex flex-col gap-3">
           <CommandBlock command={ask.command} onSeen={setSeen} />
+          {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
           {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
           <Facts rows={rows} />
           <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>
@@ -90,8 +92,10 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
           </label>
           {ask.script ? (
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
-              <strong>This runs a script.</strong> Files it reaches, for instance after <span className="font-mono">cd</span>, are not
-              checked, and whoever owns them can change them.
+              <strong>This runs a script.</strong>{" "}
+              {ask.content !== null && "Its owner can change the file, so the server runs the copy shown above, from a folder of its own. "}
+              Files it reaches, for instance after <span className="font-mono">cd</span>, are not checked, and whoever owns them can
+              change them.
             </p>
           ) : <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"
                        hint="5 more times, for 10 minutes"

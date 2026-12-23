@@ -111,7 +111,7 @@ export function Facts({ rows }: { rows: Row[] }) {
  * An agent's command, whole and as it is (the app refuses one with characters that can't be seen). A long one can
  * end far below the box, so `onSeen` stays false until its end has been on screen.
  */
-export function CommandBlock({ command, onSeen }: { command: string; onSeen?: (seen: boolean) => void }) {
+export function CommandBlock({ command, onSeen, label = "Command" }: { command: string; onSeen?: (seen: boolean) => void; label?: string }) {
   const box = useRef<HTMLPreElement>(null);
   const [more, setMore] = useState(false);
   // Padding is named, not shown, so it can't push the rest out of sight.
@@ -132,13 +132,13 @@ export function CommandBlock({ command, onSeen }: { command: string; onSeen?: (s
   }, [command, onSeen]);
   return (
     <div>
-      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `Command (${lines} lines)` : "Command"}</div>
-      <pre ref={box} tabIndex={0} aria-label="Command" data-testid="ssh-run-command"
+      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `${label} (${lines} lines)` : label}</div>
+      <pre ref={box} tabIndex={0} aria-label={label} data-testid="ssh-run-command"
            onScroll={(e) => { if (atEnd(e.currentTarget)) onSeen?.(true); }}
            className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{text}</pre>
       {more && (
         <p data-testid="ssh-run-more" className="m-0 mt-1 text-xs font-medium text-[var(--color-warning)]">
-          There is more below. Scroll to the end of the command to run it.
+          There is more below. Scroll to the end of the {label.toLowerCase()} to run it.
         </p>
       )}
       {/[^\t\n -~]/.test(command) && (

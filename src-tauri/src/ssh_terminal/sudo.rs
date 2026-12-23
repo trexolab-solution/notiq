@@ -26,7 +26,7 @@ use crate::vault::{VaultState, ERR_LOCKED};
 pub const CHANGED: &str = "sudo:changed";
 const BRIDGE: &str = "/usr/local/libexec/notiq-sudod bridge";
 /// Everything waiting on one server, as one line.
-const MAX_LINE: u64 = 2 * 1024 * 1024;
+const MAX_LINE: u64 = 4 * 1024 * 1024;
 /// The cap on "don't ask again": this long, this many runs, and only the very same command.
 const GRANT_FOR: Duration = Duration::from_secs(10 * 60);
 const GRANT_RUNS: u32 = 5;
@@ -75,6 +75,13 @@ fn shown(argument: &str) -> String {
     }
     let plain = !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
     if plain { text } else { format!("'{}'", text.replace('\'', "'\\''")) }
+}
+
+/// A script's text as it is shown: lines and tabs stand, anything else that can't be seen is spelled out.
+fn listing(text: &str) -> String {
+    text.chars()
+        .map(|c| if !matches!(c, '\n' | '\t') && unseen(c) { format!("\u{27e8}U+{:04X}\u{27e9}", u32::from(c)) } else { c.to_string() })
+        .collect()
 }
 
 /// A shell or interpreter reaches whatever its script says, which nobody has checked.
@@ -131,7 +138,7 @@ impl Grant {
         let g = &self.request;
         self.entry == entry && self.left > 0 && Instant::now() < self.until
             && g.requester_uid == r.requester_uid && g.run_as == r.run_as && g.cwd == r.cwd && g.argv == r.argv
-            && g.stdin_sha256 == r.stdin_sha256 && g.file_sha256 == r.file_sha256
+            && g.stdin_sha256 == r.stdin_sha256 && g.script == r.script
     }
 }
 
@@ -174,7 +181,7 @@ impl Hub {
 
     fn grant(&self, entry: &str, request: Request) {
         let mut inner = self.inner();
-        if inner.watched.contains_key(entry) && !runs_a_script(&request.argv) {
+        if inner.watched.contains_key(entry) && request.script.is_none() && !runs_a_script(&request.argv) {
             // Also drops the ones used up or out of time.
             inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
             inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
@@ -434,6 +441,8 @@ pub struct Ask {
     asked_at: u64,
     seconds_left: u64,
     script: bool,
+    /// The script the helper read and will run, when it is one its owner could still change.
+    content: Option<String>,
 }
 
 #[tauri::command]
@@ -461,7 +470,8 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
             user: shown(&request.requester).trim_matches('\'').to_string(),
             reason: visible(&request.reason),
             asked_at: request.created_at,
-            script: runs_a_script(&request.argv),
+            script: request.script.is_some() || runs_a_script(&request.argv),
+            content: request.script.as_ref().map(|s| listing(&s.text)),
             seconds_left: left.as_secs(),
         })
     }).collect())
@@ -524,7 +534,7 @@ mod tests {
     impl System for Fake {
         fn now(&self) -> u64 { 1000 }
         fn nonce(&self) -> Result<[u8; 32], String> { Ok([3; 32]) }
-        fn prepare(&self, _cwd: &str, argv: Vec<String>) -> Result<Vec<String>, String> { Ok(argv) }
+        fn prepare(&self, _uid: u32, _cwd: &str, argv: Vec<String>) -> Result<(Vec<String>, Option<notiq_sudo::request::Script>), String> { Ok((argv, None)) }
         fn run(&self, request: &Request, _output: &mut dyn FnMut(ToClient) -> bool) -> Result<i32, String> {
             self.ran.lock().unwrap().push(request.argv.clone());
             Ok(0)
@@ -633,7 +643,7 @@ mod tests {
         let request = Request {
             version: notiq_sudo::request::VERSION, server_id: "other".into(), request_id: 1, nonce: [1; 32], requester_uid: 1, requester: "a".into(), reason: "why".into(),
             run_as: "root".into(), cwd: "/".into(), argv: vec!["/bin/true".into()], stdin_sha256: [0; 32],
-            file_sha256: vec![], created_at: 0, ttl: 60,
+            script: None, created_at: 0, ttl: 60,
         };
         assert!(!hub.set("entry", "mine", vec![request.clone()], &answers).0);
         assert!(hub.set("entry", "other", vec![request.clone()], &answers).0);
@@ -650,7 +660,7 @@ mod tests {
         let asked = |n: u8, argument: &str| Request {
             version: notiq_sudo::request::VERSION, server_id: "s".into(), request_id: n.into(), nonce: [n; 32], requester_uid: 1,
             requester: "a".into(), reason: format!("try {n}"), run_as: "root".into(), cwd: "/".into(),
-            argv: vec!["/bin/echo".into(), argument.into()], stdin_sha256: [0; 32], file_sha256: vec![], created_at: 0, ttl: 60,
+            argv: vec!["/bin/echo".into(), argument.into()], stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
         };
         hub.grant("entry", asked(0, "a"));
 

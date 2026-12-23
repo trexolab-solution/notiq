@@ -3,14 +3,15 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Signed first, so an approval can't be mistaken for any other signature made with the key.
 const DOMAIN: &[u8] = b"notiq-sudo-approval\0";
 
 pub const MAX_ARGS: usize = 256;
 /// All arguments, the folder and the names together.
 pub const MAX_TEXT: usize = 16 * 1024;
-pub const MAX_FILES: usize = 32;
+/// Bytes of a script the person is shown, and the helper runs from its own copy.
+pub const MAX_SCRIPT: usize = 16 * 1024;
 /// Bytes of the requester's own words about why.
 pub const MAX_REASON: usize = 2000;
 /// Seconds a request may wait for its answer.
@@ -33,11 +34,18 @@ pub struct Request {
     /// No shell unless this names one. `argv[0]` is the path the helper resolved before anyone was asked.
     pub argv: Vec<String>,
     pub stdin_sha256: [u8; 32],
-    /// The root-only copies of the files the command runs, in the order the helper made them.
-    pub file_sha256: Vec<[u8; 32]>,
+    /// A script its owner can still change: what the helper read, and will run, in place of that file.
+    pub script: Option<Script>,
     /// The helper's clock, seconds.
     pub created_at: u64,
     pub ttl: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Script {
+    /// Which of `argv` names the file.
+    pub arg: u32,
+    pub text: String,
 }
 
 /// Each field with its length in front, so two different requests never give the same bytes.
@@ -75,8 +83,10 @@ impl Request {
         if self.reason.len() > MAX_REASON {
             return Err("the reason is too long");
         }
-        if self.file_sha256.len() > MAX_FILES {
-            return Err("too many files");
+        if let Some(s) = &self.script {
+            if s.arg as usize >= self.argv.len() || s.text.len() > MAX_SCRIPT || s.text.contains('\0') {
+                return Err("a script that can't be shown");
+            }
         }
         if self.ttl == 0 || self.ttl > MAX_TTL {
             return Err("a waiting time out of range");
@@ -101,9 +111,12 @@ impl Request {
             put(&mut out, arg.as_bytes());
         }
         put(&mut out, &self.stdin_sha256);
-        put(&mut out, &(self.file_sha256.len() as u32).to_le_bytes());
-        for hash in &self.file_sha256 {
-            put(&mut out, hash);
+        match &self.script {
+            None => put(&mut out, &[]),
+            Some(s) => {
+                put(&mut out, &s.arg.to_le_bytes());
+                put(&mut out, s.text.as_bytes());
+            }
         }
         put(&mut out, &self.created_at.to_le_bytes());
         put(&mut out, &self.ttl.to_le_bytes());
@@ -153,7 +166,7 @@ pub(crate) mod tests {
             cwd: "/home/a".into(),
             argv: vec!["/usr/bin/apt-get".into(), "install".into(), "nginx".into()],
             stdin_sha256: [0; 32],
-            file_sha256: vec![[1; 32]],
+            script: Some(Script { arg: 2, text: "echo\n".into() }),
             created_at: 100,
             ttl: 120,
         }
@@ -166,7 +179,7 @@ pub(crate) mod tests {
         let approvers = [me.verifying_key()];
         assert!(verify(&request, &signature, &approvers));
 
-        let changes: [fn(&mut Request); 14] = [
+        let changes: [fn(&mut Request); 15] = [
             |r| r.version += 1,
             |r| r.requester.push('x'),
             |r| r.reason.push('x'),
@@ -178,7 +191,8 @@ pub(crate) mod tests {
             |r| r.cwd = "/tmp".into(),
             |r| r.argv.push("-y".into()),
             |r| r.stdin_sha256[0] ^= 1,
-            |r| r.file_sha256[0][0] ^= 1,
+            |r| r.script.as_mut().unwrap().text.push('x'),
+            |r| r.script.as_mut().unwrap().arg = 1,
             |r| r.created_at += 1,
             |r| r.ttl += 1,
         ];
@@ -219,7 +233,7 @@ pub(crate) mod tests {
             |r| r.argv.push("a\0b".into()),
             |r| r.argv.push("a".repeat(MAX_TEXT)),
             |r| r.ttl = MAX_TTL + 1,
-            |r| r.file_sha256 = vec![[0; 32]; MAX_FILES + 1],
+            |r| r.script.as_mut().unwrap().text = "a".repeat(MAX_SCRIPT + 1),
         ];
         for (i, change) in bad.iter().enumerate() {
             let mut r = request();

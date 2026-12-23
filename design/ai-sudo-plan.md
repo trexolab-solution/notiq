@@ -128,6 +128,12 @@ argv that a non-root user can write:
 
 This does not cover files that the script itself reads or calls. The dialog says so.
 
+Built (phase 3, part 1), narrower than above: only the script being run is copied, when it is the program itself or
+the first argument of a shell or interpreter, is owned by the requester, is text and at most 16 KB. Its text travels
+in the signed request (protocol version 3), so Notiq signs what it showed, and the helper runs that text from a
+folder only root can enter. `$0` names the copy. Other user-owned files are still refused: a command such as `chown`
+would otherwise act on a copy and report success. No security review of this part yet.
+
 ## 4. In Notiq
 
 ### 4.1 Dialog

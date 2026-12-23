@@ -1,8 +1,8 @@
 //! The real machine behind [`crate::daemon::System`], and what the two programs need of Linux.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +15,7 @@ use ed25519_dalek::VerifyingKey;
 use crate::checks::others_can_change;
 use crate::daemon::System;
 use crate::protocol::ToClient;
-use crate::request::Request;
+use crate::request::{Request, Script, MAX_SCRIPT};
 
 pub const SOCKET: &str = "/run/notiq/sudo.sock";
 pub const CONFIG: &str = "/etc/notiq";
@@ -160,6 +160,96 @@ fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
     }
 }
 
+/// Where the copies of scripts live while they run. Each in a folder of its own that only root can enter.
+const COPIES: &str = "/run/notiq";
+
+/// Programs whose first argument, when it isn't an option, is the script they run.
+fn is_interpreter(program: &Path) -> bool {
+    let name = program.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh" | "python" | "perl" | "ruby" | "node")
+}
+
+/// The text of a script the requester owns, so can read anyway: what goes into the request is seen by whoever
+/// relays it, and must never be a file they couldn't open themselves. Read once, from the opened file.
+fn read_script(path: &Path, uid: u32) -> Result<String, String> {
+    let why = |e: &str| format!("{} {e}", path.display());
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| why(&format!("can't be read: {e}")))?;
+    let meta = file.metadata().map_err(|e| why(&e.to_string()))?;
+    if !meta.is_file() || meta.uid() != uid {
+        return Err(why("can be changed by a user other than root, and isn't your own script"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SCRIPT as u64 + 1).read_to_end(&mut bytes).map_err(|e| why(&e.to_string()))?;
+    if bytes.len() > MAX_SCRIPT {
+        return Err(why("is too long to be shown (16 KB at most)"));
+    }
+    String::from_utf8(bytes).ok().filter(|t| !t.contains('\0')).ok_or_else(|| why("isn't text"))
+}
+
+/// The interpreter a script's first line names, and the one argument it may give it, as the kernel reads them.
+fn shebang(text: &str) -> Result<(&str, Option<&str>), String> {
+    let line = text.strip_prefix("#!").and_then(|t| t.split('\n').next()).ok_or("a script of yours needs a #! line")?.trim();
+    let (program, rest) = line.split_once([' ', '\t']).unwrap_or((line, ""));
+    if !program.starts_with('/') {
+        return Err("the #! line needs a full path".into());
+    }
+    roots_own(Path::new(program))?;
+    Ok((program, Some(rest.trim()).filter(|r| !r.is_empty())))
+}
+
+/// Everything but the script's own file, which is read, not trusted.
+fn check_command(cwd: &Path, argv: &[String], script: Option<&Script>) -> Result<(), String> {
+    check_folder(cwd)?;
+    let program = Path::new(argv.first().ok_or("no command")?);
+    let copied = script.map(|s| s.arg as usize);
+    match script {
+        Some(s) if s.arg == 0 => {
+            shebang(&s.text)?;
+        }
+        _ => roots_own(program)?,
+    }
+    for (_, arg) in argv.iter().enumerate().skip(1).filter(|(i, _)| Some(*i) != copied) {
+        for value in paths_in(arg) {
+            check_path(cwd, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// The folder of one run's copy, gone when the run is.
+struct Copy(PathBuf);
+
+impl Copy {
+    fn new(nonce: &[u8; 32], name: &Path, text: &str) -> Result<(Copy, PathBuf), String> {
+        let why = |e: std::io::Error| format!("couldn't copy the script: {e}");
+        let id: String = nonce[..16].iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::create_dir_all(COPIES).map_err(why)?;
+        let dir = Path::new(COPIES).join(format!("script-{id}"));
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(why)?;
+        let copy = Copy(dir);
+        let file = copy.0.join(name.file_name().ok_or("a script with no name")?);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o400)
+            .open(&file)
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .map_err(why)?;
+        Ok((copy, file))
+    }
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub struct Machine;
 
 impl System for Machine {
@@ -177,19 +267,26 @@ impl System for Machine {
         Ok(nonce)
     }
 
-    fn prepare(&self, cwd: &str, mut argv: Vec<String>) -> Result<Vec<String>, String> {
+    fn prepare(&self, uid: u32, cwd: &str, mut argv: Vec<String>) -> Result<(Vec<String>, Option<Script>), String> {
         let cwd = Path::new(cwd);
         check_folder(cwd)?;
         let program = resolve(cwd, argv.first().ok_or("no command")?)?;
-        roots_own(&program)?;
-        for value in argv[1..].iter().flat_map(|a| paths_in(a)) {
-            check_path(cwd, value)?;
-        }
-        argv[0] = program
-            .to_str()
-            .ok_or("a path that isn't text")?
-            .to_string();
-        Ok(argv)
+        argv[0] = program.to_str().ok_or("a path that isn't text")?.to_string();
+        // The one file that may still be the requester's: the script being run, as the program or right after it.
+        let open = |p: &Path| p.is_file() && roots_own(p).is_err();
+        let script = if roots_own(&program).is_err() {
+            Some((0, program.clone()))
+        } else if is_interpreter(&program) {
+            argv.get(1).filter(|a| !a.starts_with('-')).map(|a| cwd.join(a)).filter(|p| open(p)).map(|p| (1, p))
+        } else {
+            None
+        };
+        let script = match script {
+            Some((arg, path)) => Some(Script { arg, text: read_script(&path, uid)? }),
+            None => None,
+        };
+        check_command(cwd, &argv, script.as_ref())?;
+        Ok((argv, script))
     }
 
     fn run(
@@ -198,11 +295,26 @@ impl System for Machine {
         output: &mut dyn FnMut(ToClient) -> bool,
     ) -> Result<i32, String> {
         // Looked at again: a file may have appeared or changed while the person was deciding.
-        if self.prepare(&request.cwd, request.argv.clone())? != request.argv {
-            return Err("the command no longer means what was approved".into());
-        }
-        let mut child = Command::new(&request.argv[0])
-            .args(&request.argv[1..])
+        check_command(Path::new(&request.cwd), &request.argv, request.script.as_ref())?;
+        let mut argv = request.argv.clone();
+        // What was shown is what runs: the approved text, from a copy, whatever the file says by now.
+        let _copy = match &request.script {
+            Some(s) => {
+                let at = s.arg as usize;
+                let name = argv.get(at).ok_or("no script")?.clone();
+                let (copy, file) = Copy::new(&request.nonce, Path::new(&name), &s.text)?;
+                argv[at] = file.to_str().ok_or("a path that isn't text")?.to_string();
+                if at == 0 {
+                    // Named to its interpreter rather than executed: /run is usually mounted noexec.
+                    let (program, option) = shebang(&s.text)?;
+                    argv.splice(0..0, [Some(program), option].into_iter().flatten().map(String::from));
+                }
+                Some(copy)
+            }
+            None => None,
+        };
+        let mut child = Command::new(&argv[0])
+            .args(&argv[1..])
             .current_dir(&request.cwd)
             .env_clear()
             .envs([
