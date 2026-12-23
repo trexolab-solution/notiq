@@ -5,8 +5,8 @@ import { helloStatus } from "../../lib/hello";
 
 /** Puts the helper on the server from here, over the entry's own login, or takes it off again. Only where this build
  *  knows the helper's checksum. */
-export function SudoInstall({ path, login, passwordSaved, remove = false, onSavePassword, onInstalled }: {
-  path: string; login: string; passwordSaved: boolean; remove?: boolean; onSavePassword: (password: string) => void; onInstalled: () => void;
+export function SudoInstall({ path, login, passwordSaved, remove = false, onSavePassword, onInstalled, onBusy }: {
+  path: string; login: string; passwordSaved: boolean; remove?: boolean; onSavePassword: (password: string) => void; onInstalled: () => void; onBusy?: (busy: boolean) => void;
 }) {
   const [password, setPassword] = useState("");
   const [keep, setKeep] = useState(true);
@@ -23,6 +23,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
 
   const install = async () => {
     setBusy(true);
+    onBusy?.(true);
     setFailed("");
     setResult("");
     try {
@@ -38,12 +39,13 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
       if (hello) setHelloOn(await helloStatus().then((s) => s.enabled).catch(() => false));
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   };
 
   const asks = !root && !passwordSaved;
   return (
-    <div className="mt-2 flex flex-col gap-2">
+    <div className="flex flex-col gap-2 text-xs">
       {remove ? (
         <p className="m-0 text-[var(--color-text-muted)]">
           Takes the helper and its list of computers off this server. No computer can approve its root commands after this.

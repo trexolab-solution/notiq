@@ -45,6 +45,24 @@ fn derive(vault_key: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
 
 const DEVICE_FILE: &str = "ssh_sudo_device";
 
+/// The entries whose server has been heard from or set up, so the card doesn't offer to set up what is there.
+/// Only what to show: nothing is allowed or refused by it.
+const INSTALLED_FILE: &str = "ssh_sudo_installed.json";
+
+fn installed_entries(dir: &std::path::Path) -> HashSet<String> {
+    std::fs::read(dir.join(INSTALLED_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn note_installed(dir: &std::path::Path, entry: &str, there: bool) {
+    let mut all = installed_entries(dir);
+    let changed = if there { all.insert(entry.to_string()) } else { all.remove(entry) };
+    if changed {
+        if let Ok(json) = serde_json::to_vec(&all) {
+            let _ = crate::vault::atomic_write(&dir.join(INSTALLED_FILE), &json);
+        }
+    }
+}
+
 /// This computer's own approval key, so that one computer can be told from another and taken off a server. Made
 /// once, kept outside the synced vault and encrypted with a key from it.
 fn device_key(dir: &std::path::Path, vault_key: &[u8]) -> Result<SigningKey, String> {
@@ -410,6 +428,7 @@ pub struct Setup {
     server_id: String,
     approver: String,
     watching: bool,
+    installed: bool,
     /// The server's helper is older than the one this Notiq was built with.
     outdated: bool,
     problem: Option<String>,
@@ -474,7 +493,12 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let install = user.and_then(|u| install_line(&id, &approver, &u));
     let state = hub(app);
     let inner = state.sudo.inner();
+    let dir = data_dir(app)?;
+    if inner.builds.contains_key(entry) {
+        note_installed(&dir, entry, true);
+    }
     Ok(Setup {
+        installed: installed_entries(&dir).contains(entry),
         removal: download_line(REMOVE, env!("CARGO_PKG_VERSION"), HELPER_SUMS),
         download: install.as_deref().and_then(|line| download_line(line, env!("CARGO_PKG_VERSION"), HELPER_SUMS)),
         install,
@@ -652,6 +676,9 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, password:
     let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
     let done = run_once(&upstream, &command, secret.as_ref().map(|s| s.as_bytes())).await;
     super::relay::disconnect(&upstream).await;
+    if done.is_ok() {
+        note_installed(&data_dir(&app)?, &entry, !remove);
+    }
     changed(&app);
     done
 }

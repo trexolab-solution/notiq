@@ -8,6 +8,8 @@ export interface SudoSetup {
   approver: string;
   watching: boolean;
   /** The server's helper is older than this Notiq's. */
+  /** The helper has been heard from, or put there from here. */
+  installed: boolean;
   outdated: boolean;
   /** What tells this computer apart on another one's screen. */
   code: string;

@@ -16,16 +16,33 @@ const named = (text: string) => [...document.querySelectorAll("button")].find((b
 afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); });
 
 describe("SudoHelperCard", () => {
-  it("has Uninstall in sight while on, and asks for proof before it", async () => {
-    const setup = { code: "c", serverId: "s", approver: "a", watching: true, outdated: false, problem: null, install: "i",
-      download: "d", removal: "r", login: "alpha", passwordSaved: true, auto: [] };
+  const render = async (over: object) => {
+    const setup = { code: "c", serverId: "s", approver: "a", watching: false, installed: false, outdated: false, problem: null,
+      install: "i", download: "d", removal: "r", login: "alpha", passwordSaved: true, auto: [], ...over };
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_setup" ? setup : cmd === "sudo_history" ? [] : { enabled: false }));
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => { root.render(<SudoHelperCard path="a.ssh" onSavePassword={() => {}} />); });
     await flush();
-    expect(document.body.textContent).not.toContain("Set up this server");
+    return root;
+  };
+
+  it("offers only setting up where nothing is set up", async () => {
+    const root = await render({});
+    expect(named("Set up server")).toBeDefined();
+    expect(named("Computers")).toBeUndefined();
+    expect(document.querySelector("[aria-label='Server helper']")).toBeNull();
+    expect(document.querySelector("input[type=password]")).toBeNull();
+    await act(async () => { named("Set up server")!.click(); });
+    expect(named("Install on server")).toBeDefined();
+    await act(async () => { root.unmount(); });
+  });
+
+  it("keeps uninstalling behind the menu and its own window where the helper is there", async () => {
+    const root = await render({ installed: true });
+    expect(named("Set up server")).toBeUndefined();
     expect(named("Remove from server")).toBeUndefined();
-    await act(async () => { named("Uninstall")!.click(); });
+    await act(async () => { (document.querySelector("[aria-label='Server helper']") as HTMLButtonElement).click(); });
+    await act(async () => { named("Uninstall…")!.click(); });
     expect(named("Remove from server")?.disabled).toBe(true);
     await act(async () => { root.unmount(); });
   });

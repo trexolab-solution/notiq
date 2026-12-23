@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { SudoRecord } from "../../lib/sudo";
 
 const LOOKS = {
@@ -9,13 +8,10 @@ const LOOKS = {
 
 /** What was asked and decided, newest first: one line each, the whole of it on opening. */
 export function SudoHistory({ records }: { records: SudoRecord[] }) {
-  const [all, setAll] = useState(false);
   const exact = "[direction:ltr] [unicode-bidi:bidi-override]";
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer text-[var(--color-text-muted)]">History ({records.length})</summary>
-      <ul className="m-0 mt-1 max-h-64 list-none overflow-auto rounded-md border border-[var(--color-border)] p-0">
-        {(all ? records : records.slice(0, 5)).map((r, i) => {
+    <ul className="m-0 max-h-[60vh] list-none overflow-auto rounded-md border border-[var(--color-border)] p-0 text-xs">
+      {records.map((r, i) => {
           const [label, colour] = LOOKS[r.decision];
           return (
             <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] first:border-t-0">
@@ -36,13 +32,6 @@ export function SudoHistory({ records }: { records: SudoRecord[] }) {
             </li>
           );
         })}
-      </ul>
-      {records.length > 5 && (
-        <button type="button" className="mt-1 cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline"
-                onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${records.length}`}
-        </button>
-      )}
-    </details>
+    </ul>
   );
 }

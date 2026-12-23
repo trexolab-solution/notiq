@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sudoDeviceChange, sudoDevices, type SudoDevice } from "../../lib/sudo";
 
 const link = "cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:cursor-default disabled:opacity-50";
@@ -22,10 +22,11 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
     }
   };
   const listed = !!devices?.some((d) => d.this);
+  // Opened: read at once.
+  useEffect(() => { void act("list", async () => {}); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <details className="text-xs" onToggle={(e) => { if (e.currentTarget.open && !devices && !busy) void act("list", async () => {}); }}>
-      <summary className="cursor-pointer text-[var(--color-text-muted)]">Computers that can approve</summary>
+    <div className="text-xs">
       {/* The list says which one is this computer; on its own only while this one isn't in it. */}
       {!listed && <p className="m-0 mt-1 text-[var(--color-text-muted)]">This computer's code: <span className="font-mono text-[var(--color-text)]">{code}</span></p>}
       {busy === "list" && <p className="m-0 mt-1">Reading from the server…</p>}
@@ -60,6 +61,6 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
         </p>
       )}
       {error && <p role="alert" className="m-0 mt-1 whitespace-pre-wrap text-[var(--color-danger,#dc2626)]">{error}</p>}
-    </details>
+    </div>
   );
 }

@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
+import { Dialog, DialogBody } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
 import { SudoHistory } from "./SudoHistory";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
+
+type Popup = "setup" | "remove" | "history" | "computers";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path, onSavePassword }: { path: string; onSavePassword: (password: string) => void }) {
@@ -13,7 +16,10 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [menu, setMenu] = useState(false);
+  /** An install or uninstall is running: its window stays. */
+  const [working, setWorking] = useState(false);
   const [history, setHistory] = useState<SudoRecord[]>([]);
   const [error, setError] = useState("");
 
@@ -65,22 +71,32 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       setUpdating(false);
     }
   };
-  const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
+  const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
   const summary = "cursor-pointer text-[var(--color-text-muted)]";
-  // Nothing was ever approved from here, or the server didn't answer: setting up is what's left to do.
-  const needsSetup = history.length === 0 || !!problem;
+  const there = setup.installed || setup.watching;
+  const [dot, state] = updating
+    ? ["bg-[var(--color-warning)]", "Updating the helper. Approve the command; it then restarts, which takes a few seconds."]
+    : setup.watching
+      ? ["bg-[var(--color-success,#22c55e)]", "On. Root commands asked on this server wait here for your approval, until the vault locks."]
+      : there
+        ? ["bg-[var(--color-text-muted)]", "Off. Turn on to approve this server's root commands here."]
+        : ["border border-[var(--color-text-muted)]", "Not set up on this server."];
+  const open = (which: Popup) => { setMenu(false); setPopup(which); };
+  const close = () => { if (!working) setPopup(null); };
 
-  const byHand = setup.download ? (
+  const byHand = (command: string | null, remove: boolean) => command ? (
     <>
       <p className={`${muted} mt-1`}>
         In the provider's web console, logged in as root (not <span className="font-mono">su</span> from your agent's account), run:
       </p>
-      <Command value={setup.download} />
+      <Command value={command} />
     </>
+  ) : remove ? (
+    <p className={`${muted} mt-1`}>As root on the server, from the helper's folder: <code className="font-mono">sh install.sh --remove</code></p>
   ) : (
     <>
-      <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4 text-[var(--color-text-muted)]">
+      <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4 text-xs text-[var(--color-text-muted)]">
         <li>Copy <span className="font-mono">sudo-helper/dist</span> to the server.</li>
         <li>As root itself, copy it where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code></li>
         <li>Compare <code className="font-mono">sha256sum *</code> with the files on this computer.</li>
@@ -94,22 +110,32 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     </>
   );
 
+  /** Set up and uninstall are the same window: the button, and the way by hand folded under it. */
+  const onServer = (remove: boolean) => setup.download ? (
+    <>
+      <SudoInstall remove={remove} path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
+                   onBusy={setWorking} onInstalled={() => { if (remove) read(); else void change(true); }} />
+      <details className="mt-3 text-xs">
+        <summary className={summary}>{remove ? "Uninstall" : "Install"} by hand instead</summary>
+        {byHand(remove ? setup.removal : setup.download, remove)}
+      </details>
+    </>
+  ) : byHand(remove ? null : setup.install, remove);
+
   return (
     <Section title="Approve root commands" aside={
       <Toggle aria-label="Watch this server for root commands" value={setup.watching} disabled={busy} onChange={(v) => void change(v)} />
     }>
-      <p className={muted}>
-        {updating
-          ? "Updating the helper. Approve the command; it then restarts, which takes a few seconds."
-          : setup.watching
-          ? "On. Root commands asked on this server wait here for your approval, until the vault locks."
-          : "Off. Turn on to approve this server's root commands here."}
+      <p className={`${muted} flex items-start gap-2`}>
+        <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${dot}`} />
+        {state}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
       {updated && !problem && <p role="status" className={`${muted} mt-2`}>Helper updated.</p>}
       {setup.watching && setup.outdated && !updating && (
         <p className="m-0 mt-2 text-xs text-[var(--color-warning)]">
-          The server's helper is older than this Notiq. {setup.download
+          The server's helper is older than this Notiq.{" "}
+          {setup.download
             ? <button type="button" disabled={busy} onClick={() => void update()} className={plain}>Update it</button>
             : "Run install.sh from the new version on it."}
         </p>
@@ -131,56 +157,54 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
           </button>
         </div>
       )}
-      {!setup.watching && !updating && (
-        <details className="mt-3 text-xs" open={needsSetup}>
-          <summary className="cursor-pointer font-medium text-[var(--color-text)]">Set up this server</summary>
-          {setup.download ? (
-            <>
-              <SudoInstall path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={() => void change(true)} />
-              <details className="mt-3">
-                <summary className={summary}>Install by hand instead</summary>
-                {byHand}
-              </details>
-            </>
-          ) : byHand}
-          <p className={`${muted} mt-2`}>Experimental: try it on a test server first.</p>
-        </details>
-      )}
-      {/* Three parts, each a row of its own: what happened, who may approve, and the helper itself. */}
-      <div className="mt-3 flex flex-col divide-y divide-[var(--color-border)] border-t border-[var(--color-border)]">
-        {history.length > 0 && <div className="py-2"><SudoHistory records={history} /></div>}
-        <div className="py-2"><SudoDevices path={path} code={setup.code} /></div>
-        {!updating && (setup.watching || history.length > 0) && (
-          <div className="pt-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-auto text-[var(--color-text-muted)]">
-                Server helper{setup.watching && !setup.outdated ? " · up to date" : ""}
-              </span>
-              {/* Kept within reach: what the server says its version is comes through the login's shell. */}
-              {setup.watching && !setup.outdated && setup.download && (
-                <button type="button" disabled={busy} onClick={() => void update()} className={plain}>Reinstall</button>
-              )}
-              <button type="button" aria-expanded={removing} onClick={() => setRemoving(!removing)}
-                      className={`${plain} ${removing ? "" : "!text-[var(--color-danger,#dc2626)]"}`}>
-                {removing ? "Cancel" : "Uninstall"}
-              </button>
-            </div>
-            {removing && (setup.removal ? (
-              <>
-                <SudoInstall remove path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
-                             onInstalled={() => { setRemoving(false); read(); }} />
-                <details className="mt-2">
-                  <summary className={summary}>Uninstall by hand instead</summary>
-                  <Command value={setup.removal} />
-                </details>
-              </>
-            ) : (
-              <p className={`${muted} mt-2`}>As root on the server, from the helper's folder: <code className="font-mono">sh install.sh --remove</code></p>
-            ))}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {!updating && !setup.watching && (!there || !!problem) && (
+          <button type="button" onClick={() => open("setup")}
+                  className="cursor-pointer rounded-md border-0 bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white">
+            Set up server
+          </button>
+        )}
+        {history.length > 0 && <button type="button" className={plain} onClick={() => open("history")}>History ({history.length})</button>}
+        {there && <button type="button" className={plain} onClick={() => open("computers")}>Computers</button>}
+        {there && !updating && (
+          <div className="relative ml-auto" onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}
+               onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
+            <button type="button" aria-label="Server helper" aria-haspopup="menu" aria-expanded={menu} className={plain}
+                    onClick={() => setMenu(!menu)}>⋯</button>
+            {menu && (
+              <div role="menu" className="absolute right-0 bottom-full z-10 mb-1 flex min-w-40 flex-col rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-1 shadow-lg">
+                {/* Kept within reach: what the server says its version is comes through the login's shell. */}
+                {setup.watching && setup.download && <Item disabled={busy} onClick={() => { setMenu(false); void update(); }}>Reinstall helper</Item>}
+                <Item onClick={() => open("setup")}>Set up again</Item>
+                <Item danger onClick={() => open("remove")}>Uninstall…</Item>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {popup && (
+        <Dialog title={{ setup: "Set up the server", remove: "Uninstall the helper", history: "History", computers: "Computers that can approve" }[popup]}
+                size={popup === "history" ? "lg" : "md"} onClose={close} dismissable={!working} closeOnBackdrop={false}>
+          <DialogBody>
+            {popup === "setup" && <>{onServer(false)}<p className={`${muted} mt-2`}>Experimental: try it on a test server first.</p></>}
+            {popup === "remove" && onServer(true)}
+            {popup === "history" && <SudoHistory records={history} />}
+            {popup === "computers" && <SudoDevices path={path} code={setup.code} />}
+          </DialogBody>
+        </Dialog>
+      )}
     </Section>
+  );
+}
+
+function Item({ children, danger, disabled, onClick }: { children: React.ReactNode; danger?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" disabled={disabled} onClick={onClick}
+            className={`cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-left text-xs hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 ${danger ? "text-[var(--color-danger,#dc2626)]" : "text-[var(--color-text)]"}`}>
+      {children}
+    </button>
   );
 }
 

@@ -19,8 +19,6 @@ describe("SudoDevices", () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_devices" ? [{ key: "k", name: "desk", code: "aaaa", this: false }] : ""));
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => { root.render(<SudoDevices path="a.ssh" code="bbbb" />); });
-    const details = document.querySelector("details") as HTMLDetailsElement;
-    await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
     await flush();
     expect(document.body.textContent).toContain("desk");
     const ask = [...document.querySelectorAll("button")].find((b) => b.textContent === "Ask to add this computer") as HTMLButtonElement;
