@@ -624,18 +624,18 @@ async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<St
 pub async fn sudo_install(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>, tell: Option<bool>,
                           window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
-    install_or_remove(app, path, false, tell == Some(true), password, master, hello).await
+    install_or_remove(app, path, false, tell == Some(true), false, password, master, hello).await
 }
 
 /// Takes the helper off the server, the same way it was put on.
 #[tauri::command]
-pub async fn sudo_remove(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>,
+pub async fn sudo_remove(path: String, password: Option<String>, master: Option<String>, hello: Option<bool>, forget: Option<bool>,
                          window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     from_main(&window)?;
-    install_or_remove(app, path, true, false, password, master, hello).await
+    install_or_remove(app, path, true, false, forget == Some(true), password, master, hello).await
 }
 
-async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: bool, password: Option<String>, master: Option<String>,
+async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: bool, forget: bool, password: Option<String>, master: Option<String>,
                            hello: Option<bool>) -> Result<String, String> {
     let password = password.map(Zeroizing::new);
     let vault = app.state::<VaultState>();
@@ -681,8 +681,8 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: boo
     if done.is_ok() {
         let dir = data_dir(&app)?;
         note_installed(&dir, &entry, !remove);
-        if remove {
-            // The helper is gone: what was decided for it goes too.
+        // Only on request: "removed" is what the server said, which the account there could make up.
+        if remove && forget {
             sudo_log::forget(&dir, &derive(key.as_ref(), b"command log"), &entry)?;
         }
     }

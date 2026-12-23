@@ -94,8 +94,8 @@ cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/a
 - Exit code 125: Notiq's helper can't be reached. Tell the user.`;
 export const sudoInstall = (path: string, password: string, master: string, hello: boolean, tell: boolean) =>
   invoke<string>("sudo_install", { path, password: password || null, master: master || null, hello, tell });
-export const sudoRemove = (path: string, password: string, master: string, hello: boolean) =>
-  invoke<string>("sudo_remove", { path, password: password || null, master: master || null, hello });
+export const sudoRemove = (path: string, password: string, master: string, hello: boolean, forget: boolean) =>
+  invoke<string>("sudo_remove", { path, password: password || null, master: master || null, hello, forget });
 /** Resolves with what the server printed, once the update was approved and ran. */
 export const sudoUpdate = (path: string) => invoke<string>("sudo_update", { path });
 export interface SudoDevice {

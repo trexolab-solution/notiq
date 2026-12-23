@@ -72,18 +72,23 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     const mark = end.current;
     const body = mark?.closest("[data-dialog-body]");
     if (!mark || !body) return;
-    const look = () => { const box = body.getBoundingClientRect();
-      if (mark.getBoundingClientRect().bottom <= box.bottom + 2) setInView(true); };
+    const look = () => {
+      const box = body.getBoundingClientRect();
+      // Nothing has a size in a window not yet laid out: that is not the same as being in view.
+      if (box.height > 0 && mark.getBoundingClientRect().bottom <= box.bottom + 2) setInView(true);
+    };
+    // What fitted before may not fit now.
+    const again = () => { setInView(false); look(); };
     look();
     body.addEventListener("scroll", look);
-    window.addEventListener("resize", look);
+    window.addEventListener("resize", again);
     // In a window still hidden nothing has a size yet: looked again once it is on screen.
     const later = setTimeout(look, ARM_MS);
     window.addEventListener("focus", look);
     return () => {
       clearTimeout(later);
       body.removeEventListener("scroll", look);
-      window.removeEventListener("resize", look);
+      window.removeEventListener("resize", again);
       window.removeEventListener("focus", look);
     };
   }, []);

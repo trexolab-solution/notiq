@@ -55,7 +55,10 @@ note() {
 set -eu
 file=$1 begin='<!-- notiq:begin -->' end='<!-- notiq:end -->'
 [ -d "$(dirname -- "$file")" ] || exit 0
-[ -f "$file" ] || [ "$2" = add ] || exit 0
+# A pipe or a device put there would hold this open.
+if [ -e "$file" ] && [ ! -f "$file" ]; then exit 0; fi
+# Taking out: only a file that has our part is touched.
+[ "$2" = add ] || grep -qxF "$begin" "$file" 2>/dev/null || exit 0
 new=$(mktemp)
 if [ -f "$file" ]; then
     # Cut only where both marks are there: a lone one must not take the rest of the file with it.
@@ -66,6 +69,8 @@ if [ -f "$file" ]; then
     fi
 fi
 if [ "$2" = add ]; then
+    # The mark has to start a line of its own.
+    if [ -s "$new" ] && [ -n "$(tail -c1 "$new")" ]; then echo >>"$new"; fi
     {
         echo "$begin"
         cat <<'NOTE'
@@ -98,13 +103,13 @@ SCRIPT
 tell_agents() {
     claude=$root/etc/claude-code/CLAUDE.md
     if [ "$1" = add ]; then mkdir -p "$(dirname -- "$claude")"; chmod 0755 "$(dirname -- "$claude")"; fi
-    note | sh -s -- "$claude" "$1"
-    if [ -f "$claude" ]; then chmod 0644 "$claude"; fi
+    note | sh -s -- "$claude" "$1" || echo "Warning: couldn't write $claude." >&2
+    if [ "$1" = add ] && [ -f "$claude" ]; then chmod 0644 "$claude"; fi
     if ! real; then return 0; fi
     for user in $2; do
         home=$(getent passwd "$user" | cut -d: -f6)
         if [ -d "$home/.codex" ]; then
-            note | runuser -u "$user" -- sh -s -- "$home/.codex/AGENTS.md" "$1" ||
+            note | runuser -u "$user" -- setsid -w sh -s -- "$home/.codex/AGENTS.md" "$1" ||
                 echo "Warning: couldn't write $user's Codex instructions." >&2
         fi
     done
@@ -112,7 +117,7 @@ tell_agents() {
 
 if [ -n "$remove" ]; then
     # Who was let in is read from the group, before it goes.
-    tell_agents remove "$(if real; then getent group notiq | cut -d: -f4 | tr ',' ' '; fi)"
+    users=$(if real; then getent group notiq | cut -d: -f4 | tr ',' ' '; fi)
     if real; then
         systemctl disable --now notiq-sudod.socket 2>/dev/null || true
         systemctl stop notiq-sudod.service 2>/dev/null || true
@@ -124,6 +129,8 @@ if [ -n "$remove" ]; then
         systemctl daemon-reload
         groupdel notiq 2>/dev/null || true
     fi
+    # Last: a file that can't be written must not leave the helper in place.
+    tell_agents remove "$users" || echo "Warning: couldn't take the note out of the agents' files." >&2
     echo "The Notiq helper is removed."
     exit 0
 fi
@@ -222,7 +229,7 @@ systemctl enable --now notiq-sudod.socket
 # It leaves by itself once it is idle and sees it was replaced.
 [ -n "${NOTIQ_UPDATING:-}" ] || systemctl try-restart notiq-sudod.service
 if [ -n "$tell" ]; then
-    tell_agents add "$(printf '%s\n' $allow $watch | sort -u)"
+    tell_agents add "$(printf '%s\n' $allow $watch | sort -u)" || echo "Warning: couldn't write the note for AI agents." >&2
     echo "AI agents on this server are told to ask through notiq-run."
 fi
 echo "Installed. Users added to the notiq group must log in again:$allow"

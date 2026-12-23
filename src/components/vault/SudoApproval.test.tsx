@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -16,7 +16,9 @@ const ASK = { key: "e:01", title: "Alpha", target: "alpha@h:22", command: "/usr/
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 
-afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); });
+// The test page lays nothing out: everything gets a size, with the end of the text inside the dialog.
+beforeEach(() => { vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 100, bottom: 100 } as DOMRect); });
+afterEach(() => { document.body.innerHTML = ""; invoke.mockReset(); vi.restoreAllMocks(); });
 
 describe("SudoApproval", () => {
   it("does not run a command whose end has not been on screen", async () => {

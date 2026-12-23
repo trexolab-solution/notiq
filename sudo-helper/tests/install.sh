@@ -25,6 +25,10 @@ claude=$root/etc/claude-code/CLAUDE.md
 mkdir -p "$root/etc/claude-code" && echo "keep me" >"$claude"
 for _ in 1 2; do sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --tell-agents; done
 [ "$(grep -c '^<!-- notiq:begin -->$' "$claude")" = 1 ] && grep -q notiq-run "$claude" && grep -qx "keep me" "$claude" || fail "agents note"
+# A file that doesn't end in a newline gets the note on a line of its own; taking it out leaves the rest.
+printf 'no newline' >"$claude"
+sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --tell-agents
+[ "$(grep -c '^<!-- notiq:begin -->$' "$claude")" = 1 ] && grep -qx "no newline" "$claude" || fail "note after a line with no end"
 NOTIQ_UPDATING=1 sh dist/install.sh --root "$root" --server-id "$id" --approver "${key%a}b" --allow alice
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: an update added one"
 [ "$(cat "$root/etc/notiq/watchers")" = alice ] || fail "watchers: a later user took over"

@@ -21,6 +21,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
   const [helloOn, setHelloOn] = useState(false);
   const [typing, setTyping] = useState(false);
   const [tell, setTell] = useState(true);
+  const [forget, setForget] = useState(false);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   const hello = helloOn && !typing;
   const root = login === "root";
@@ -32,7 +33,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
     setFailed("");
     setResult("");
     try {
-      setResult(await (remove ? sudoRemove(path, password, master, hello) : sudoInstall(path, password, master, hello, tell)));
+      setResult(await (remove ? sudoRemove(path, password, master, hello, forget) : sudoInstall(path, password, master, hello, tell)));
       // The field is only there where the entry has none, so nothing saved is replaced.
       if (keep && password) onSavePassword(password);
       setPassword("");
@@ -84,9 +85,19 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
     <DialogBody>
     <div className="flex flex-col gap-3 text-xs">
       {remove ? (
-        <p className="m-0 text-[var(--color-text-muted)]">
-          Takes the helper and its list of computers off this server. No computer can approve its root commands after this, and this entry's history is cleared.
-        </p>
+        <>
+          <p className="m-0 text-[var(--color-text-muted)]">
+            Takes the helper and its list of computers off this server. No computer can approve its root commands after this.
+          </p>
+          <p className="m-0 text-[var(--color-text-muted)]">
+            Has an AI agent run as <span className="font-mono">{login}</span>? It could be waiting for the password, or only pretend to
+            remove the helper. Then cancel and use “Do it by hand” in the card's menu.
+          </p>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={forget} onChange={(e) => setForget(e.target.checked)} />
+            Also clear this entry's history
+          </label>
+        </>
       ) : (
       <p className="m-0 text-[var(--color-text-muted)]">
         Installs on <span className="font-mono">{login}</span>{passwordSaved && !root ? " with the password saved in this entry" : ""}.

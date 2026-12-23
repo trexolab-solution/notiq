@@ -91,6 +91,9 @@ struct Settings {
     /// until switched on again. Each is also in `off`, so that it isn't taken in on its own.
     #[serde(default)]
     paused: BTreeMap<String, Item>,
+    /// Those of `paused` that were on in the last session that had any on: what the main switch brings back.
+    #[serde(default)]
+    last: BTreeSet<String>,
     /// Lines taken out of the SSH config when Notiq quit (entry id to user), to be put back when it starts.
     #[serde(default)]
     relink: BTreeMap<String, String>,
@@ -140,6 +143,9 @@ fn unlink(settings: &mut Settings, ssh: &Path, exe: &Path) {
 
 /// Access lasts while Notiq runs: at start everything is off again, as if never switched on since.
 fn pause(settings: &mut Settings) {
+    // AI agents are asked for again too: switching one server on must not let them in by itself.
+    settings.agents = false;
+    if settings.enabled { settings.last = settings.entries.keys().cloned().collect(); }
     for (id, item) in std::mem::take(&mut settings.entries) {
         if !settings.enabled { continue; }
         settings.off.insert(id.clone());
@@ -148,9 +154,10 @@ fn pause(settings: &mut Settings) {
     settings.enabled = false;
 }
 
-/// The whole feature switched on again brings back what was on before.
+/// The whole feature switched on again brings back what was on last time; what was left off then stays off.
 fn resume(settings: &mut Settings) {
-    for (id, item) in std::mem::take(&mut settings.paused) {
+    for id in std::mem::take(&mut settings.last) {
+        let Some(item) = settings.paused.remove(&id) else { continue };
         settings.off.remove(&id);
         settings.entries.insert(id, item);
     }
@@ -970,6 +977,7 @@ fn turn_off(dir: &Path, ssh: &Path, end: impl FnOnce()) -> Result<(), String> {
     settings.enabled = false;
     settings.agents = false;
     settings.paused.clear();
+    settings.last.clear();
     settings.relink.clear();
     settings.save(dir)?;
     end();
@@ -999,7 +1007,8 @@ pub fn ssh_terminal_enable(path: String, alias: String, window: WebviewWindow, a
         let state = app.state::<SshTerminalState>();
         let _files = state.files();
         let (dir, mut settings) = open_settings(&app, &vault)?;
-        if settings.entries.iter().any(|(other, i)| *other != id && i.alias == alias) {
+        // A name waiting for its entry to come back is taken too.
+        if settings.entries.iter().chain(&settings.paused).any(|(other, i)| *other != id && i.alias == alias) {
             return Err("Another entry already uses this terminal name.".into());
         }
         // An entry that can't connect this way isn't turned on.
@@ -1295,7 +1304,7 @@ mod auto_tests {
         let mut s = Settings { enabled: true, agents: true, ..Default::default() };
         s.entries.insert("a".into(), Item { alias: "web".into(), last_connected: Some(7) });
         pause(&mut s);
-        assert!(!s.enabled && s.entries.is_empty() && s.paused["a"].alias == "web");
+        assert!(!s.enabled && !s.agents && s.entries.is_empty() && s.paused["a"].alias == "web");
         // A second start keeps them waiting.
         pause(&mut s);
         assert_eq!(s.paused.len(), 1);
@@ -1307,6 +1316,16 @@ mod auto_tests {
         resume(&mut s);
         assert_eq!(s.entries["a"], Item { alias: "web".into(), last_connected: Some(7) });
         assert!(s.paused.is_empty() && !s.off.contains("a"));
+
+        // Left off for a whole session, it stays off when the others come back.
+        pause(&mut s);
+        s.enabled = true;
+        s.off.remove("b");
+        s.entries.insert("b".into(), s.paused.remove("b").unwrap());
+        pause(&mut s);
+        s.enabled = true;
+        resume(&mut s);
+        assert!(s.entries.contains_key("b") && !s.entries.contains_key("a") && s.paused.contains_key("a"));
     }
 
     #[test]
