@@ -125,9 +125,14 @@ impl Settings {
 /// config, so a new entry can have the name. Returns whether anything changed; a name whose lines can't be removed
 /// stays taken.
 fn drop_gone(settings: &mut Settings, live: impl Fn(&str) -> bool, ssh: &Path) -> bool {
-    let before = settings.entries.len();
+    let count = |s: &Settings| (s.entries.len(), s.paused.len(), s.relink.len(), s.last.len());
+    let before = count(settings);
     settings.entries.retain(|id, item| live(id) || config::remove(ssh, &item.alias).is_err());
-    settings.entries.len() != before
+    // What waits to come back goes the same way, so that its name is free.
+    settings.paused.retain(|id, item| live(id) || config::remove(ssh, &item.alias).is_err());
+    settings.relink.retain(|id, _| live(id));
+    settings.last.retain(|id| live(id));
+    count(settings) != before
 }
 
 /// Takes this program's lines out of the SSH config and notes which, so `ssh <name>` isn't offered while Notiq
@@ -1326,6 +1331,18 @@ mod auto_tests {
         s.enabled = true;
         resume(&mut s);
         assert!(s.entries.contains_key("b") && !s.entries.contains_key("a") && s.paused.contains_key("a"));
+    }
+
+    #[test]
+    fn a_deleted_entry_that_waited_gives_up_its_name() {
+        let ssh = std::env::temp_dir().join(format!("notiq-gone-{}", rand::random::<u64>()));
+        let mut s = Settings { enabled: true, ..Default::default() };
+        s.entries.insert("a".into(), Item { alias: "web".into(), last_connected: None });
+        pause(&mut s);
+        s.relink.insert("a".into(), "alice".into());
+        assert!(drop_gone(&mut s, |_| false, &ssh));
+        assert!(s.paused.is_empty() && s.relink.is_empty() && s.last.is_empty());
+        let _ = std::fs::remove_dir_all(&ssh);
     }
 
     #[test]

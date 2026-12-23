@@ -119,6 +119,28 @@ describe("SudoApproval", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("keeps what was read when only the window around the command changes size", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [ASK] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    const pre = document.querySelector("pre") as HTMLElement;
+    Object.defineProperty(pre, "clientHeight", { value: 300 });
+    // The first change of size is the box's own; reading starts again from there.
+    await act(async () => { window.dispatchEvent(new Event("resize")); });
+    for (const to of [0, 300, 600]) {
+      pre.scrollTop = to;
+      await act(async () => { pre.dispatchEvent(new Event("scroll", { bubbles: true })); });
+    }
+    expect(document.body.textContent).not.toContain("To enable Run");
+    await act(async () => { window.dispatchEvent(new Event("resize")); });
+    expect(document.body.textContent).not.toContain("To enable Run");
+    expect(pre.scrollTop).toBe(600);
+    height.mockRestore();
+    await act(async () => { root.unmount(); });
+  });
+
   it("says when a request only looks like the helper update", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: false }] : undefined));
     const root = createRoot(document.body.appendChild(document.createElement("div")));

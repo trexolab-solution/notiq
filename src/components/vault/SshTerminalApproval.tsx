@@ -129,8 +129,13 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
     reached.current = el.scrollTop + el.clientHeight;
     onSeen?.(atEnd(el));
     // A smaller window can hide an end that was in view.
-    // The text wraps anew, so what was read no longer says where: from the top again.
+    // The text wraps anew, so what was read no longer says where: from the top again. Only when this box itself
+    // changed: a window that merely grew or shrank around it must not take back what was read.
+    let size = `${el.clientWidth}x${el.clientHeight}`;
     const resized = () => {
+      const now = `${el.clientWidth}x${el.clientHeight}`;
+      if (now === size) return;
+      size = now;
       el.scrollTop = 0;
       reached.current = el.clientHeight;
       setMore(el.scrollHeight - el.clientHeight > 2);
