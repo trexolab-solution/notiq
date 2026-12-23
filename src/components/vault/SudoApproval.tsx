@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
+import { SudoDisclosure } from "./SudoDisclosure";
 import { ARM_MS, CommandBlock, Facts, OptionCheck, ReasonNote, type Row } from "./SshTerminalApproval";
 import { onSudoChanged, sudoAnswer, sudoPending, type SudoAsk } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
@@ -108,10 +109,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
               <p className="m-0 text-[13px] text-[var(--color-text)]">
                 <strong>Notiq's own helper update.</strong> It downloads this version's helper, checks it and installs it.
               </p>
-              <details className="text-xs">
-                <summary className="cursor-pointer text-[var(--color-text-muted)]">Show the command</summary>
-                <div className="mt-1"><CommandBlock command={ask.command} /></div>
-              </details>
+              <SudoDisclosure title="Show the command"><CommandBlock command={ask.command} /></SudoDisclosure>
             </>
           ) : (
             <div ref={commands} className="flex flex-col gap-3">

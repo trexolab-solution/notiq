@@ -6,6 +6,7 @@ import { Dialog, DialogBody } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
 import { SudoHistory } from "./SudoHistory";
+import { SudoDisclosure } from "./SudoDisclosure";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 type Popup = "setup" | "remove" | "history" | "computers";
@@ -73,7 +74,6 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   };
   const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
-  const summary = "cursor-pointer text-[var(--color-text-muted)]";
   const there = setup.installed || setup.watching;
   const [dot, state] = updating
     ? ["bg-[var(--color-warning)]", "Updating the helper. Approve the command; it then restarts, which takes a few seconds."]
@@ -115,10 +115,11 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     <>
       <SudoInstall remove={remove} path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
                    onBusy={setWorking} onInstalled={() => { if (remove) read(); else void change(true); }} />
-      <details className="mt-3 text-xs">
-        <summary className={summary}>{remove ? "Uninstall" : "Install"} by hand instead</summary>
-        {byHand(remove ? setup.removal : setup.download, remove)}
-      </details>
+      <div className="mt-3">
+        <SudoDisclosure title={remove ? "Uninstall by hand instead" : "Install by hand instead"}>
+          {byHand(remove ? setup.removal : setup.download, remove)}
+        </SudoDisclosure>
+      </div>
     </>
   ) : byHand(remove ? null : setup.install, remove);
 
@@ -208,12 +209,15 @@ function Item({ children, danger, disabled, onClick }: { children: React.ReactNo
   );
 }
 
-/** A command to copy: two lines show what it is, the button takes all of it. */
+/** A command to copy: the button takes all of it, however much is in view. */
 function Command({ value }: { value: string }) {
   return (
-    <div className="mt-1 flex items-start gap-2">
-      <code className="max-h-16 min-w-0 flex-1 overflow-auto break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{value}</code>
-      <CopyIconButton value={value} label="command" />
+    <div className="mt-2 overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg)]">
+      <div className="flex items-center justify-between border-b border-[var(--color-border)] py-0.5 pl-3 pr-1 text-[var(--color-text-muted)]">
+        <span>Command</span>
+        <CopyIconButton value={value} label="command" />
+      </div>
+      <code className="block max-h-28 overflow-auto break-all px-3 py-2 font-mono leading-relaxed">{value}</code>
     </div>
   );
 }
