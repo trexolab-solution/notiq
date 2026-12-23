@@ -135,6 +135,10 @@ export function SudoHelperCard({ path }: { path: string }) {
           </>
         ) : (
           <>
+          <p className="m-0 mt-1 text-[var(--color-text-muted)]">
+            The one-click <strong>Install on server</strong> button comes with a released version of Notiq. This build has no
+            released helper, so set it up by hand:
+          </p>
           <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
             <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
             <li>
