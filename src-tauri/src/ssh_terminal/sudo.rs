@@ -4,6 +4,7 @@
 //! The approval key and each entry's server id are derived from the vault key, so neither is stored anywhere and
 //! neither exists while the vault is locked. A server only gets the public half.
 
+use russh::ChannelMsg;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -159,12 +160,18 @@ struct Inner {
 
 #[derive(Default)]
 pub struct Hub {
+    /// The entry whose helper is being installed. Agents get no new way into it while the password is in use.
+    installing: std::sync::Mutex<Option<String>>,
     inner: Mutex<Inner>,
 }
 
 impl Hub {
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn installing(&self, entry: &str) -> bool {
+        self.installing.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(entry)
     }
 
     /// Locked or turned off: nothing is followed, nothing can be approved.
@@ -314,6 +321,9 @@ pub struct Setup {
     install: Option<String>,
     /// The same with the download and its check in front, in a release build.
     download: Option<String>,
+    /// The entry's user, and whether a password is saved with it (never the password).
+    login: String,
+    password_saved: bool,
     /// What may run again without asking.
     auto: Vec<Allowed>,
 }
@@ -356,13 +366,19 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let id = server_id(key.as_ref(), entry);
     let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
-    let user = crate::ssh_connect::load_session_by_id(vault, entry).ok().and_then(|s| s.user);
+    let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
+    let connect = session.and_then(|s| Connect::from_session(s).ok());
+    let password_saved = connect.as_ref().is_some_and(|c| c.password.is_some());
+    let user = connect.map(|c| c.user);
+    let login = user.clone().unwrap_or_default();
     let install = user.and_then(|u| install_line(&id, &approver, &u));
     let state = hub(app);
     let inner = state.sudo.inner();
     Ok(Setup {
         download: install.as_deref().and_then(|line| download_line(line, env!("CARGO_PKG_VERSION"), HELPER_SUMS)),
         install,
+        login,
+        password_saved,
         server_id: id,
         approver,
         watching: inner.watched.contains_key(entry),
@@ -382,6 +398,101 @@ pub fn sudo_setup(path: String, window: WebviewWindow, app: AppHandle, vault: St
     from_main(&window)?;
     let entry = crate::ssh_connect::entry_id(&vault, &path)?;
     setup_of(&app, &vault, &entry)
+}
+
+/// Longest the download and install may take.
+const INSTALL_FOR: Duration = Duration::from_secs(180);
+const INSTALL_OUTPUT: usize = 16 * 1024;
+
+/// What is run over SSH to install as root. `line` is [`download_line`]'s result.
+fn as_root(login: &str, line: &str) -> Option<String> {
+    (!line.contains('\'')).then(|| if login == "root" {
+        format!("/bin/sh -c '{line}'")
+    } else {
+        // -k: always asks, so what is written is the answer to that and nothing else.
+        format!("/usr/bin/sudo -k -S -p '' -- /bin/sh -c '{line}'")
+    })
+}
+
+/// Cleared however the install ends.
+struct Installing<'a>(&'a Hub);
+
+impl Drop for Installing<'_> {
+    fn drop(&mut self) {
+        *self.0.installing.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Installs the helper over SSH with the entry's login. The password is the one typed here, or else the one saved
+/// with the entry; it goes to sudo on the server and is kept nowhere.
+#[tauri::command]
+pub async fn sudo_install(path: String, agent: String, password: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+    from_main(&window)?;
+    let password = password.map(Zeroizing::new);
+    let vault = app.state::<VaultState>();
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    let load = || Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, &entry)?);
+    let connect = load()?;
+    let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    let id = server_id(key.as_ref(), &entry);
+    let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
+    let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
+    name(&connect.user)?;
+    let install = format!("{} --watch {}", name(agent.trim())?, connect.user);
+    let line = download_line(&install, env!("CARGO_PKG_VERSION"), HELPER_SUMS).ok_or("This build of Notiq has no helper to install. Use a release.")?;
+    let command = as_root(&connect.user, &line).ok_or("The command can't be quoted.")?;
+    let secret = if connect.user == "root" {
+        None
+    } else {
+        let typed = password.as_deref().filter(|p| !p.is_empty()).or(connect.password.as_deref());
+        Some(Zeroizing::new(format!("{}\n", typed.ok_or("Enter the sudo password")?)))
+    };
+
+    let state = hub(&app);
+    {
+        let mut installing = state.sudo.installing.lock().unwrap_or_else(|e| e.into_inner());
+        if installing.is_some() {
+            return Err("Another install is still running.".into());
+        }
+        *installing = Some(entry.clone());
+    }
+    let _installing = Installing(&state.sudo);
+    // A session an agent already has could watch what happens to the account.
+    if state.connections.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        return Err("Close the terminal and AI connections Notiq has open, then install.".into());
+    }
+    state.sudo.stop(&entry);
+
+    let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
+    let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
+    let ran = async {
+        let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
+        channel.exec(true, command.as_str()).await.map_err(|e| format!("Couldn't start the install: {e}"))?;
+        if let Some(secret) = &secret {
+            channel.data(secret.as_bytes()).await.map_err(|e| e.to_string())?;
+        }
+        let _ = channel.eof().await;
+        let (mut output, mut code) = (Vec::new(), None);
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    output.extend_from_slice(&data);
+                    // The end says what happened.
+                    let over = output.len().saturating_sub(INSTALL_OUTPUT);
+                    output.drain(..over);
+                }
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Failure => return Err("The server refused to run the install.".to_string()),
+                _ => {}
+            }
+        }
+        let text = visible(&String::from_utf8_lossy(&output));
+        if code == Some(0) { Ok(text) } else { Err(format!("The install failed.\n{text}")) }
+    };
+    let done = tokio::time::timeout(INSTALL_FOR, ran).await;
+    super::relay::disconnect(&upstream).await;
+    changed(&app);
+    done.map_err(|_| "The install took too long. Check the server before trying again.".to_string())?
 }
 
 /// The person's own switch for one entry. It signs in with the entry, to a server already trusted.
@@ -586,6 +697,13 @@ mod tests {
         assert!(!line.contains('\n') && !line.contains("  s="));
         assert_eq!(download_line(&install, "1.2.3", (None, Some(&b))), None);
         assert_eq!(download_line(&install, "1.2.3", (Some("x; rm"), Some(&b))), None);
+    }
+
+    #[test]
+    fn only_root_s_own_login_installs_without_sudo() {
+        assert_eq!(as_root("root", "true").unwrap(), "/bin/sh -c 'true'");
+        assert!(as_root("web", "true").unwrap().starts_with("/usr/bin/sudo -k -S"));
+        assert_eq!(as_root("web", "echo 'x'"), None);
     }
 
     #[test]

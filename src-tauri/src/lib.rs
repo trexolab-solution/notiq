@@ -891,6 +891,7 @@ pub fn run() {
         ssh_terminal::sudo::sudo_answer,
         ssh_terminal::sudo::sudo_stop_auto,
         ssh_terminal::sudo::sudo_history,
+        ssh_terminal::sudo::sudo_install,
         ssh_terminal::ssh_terminal_pending,
         ssh_terminal::ssh_terminal_answer,
         ssh_terminal::tunnel::ssh_tunnel_status,

@@ -12,6 +12,9 @@ export interface SudoSetup {
   install: string | null;
   /** One command that downloads, checks and installs; only a release build has it. */
   download: string | null;
+  /** The entry's user, and whether a password is saved with it. */
+  login: string;
+  passwordSaved: boolean;
   /** What may run again without asking. */
   auto: { command: string; runsLeft: number; secondsLeft: number }[];
 }
@@ -54,6 +57,9 @@ export interface SudoRecord {
 }
 
 export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });
+/** Resolves with what the server printed. An empty password means the one saved with the entry. */
+export const sudoInstall = (path: string, agent: string, password: string) =>
+  invoke<string>("sudo_install", { path, agent, password: password || null });
 export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */
