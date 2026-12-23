@@ -57,7 +57,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
       ) : (
       <p className="m-0 text-[var(--color-text-muted)]">
         Installs on <span className="font-mono">{login}</span>{passwordSaved && !root ? " with the password saved in this entry" : ""}.
-        Has an AI agent already run as {login}? Then install by hand: it could be waiting for the password.
+        Has an AI agent already run as {login}? Then cancel and use “By hand…” on the card: it could be waiting for the password.
       </p>
       )}
       {asks && (

@@ -6,10 +6,9 @@ import { Dialog, DialogBody } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
 import { SudoHistory } from "./SudoHistory";
-import { SudoDisclosure } from "./SudoDisclosure";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
-type Popup = "setup" | "remove" | "history" | "computers";
+type Popup = "setup" | "remove" | "manual" | "history" | "computers";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path, onSavePassword }: { path: string; onSavePassword: (password: string) => void }) {
@@ -117,9 +116,6 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     return (
       <SudoInstall remove={remove} path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
                    onBusy={setWorking} onCancel={close} onInstalled={() => { if (remove) read(); else void change(true); }}>
-        <SudoDisclosure title={remove ? "Uninstall by hand instead" : "Install by hand instead"}>
-          {byHand(remove ? setup.removal : setup.download, remove)}
-        </SudoDisclosure>
         {note}
       </SudoInstall>
     );
@@ -168,6 +164,9 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
             Set up server
           </button>
         )}
+        {!updating && !setup.watching && (!there || !!problem) && setup.download && (
+          <button type="button" className={plain} onClick={() => open("manual")}>By hand…</button>
+        )}
         {history.length > 0 && <button type="button" className={plain} onClick={() => open("history")}>History ({history.length})</button>}
         {there && <button type="button" className={plain} onClick={() => open("computers")}>Computers</button>}
         {there && !updating && (
@@ -180,6 +179,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
                 {/* Kept within reach: what the server says its version is comes through the login's shell. */}
                 {setup.watching && setup.download && <Item disabled={busy} onClick={() => { setMenu(false); void update(); }}>Reinstall helper</Item>}
                 <Item onClick={() => open("setup")}>Set up again</Item>
+                {setup.download && <Item onClick={() => open("manual")}>Commands to run by hand</Item>}
                 <Item danger onClick={() => open("remove")}>Uninstall…</Item>
               </div>
             )}
@@ -188,10 +188,22 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       </div>
 
       {popup && (
-        <Dialog title={{ setup: "Set up the server", remove: "Uninstall the helper", history: "History", computers: "Computers that can approve" }[popup]}
+        <Dialog title={{ setup: "Set up the server", remove: "Uninstall the helper", manual: "By hand", history: "History", computers: "Computers that can approve" }[popup]}
                 size={popup === "history" ? "lg" : "md"} onClose={close} dismissable={!working} closeOnBackdrop={false}>
           {popup === "setup" && onServer(false)}
           {popup === "remove" && onServer(true)}
+          {popup === "manual" && (
+            <DialogBody>
+              <p className="m-0 text-xs font-medium text-[var(--color-text)]">Install</p>
+              {byHand(setup.download, false)}
+              {there && (
+                <>
+                  <p className="m-0 mt-3 text-xs font-medium text-[var(--color-text)]">Uninstall</p>
+                  {byHand(setup.removal, true)}
+                </>
+              )}
+            </DialogBody>
+          )}
           {popup === "history" && <DialogBody><SudoHistory records={history} /></DialogBody>}
           {popup === "computers" && <DialogBody><SudoDevices path={path} code={setup.code} /></DialogBody>}
         </Dialog>
