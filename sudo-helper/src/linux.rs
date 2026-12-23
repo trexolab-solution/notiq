@@ -331,9 +331,16 @@ impl Drop for Copy {
 pub struct Machine {
     /// Who, besides root, may see what is waiting and answer it.
     pub watchers: Vec<String>,
+    /// Where the approvers are read from.
+    pub config: PathBuf,
 }
 
 impl System for Machine {
+    fn approvers(&self) -> Option<Vec<VerifyingKey>> {
+        // A file that can't be read or trusted approves nothing.
+        Some(load_config(&self.config).map(|c| c.1).unwrap_or_default())
+    }
+
     fn may_watch(&self, uid: u32) -> bool {
         uid == 0 || self.watchers.contains(&self.user_name(uid))
     }
@@ -522,6 +529,38 @@ fn hex_key(line: &str) -> Option<VerifyingKey> {
     VerifyingKey::from_bytes(&bytes).ok()
 }
 
+/// Adds or removes a computer's key, as root. The last one stays: without it nothing could be approved again.
+pub fn change_approvers(dir: &Path, add: bool, key: &str, name: &str) -> Result<(), String> {
+    if hex_key(key).is_none() {
+        return Err("not a key".into());
+    }
+    if name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        return Err("a name is up to 40 letters, numbers, - _ or .".into());
+    }
+    let path = dir.join("approvers");
+    roots_own(&path)?;
+    let old = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines: Vec<String> = old.lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();
+    let is_it = |l: &String| l.split_whitespace().next() == Some(key);
+    if add {
+        lines.retain(|l| !is_it(l));
+        lines.push(format!("{key} {name}").trim_end().to_string());
+    } else {
+        if !lines.iter().any(is_it) {
+            return Err("that key is not there".into());
+        }
+        lines.retain(|l| !is_it(l));
+        if lines.iter().all(|l| l.starts_with('#')) {
+            return Err("that is the last computer that can approve; remove the helper instead".into());
+        }
+    }
+    let new = dir.join("approvers.new");
+    std::fs::write(&new, lines.join("\n") + "\n")
+        .and_then(|()| std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o644)))
+        .and_then(|()| std::fs::rename(&new, &path))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The server's id and who may approve, from files only root can write.
 pub fn load_config(dir: &Path) -> Result<(String, Vec<VerifyingKey>, Vec<String>), String> {
     let read = |name: &str| {
@@ -534,7 +573,8 @@ pub fn load_config(dir: &Path) -> Result<(String, Vec<VerifyingKey>, Vec<String>
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| hex_key(l).ok_or_else(|| "a line in approvers isn't a key".to_string()))
+        // The key, then the computer's name for people.
+        .map(|l| l.split_whitespace().next().and_then(hex_key).ok_or_else(|| "a line in approvers isn't a key".to_string()))
         .collect::<Result<Vec<_>, _>>()?;
     if server_id.is_empty() || approvers.is_empty() {
         return Err("no server id or no approver".into());

@@ -10,6 +10,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
+use notiq_sudo::linux::change_approvers;
 use notiq_sudo::protocol::{FromClient, ToClient};
 use notiq_sudo::{sign, Request};
 
@@ -77,6 +78,11 @@ fn ask(helper: &Helper, cwd: &Path, argv: &[&str]) -> Child {
 
 /// What Notiq does, through the bridge it would use.
 fn answer(helper: &Helper, approve: bool) -> Request {
+    answer_with(helper, approve, &key()).0
+}
+
+/// The request answered, and what the helper said about the answer.
+fn answer_with(helper: &Helper, approve: bool, signer: &SigningKey) -> (Request, String) {
     let mut bridge = Command::new(env!("CARGO_BIN_EXE_notiq-sudod"))
         .args(["bridge", "--socket"])
         .arg(&helper.socket)
@@ -95,7 +101,7 @@ fn answer(helper: &Helper, approve: bool) -> Request {
         }
     };
     let reply = if approve {
-        let signature = sign(&request, &key()).to_vec();
+        let signature = sign(&request, signer).to_vec();
         FromClient::Approve {
             id: request.request_id,
             signature,
@@ -106,10 +112,15 @@ fn answer(helper: &Helper, approve: bool) -> Request {
         }
     };
     writeln!(to, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
-    while !said.next().unwrap().unwrap().contains("answered") {}
+    let told = loop {
+        let line = said.next().unwrap().unwrap();
+        if line.contains("answered") {
+            break line;
+        }
+    };
     drop(to);
     let _ = bridge.wait();
-    request
+    (request, told)
 }
 
 fn text(output: &Output) -> (String, String) {
@@ -146,6 +157,21 @@ fn asked_approved_and_run_as_root() {
     let done = run.wait_with_output().unwrap();
     assert_eq!(done.status.code(), Some(7));
     assert!(text(&done).1.ends_with("no\n"));
+
+    // Another computer's key approves only while it is in the file.
+    let other = SigningKey::from_bytes(&[6; 32]);
+    let other_hex: String = other.verifying_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    change_approvers(&helper.dir, true, &other_hex, "laptop").unwrap();
+    let run = ask(&helper, root, &["id", "-u"]);
+    answer_with(&helper, true, &other);
+    assert_eq!(run.wait_with_output().unwrap().status.code(), Some(0));
+    change_approvers(&helper.dir, false, &other_hex, "").unwrap();
+    let mine: String = key().verifying_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    assert!(change_approvers(&helper.dir, false, &mine, "").is_err(), "the last one went");
+    let run = ask(&helper, root, &["id", "-u"]);
+    assert!(answer_with(&helper, true, &other).1.contains("does not fit"));
+    answer(&helper, false);
+    assert_eq!(run.wait_with_output().unwrap().status.code(), Some(126));
 
     // The shape of the line Notiq asks for to update the helper passes the checks.
     let line = "umask 022 && cd \"$(mktemp -d /root/notiq-test.XXXXXX)\" && rmdir \"$PWD\" && echo https://github.com/a/b/v1.0/h-$a.tar.gz | sha256sum >/dev/null";

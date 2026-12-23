@@ -19,6 +19,7 @@ chmod -x dist/notiq-sudod dist/notiq-run 2>/dev/null || true
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow alice
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers"
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot
+[ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: added twice"
 [ "$(cat "$root/etc/notiq/watchers")" = alice ] || fail "watchers: a later user took over"
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --watch carol
 [ "$(cat "$root/etc/notiq/watchers")" = carol ] || fail "watchers: --watch"

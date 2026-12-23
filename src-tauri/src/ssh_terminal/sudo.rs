@@ -4,6 +4,9 @@
 //! The approval key and each entry's server id are derived from the vault key, so neither is stored anywhere and
 //! neither exists while the vault is locked. A server only gets the public half.
 
+use chacha20poly1305::aead::Aead;
+use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
+use rand::{rngs::OsRng, RngCore};
 use russh::ChannelMsg;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -40,8 +43,63 @@ fn derive(vault_key: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
     out
 }
 
-fn approval_key(vault_key: &[u8]) -> SigningKey {
-    SigningKey::from_bytes(&derive(vault_key, b"approval key"))
+const DEVICE_FILE: &str = "ssh_sudo_device";
+
+/// This computer's own approval key, so that one computer can be told from another and taken off a server. Made
+/// once, kept outside the synced vault and encrypted with a key from it.
+fn device_key(dir: &std::path::Path, vault_key: &[u8]) -> Result<SigningKey, String> {
+    let seal = derive(vault_key, b"device key");
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(seal.as_ref()));
+    let path = dir.join(DEVICE_FILE);
+    if let Ok(stored) = std::fs::read(&path) {
+        // Another vault's, or damaged: a new one is made below.
+        if let Some(seed) = stored.split_at_checked(24).and_then(|(nonce, sealed)| cipher.decrypt(XNonce::from_slice(nonce), sealed).ok()) {
+            if let Ok(seed) = <[u8; 32]>::try_from(seed.as_slice()) {
+                return Ok(SigningKey::from_bytes(&seed));
+            }
+        }
+    }
+    let (mut seed, mut nonce) = (Zeroizing::new([0u8; 32]), [0u8; 24]);
+    OsRng.fill_bytes(seed.as_mut());
+    OsRng.fill_bytes(&mut nonce);
+    let mut out = nonce.to_vec();
+    out.extend(cipher.encrypt(XNonce::from_slice(&nonce), seed.as_slice()).map_err(|_| "Couldn't protect this computer's key")?);
+    crate::vault::atomic_write(&path, &out)?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+/// What a person compares between two screens: the start of the key.
+fn device_code(key: &str) -> String {
+    key.as_bytes().chunks(4).take(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(" ")
+}
+
+fn public_hex(key: &SigningKey) -> String {
+    hex(key.verifying_key().as_bytes())
+}
+
+/// This computer's name, as far as it can stand in a command.
+fn device_name() -> String {
+    let name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+    let plain: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).take(40).collect();
+    if plain.is_empty() { "computer".into() } else { plain }
+}
+
+/// Where install.sh puts the helper, which also changes the list of computers.
+const HELPER: &str = "/usr/local/libexec/notiq-sudod";
+
+/// A request that changes who may approve.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ApproverChange {
+    add: bool,
+    name: String,
+    code: String,
+}
+
+fn approver_change(request: &Request) -> Option<ApproverChange> {
+    let [program, word, action, key, rest @ ..] = request.argv.as_slice() else { return None };
+    let add = match action.as_str() { "add" => true, "remove" => false, _ => return None };
+    (program == HELPER && word == "approvers" && key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) && rest.len() <= 1)
+        .then(|| ApproverChange { add, name: rest.first().map(|n| shown(n)).unwrap_or_default(), code: device_code(key) })
 }
 
 fn server_id(vault_key: &[u8], entry: &str) -> String {
@@ -193,7 +251,7 @@ impl Hub {
 
     fn grant(&self, entry: &str, request: Request) {
         let mut inner = self.inner();
-        if inner.watched.contains_key(entry) && request.script.is_none() && !runs_a_script(&request.argv) {
+        if inner.watched.contains_key(entry) && approver_change(&request).is_none() && request.script.is_none() && !runs_a_script(&request.argv) {
             // Also drops the ones used up or out of time.
             inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
             inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
@@ -321,6 +379,8 @@ fn hub(app: &AppHandle) -> State<'_, SshTerminalState> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
+    /// What tells this computer's key apart on another screen.
+    code: String,
     /// What the server's /etc/notiq files hold.
     server_id: String,
     approver: String,
@@ -376,7 +436,7 @@ fn install_line(server_id: &str, approver: &str, user: &str) -> Option<String> {
 fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, String> {
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let id = server_id(key.as_ref(), entry);
-    let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
+    let approver = public_hex(&device_key(&data_dir(app)?, key.as_ref())?);
     let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
     let connect = session.and_then(|s| Connect::from_session(s).ok());
     let password_saved = connect.as_ref().is_some_and(|c| c.password.is_some());
@@ -390,6 +450,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
         install,
         login,
         password_saved,
+        code: device_code(&approver),
         server_id: id,
         approver,
         watching: inner.watched.contains_key(entry),
@@ -515,7 +576,7 @@ pub async fn sudo_install(path: String, agent: String, password: Option<String>,
     let connect = load()?;
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let id = server_id(key.as_ref(), &entry);
-    let approver = hex(approval_key(key.as_ref()).verifying_key().as_bytes());
+    let approver = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
     let name = |user: &str| install_line(&id, &approver, user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."));
     name(&connect.user)?;
     if agent.trim() == connect.user {
@@ -574,6 +635,69 @@ pub async fn sudo_update(path: String, window: WebviewWindow, app: AppHandle) ->
     done
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    key: String,
+    name: String,
+    code: String,
+    this: bool,
+}
+
+/// The lines of /etc/notiq/approvers; what isn't a key and a plain name is left out.
+fn devices(file: &str, own: &str) -> Vec<Device> {
+    file.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let key = words.next().filter(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))?;
+            let name = words.next().map(visible).unwrap_or_default();
+            Some(Device { key: key.to_string(), name, code: device_code(key), this: key == own })
+        })
+        .collect()
+}
+
+/// Signs in with the entry and runs one command, to a server already trusted.
+async fn run_on(app: &AppHandle, vault: &State<'_, VaultState>, entry: &str, command: &str) -> Result<String, String> {
+    let known = KnownHosts::new(data_dir(app)?.join("ssh_known_hosts.json"));
+    let load = || Connect::from_session(crate::ssh_connect::load_session_by_id(vault, entry)?);
+    let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
+    let done = run_once(&upstream, command, None).await;
+    super::relay::disconnect(&upstream).await;
+    done
+}
+
+/// Which computers this server takes approvals from.
+#[tauri::command]
+pub async fn sudo_devices(path: String, window: WebviewWindow, app: AppHandle) -> Result<Vec<Device>, String> {
+    from_main(&window)?;
+    let vault = app.state::<VaultState>();
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    let own = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
+    Ok(devices(&run_on(&app, &vault, &entry, "cat /etc/notiq/approvers").await?, &own))
+}
+
+/// Asks the server to add this computer (`remove` empty) or to take one off. Either is a root command like any other:
+/// a computer that already approves has to say yes, and for adding that can't be this one.
+#[tauri::command]
+pub async fn sudo_device_change(path: String, remove: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+    from_main(&window)?;
+    let vault = app.state::<VaultState>();
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
+    let command = match remove {
+        None => {
+            let own = public_hex(&device_key(&data_dir(&app)?, key.as_ref())?);
+            format!("cd / && notiq-run --reason 'Add a computer that approves' -- {HELPER} approvers add {own} {}", device_name())
+        }
+        Some(other) if other.len() == 64 && other.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            format!("cd / && notiq-run --reason 'Remove a computer that approves' -- {HELPER} approvers remove {other}")
+        }
+        Some(_) => return Err("Not a key.".into()),
+    };
+    run_on(&app, &vault, &entry, &command).await
+}
+
 /// The person's own switch for one entry. It signs in with the entry, to a server already trusted.
 #[tauri::command]
 pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppHandle) -> Result<Setup, String> {
@@ -600,8 +724,9 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
             let state = app2.state::<SshTerminalState>();
             let approve = |request: &Request| {
                 let (key, _) = app2.state::<VaultState>().key_copy()?;
+                let device = device_key(&data_dir(&app2).ok()?, key.as_ref()).ok()?;
                 record(&app2, &entry2, request, "automatic");
-                Some(FromClient::Approve { id: request.request_id, signature: sign(request, &approval_key(key.as_ref())).to_vec() })
+                Some(FromClient::Approve { id: request.request_id, signature: sign(request, &device).to_vec() })
             };
             let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, approve, |new| {
                 if new { super::bring_forward(&app2); }
@@ -643,6 +768,7 @@ pub struct Ask {
     content: Option<String>,
     /// [`update_kind`].
     update: Option<bool>,
+    approver: Option<ApproverChange>,
 }
 
 #[tauri::command]
@@ -654,6 +780,11 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
     let mut waiting = waiting;
     // Oldest first: a new one never takes the place of the one being read.
     waiting.sort_by_key(|(_, _, request, seen)| (*seen, request.request_id));
+    // This computer's own request to be added is for another one to answer: its signature would not count.
+    if let Some((vault_key, _)) = vault.key_copy() {
+        let own = public_hex(&device_key(&data_dir(&app)?, vault_key.as_ref())?);
+        waiting.retain(|(_, _, request, _)| !(approver_change(request).is_some_and(|c| c.add) && request.argv.get(3) == Some(&own)));
+    }
     Ok(waiting.into_iter().filter_map(|(key, entry, request, seen)| {
         let left = Duration::from_secs(request.ttl).checked_sub(seen.elapsed())?;
         let session = crate::ssh_connect::load_session_by_id(&vault, &entry).ok()?;
@@ -662,6 +793,7 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
         let download = setup_of(&app, &vault, &entry).ok().and_then(|s| s.download);
         Some(Ask {
             update: update_kind(&request, download.as_deref()),
+            approver: approver_change(&request),
             key,
             title,
             target,
@@ -701,7 +833,7 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hel
     };
     let answer = if allow {
         let (vault_key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
-        FromClient::Approve { id: request.request_id, signature: sign(&request, &approval_key(vault_key.as_ref())).to_vec() }
+        FromClient::Approve { id: request.request_id, signature: sign(&request, &device_key(&data_dir(&app)?, vault_key.as_ref())?).to_vec() }
     } else {
         FromClient::Deny { id: request.request_id }
     };
@@ -804,11 +936,44 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_ids_come_from_the_vault_and_differ_per_use() {
+    fn each_computer_has_its_own_key_and_a_change_of_computers_is_named() {
+        let dir = |name: &str| {
+            let dir = std::env::temp_dir().join(format!("notiq-sudo-device-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let _ = std::fs::remove_file(dir.join(DEVICE_FILE));
+            dir
+        };
+        let (a, b) = (dir("a"), dir("b"));
+        let first = public_hex(&device_key(&a, &[1; 32]).unwrap());
+        assert_eq!(public_hex(&device_key(&a, &[1; 32]).unwrap()), first);
+        assert_ne!(public_hex(&device_key(&b, &[1; 32]).unwrap()), first);
+        assert_ne!(public_hex(&device_key(&a, &[2; 32]).unwrap()), first);
+        for dir in [a, b] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        let mut request = Request {
+            version: notiq_sudo::request::VERSION, server_id: "s".into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            requester: "a".into(), reason: "why".into(), run_as: "root".into(), cwd: "/".into(),
+            argv: vec![HELPER.into(), "approvers".into(), "add".into(), "ab".repeat(32), "laptop".into()],
+            stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
+        };
+        let change = approver_change(&request).unwrap();
+        assert!(change.add && change.name == "laptop" && change.code == "abab abab abab abab");
+        request.argv[0] = "/tmp/notiq-sudod".into();
+        assert_eq!(approver_change(&request), None);
+        assert_eq!(devices(&format!("{} laptop\n# x\nnot-a-key\n", "ab".repeat(32)), &"ab".repeat(32)).len(), 1);
+    }
+
+    fn approval_key(seed: &[u8]) -> SigningKey {
+        SigningKey::from_bytes(&derive(seed, b"a test's key"))
+    }
+
+    #[test]
+    fn server_ids_come_from_the_vault_and_differ_per_entry() {
         let (a, b) = ([1u8; 32], [2u8; 32]);
-        assert_eq!(approval_key(&a).to_bytes(), approval_key(&a).to_bytes());
-        assert_ne!(approval_key(&a).to_bytes(), approval_key(&b).to_bytes());
         assert_ne!(server_id(&a, "one"), server_id(&a, "two"));
+        assert_ne!(server_id(&a, "one"), server_id(&b, "one"));
         assert_eq!(server_id(&a, "one").len(), 32);
     }
 

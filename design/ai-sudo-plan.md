@@ -153,6 +153,13 @@ another protocol version still needs a fresh install. Never tried on a server. A
 is labelled as Notiq's update, the offer doesn't depend on the version heard, files are renamed into place, the old
 helper leaves once idle instead of being restarted, and perl and ruby scripts may have `#!` only at the very start.
 
+Built (phase 4): each computer has its own approval key (random, in Notiq's data folder, encrypted with a key from the
+vault), replacing the key derived from the vault. `/etc/notiq/approvers` is read for every answer. A computer asks to
+be added with `notiq-run`, and one that already approves says yes after comparing its code; computers are removed the
+same way, never the last one. Computers with a different vault are not supported (the server id comes from the vault).
+A lost computer that holds the vault and a saved password can still install itself again: change the server's passwords.
+Never tried on a server; not security reviewed.
+
 ## 4. In Notiq
 
 ### 4.1 Dialog

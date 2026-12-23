@@ -90,10 +90,9 @@ put() { cat >"$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"; }
 put "$libexec/notiq-sudod" 0755 <"$here/notiq-sudod"
 put "$bin/notiq-run" 0755 <"$here/notiq-run"
 echo "$server_id" | put "$config/server_id" 0644
-approvers=$(cat "$config/approvers" 2>/dev/null || true)
-if ! printf '%s\n' "$approvers" | grep -qx "$approver"; then
-    # One key a line, and keys have no spaces in them.
-    printf '%s\n' $approvers "$approver" | put "$config/approvers" 0644
+# A line is a key and, for one added later, that computer's name.
+if ! grep -qE "^$approver( |\$)" "$config/approvers" 2>/dev/null; then
+    { cat "$config/approvers" 2>/dev/null || true; echo "$approver"; } | put "$config/approvers" 0644
 fi
 if [ -n "$watch" ]; then
     echo "$watch" | put "$config/watchers" 0644

@@ -2,6 +2,8 @@
 //!
 //!  notiq-sudod [--socket PATH] [--config DIR]   serve; without --socket the socket comes from systemd
 //!  notiq-sudod bridge [--socket PATH]           join the socket to stdin and stdout, for Notiq over SSH
+//!  notiq-sudod approvers add KEY [NAME]         let another computer approve (run as root, through an approval)
+//!  notiq-sudod approvers remove KEY
 
 #[cfg(target_os = "linux")]
 fn main() {
@@ -30,7 +32,7 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use notiq_sudo::daemon::Daemon;
-    use notiq_sudo::linux::{load_config, peer_uid, Machine, CONFIG, SOCKET};
+    use notiq_sudo::linux::{change_approvers, load_config, peer_uid, Machine, CONFIG, SOCKET};
     use notiq_sudo::protocol::{FromClient, MAX_LINE};
 
     const CONNECTIONS: usize = 32;
@@ -40,6 +42,15 @@ mod linux {
 
     pub fn main() -> Result<(), String> {
         let mut args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().is_some_and(|a| a == "approvers") {
+            let add = match args.get(1).map(String::as_str) {
+                Some("add") => true,
+                Some("remove") => false,
+                _ => return Err("approvers add KEY [NAME] | approvers remove KEY".into()),
+            };
+            let key = args.get(2).ok_or("no key")?;
+            return change_approvers(Path::new(CONFIG), add, key, args.get(3).map_or("", String::as_str));
+        }
         let bridge = args.first().is_some_and(|a| a == "bridge");
         if bridge {
             args.remove(0);
@@ -116,7 +127,7 @@ mod linux {
 
     fn serve(socket: Option<&str>, config: &Path) -> Result<(), String> {
         let (server_id, approvers, watchers) = load_config(config)?;
-        let daemon = Arc::new(Daemon::new(Machine { watchers }, server_id, approvers));
+        let daemon = Arc::new(Daemon::new(Machine { watchers, config: config.to_path_buf() }, server_id, approvers));
         let (listener, leaves_when_idle) = match socket {
             Some(path) => {
                 let _ = std::fs::remove_file(path);

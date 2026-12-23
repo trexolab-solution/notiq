@@ -9,6 +9,8 @@ export interface SudoSetup {
   watching: boolean;
   /** The server's helper is older than this Notiq's. */
   outdated: boolean;
+  /** What tells this computer apart on another one's screen. */
+  code: string;
   problem: string | null;
   /** The line that sets the server up, when it can be made. */
   install: string | null;
@@ -43,6 +45,8 @@ export interface SudoAsk {
   content: string | null;
   /** True: the helper update Notiq asked for. False: something that only looks like it. Null: neither. */
   update: boolean | null;
+  /** A change to which computers may approve. */
+  approver: { add: boolean; name: string; code: string } | null;
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });
@@ -66,6 +70,16 @@ export const sudoInstall = (path: string, agent: string, password: string, maste
   invoke<string>("sudo_install", { path, agent, password: password || null, master: master || null, hello });
 /** Resolves with what the server printed, once the update was approved and ran. */
 export const sudoUpdate = (path: string) => invoke<string>("sudo_update", { path });
+export interface SudoDevice {
+  key: string;
+  name: string;
+  code: string;
+  this: boolean;
+}
+
+export const sudoDevices = (path: string) => invoke<SudoDevice[]>("sudo_devices", { path });
+/** Null adds this computer. Resolves once a computer that already approves has said yes. */
+export const sudoDeviceChange = (path: string, remove: string | null) => invoke<string>("sudo_device_change", { path, remove });
 export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */

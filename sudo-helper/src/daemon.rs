@@ -36,6 +36,10 @@ pub trait System: Send + Sync {
     ) -> Result<i32, String>;
     /// Whether this user may see what waits, scripts and all, and answer it.
     fn may_watch(&self, uid: u32) -> bool;
+    /// The keys that may approve as they are now, where they can change while the helper runs.
+    fn approvers(&self) -> Option<Vec<VerifyingKey>> {
+        None
+    }
     /// The name a user id has here, if any.
     fn user_name(&self, _uid: u32) -> String {
         String::new()
@@ -214,8 +218,11 @@ impl<S: System> Daemon<S> {
 
     fn approve(&self, id: u64, signature: &[u8]) -> Option<String> {
         let now = self.system.now();
+        // Read for every answer: a computer just removed no longer approves.
+        let current = self.system.approvers();
+        let approvers = current.as_deref().unwrap_or(&self.approvers);
         let mut state = self.state();
-        match state.book.approve(id, signature, &self.approvers, now) {
+        match state.book.approve(id, signature, approvers, now) {
             Ok(request) => {
                 state.decided.insert(id, Some(request));
                 self.answered.notify_all();

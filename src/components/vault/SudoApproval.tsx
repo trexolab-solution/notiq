@@ -80,6 +80,15 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
+          {ask.approver && (
+            <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
+              <strong>{ask.approver.add ? "This lets another computer approve root commands" : "This removes a computer that can approve"}:</strong>{" "}
+              {ask.approver.name} <span className="font-mono font-semibold">{ask.approver.code}</span>.{" "}
+              {ask.approver.add
+                ? "Approve only if you started it, and that code is on that computer's own screen. Anyone on the server can ask for this."
+                : "Check the code against the list in the entry."}
+            </p>
+          )}
           {ask.update === false && (
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
               <strong>This is not Notiq's helper update,</strong> though it mentions the helper. Deny it unless you know what it is.
@@ -96,7 +105,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             <PasswordInput autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
           </label>
-          {ask.script ? (
+          {ask.approver ? null : ask.script ? (
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
               <strong>This runs a script.</strong>{" "}
               {ask.content !== null && "Its owner can change the file, so the server runs the copy shown above, from a folder of its own. "}

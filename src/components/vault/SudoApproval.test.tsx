@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const { SudoApproval } = await import("./SudoApproval");
 const { ARM_MS } = await import("./SshTerminalApproval");
 
-const ASK = { key: "e:01", title: "Alpha", target: "alpha@h:22", command: "/usr/bin/id -u", folder: "/root", runAs: "root", uid: 1000, user: "alpha", reason: "check the user", askedAt: 1_800_000_000, secondsLeft: 100, script: false, content: null, update: null };
+const ASK = { key: "e:01", title: "Alpha", target: "alpha@h:22", command: "/usr/bin/id -u", folder: "/root", runAs: "root", uid: 1000, user: "alpha", reason: "check the user", askedAt: 1_800_000_000, secondsLeft: 100, script: false, content: null, update: null, approver: null };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 
@@ -68,6 +68,18 @@ describe("SudoApproval", () => {
     await flush();
     expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: false, password: null, remember: false, hello: false });
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => { root.unmount(); });
+  });
+
+  it("spells out a request to let another computer approve", async () => {
+    const approver = { add: true, name: "laptop", code: "abab abab abab abab" };
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, approver }] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    expect(document.body.textContent).toContain("lets another computer approve");
+    expect(document.body.textContent).toContain("abab abab abab abab");
+    expect(document.body.textContent).not.toContain("Don't ask again");
     await act(async () => { root.unmount(); });
   });
 

@@ -3,6 +3,7 @@ import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
 import { SudoInstall } from "./SudoInstall";
+import { SudoDevices } from "./SudoDevices";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
@@ -95,6 +96,7 @@ export function SudoHelperCard({ path }: { path: string }) {
           </button>
         </div>
       )}
+      <SudoDevices path={path} code={setup.code} />
       {history.length > 0 && (
         <details className="mt-2 text-xs">
           <summary className="cursor-pointer text-[var(--color-text-muted)]">History</summary>
