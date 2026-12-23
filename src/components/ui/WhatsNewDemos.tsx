@@ -553,10 +553,80 @@ function OnlineDemo() {
   );
 }
 
+/** One press installs the helper, and the server's card turns on. */
+function RootSetupDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <div className="wn-center">
+      <div className="wn-card wn-card--big" data-on="">
+        <p className="wn-card-title"><ShieldCheck size={14} aria-hidden /> Approve root commands</p>
+        <p className={s >= 3 ? "wn-ok" : "wn-dim"}>{s < 2 ? "Not set up on this server." : s === 2 ? "Installing…" : "On"}</p>
+        <div className="wn-actions">
+          <span className="wn-primary" data-pressed={on(s === 1)} data-done={on(s >= 3)}>
+            {s === 2 ? <Loader2 size={12} className="wn-spin" aria-hidden /> : s >= 3 ? <><Check size={12} aria-hidden /> Installed</> : "Set up server"}
+          </span>
+        </div>
+        <p className="wn-fade wn-dim" data-on={on(s >= 4)}>History (0) · Computers</p>
+      </div>
+    </div>
+  );
+}
+
+/** A root request: the password is typed while the countdown runs. */
+function RootApproveDemo() {
+  const s = useLoop(5, 1300);
+  return (
+    <div className="wn-center">
+      <div className="wn-card wn-card--big" data-on="">
+        <p className="wn-card-title"><ShieldCheck size={14} aria-hidden /> Run as root?</p>
+        <p><code>apt-get install -y nginx</code></p>
+        <p className="wn-dim">demo-server · web server for the demo app</p>
+        <p className="wn-dim">Master password <span className="wn-typed" data-on={on(s >= 1)}>••••••••</span><span className="wn-caret" data-on={on(s < 3)} /></p>
+        <div className="wn-actions">
+          <span className="wn-dim">1:{59 - s * 7}</span>
+          <span>Deny</span>
+          <span className="wn-primary" data-pressed={on(s === 3)} data-done={on(s >= 4)}>
+            {s >= 4 ? <><Check size={12} aria-hidden /> Approved</> : "Run as root"}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** An agent asks through notiq-run and gets the answer back. */
+function RootAgentDemo() {
+  const s = useLoop(5, 1400);
+  return (
+    <Window title="AI agent · demo-server">
+      <div className="wn-term">
+        <p><span className="wn-dim">&gt;</span> <span className="wn-typed" data-on={on(s >= 1)}>install nginx</span><span className="wn-caret" data-on={on(s < 2)} /></p>
+        <p className="wn-fade" data-on={on(s >= 2)}>notiq-run --reason "web server" -- apt-get install -y nginx</p>
+        <p className="wn-fade wn-dim" data-on={on(s >= 2)}>{s < 3 ? "waiting for approval in Notiq…" : "approved"}</p>
+        <p className="wn-fade wn-ok" data-on={on(s >= 4)}>nginx is installed.</p>
+      </div>
+    </Window>
+  );
+}
+
+/** Quitting switches the access off; the name is there when it is switched on again. */
+function AccessEndDemo() {
+  const s = useLoop(4, 1600);
+  return (
+    <Window title="Notiq">
+      <ul className="wn-list">
+        <li><KeyRound size={12} aria-hidden /> ssh demo-server <em>{s === 0 || s === 3 ? "on" : "off"}</em></li>
+        <li><Lock size={12} aria-hidden /> AI agent access <em>{s === 0 ? "on" : "off"}</em></li>
+      </ul>
+      <p className="wn-statusbar">{s === 0 ? "In use" : s === 1 ? "Notiq quit" : s === 2 ? "Started again: off" : "Switched on: same name"}</p>
+    </Window>
+  );
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+      {id === "rootsetup" ? <RootSetupDemo /> : id === "rootapprove" ? <RootApproveDemo /> : id === "rootagent" ? <RootAgentDemo /> : id === "accessend" ? <AccessEndDemo /> : id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}

@@ -11,7 +11,7 @@ export type GuideView = "app" | "entry" | "files" | "terminal" | "phone" | "brow
 /** Every spot a step may point at, per picture. The map draws each one; `guide.test.ts` checks the steps against this list. */
 export const GUIDE_SPOTS: Record<GuideView, readonly string[]> = {
   app: ["tabs", "modes", "sync", "update", "rail-vault", "rail-whiteboard", "rail-settings", "sidebar", "editor", "terminal", "share"],
-  entry: ["menu", "fields", "monitor", "power", "tunnel", "tunnel-dialog", "open-line"],
+  entry: ["menu", "fields", "monitor", "power", "tunnel", "tunnel-dialog", "open-line", "root"],
   files: ["path", "toolbar", "list", "trash", "status"],
   terminal: ["command", "allow", "shell"],
   phone: ["download", "signin", "list", "codes"],
@@ -167,7 +167,21 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       { label: "Allow", text: "Notiq asks first and shows which program started it. Allow it.", where: "Notiq window", view: "terminal", spot: "allow" },
       { label: "Work", text: "You are in. scp, sftp and git work the same way.", where: "Your terminal", view: "terminal", spot: "shell" },
     ],
-    care: "Your key and password never leave the vault, but Notiq has to be running. Turn the power button off when you do not need it.",
+    care: "Your key and password never leave the vault, but Notiq has to be running. It switches off when Notiq quits, so turn it on again when you need it.",
+  },
+  {
+    id: "root-commands",
+    group: "servers",
+    title: "Approve root commands",
+    tagline: "An AI agent gets root only when you say so (Linux, experimental)",
+    icon: "shield",
+    steps: [
+      { label: "Set up", text: "On the SSH entry, press Set up server under Approve root commands. Try it on a test server first.", where: "SSH entry → Approve root commands", view: "entry", spot: "root" },
+      { label: "Switch on", text: "Keep the switch on while you work, so the server's requests reach this PC.", where: "SSH entry → Approve root commands", view: "entry", spot: "root" },
+      { label: "Ask", text: "The agent runs notiq-run on the server, or run_as_root through Notiq, instead of sudo.", where: "On the server", view: "terminal", spot: "command", sample: "notiq-run -- id" },
+      { label: "Approve", text: "A small window shows the command and why. Type your master password, or deny it.", where: "Approval window", view: "terminal", spot: "allow" },
+    ],
+    care: "Give the agent its own server user without sudo. An agent that shares an account with sudo can get around the approvals.",
   },
   {
     id: "tunnel",

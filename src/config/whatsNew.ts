@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "rootsetup" | "rootapprove" | "rootagent" | "accessend" | "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -32,15 +32,43 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "filetree",
+    id: "rootsetup",
     group: "new",
+    demo: "rootsetup",
+    title: "Set up root approvals in one click",
+    body: "On an SSH entry, Set up server installs a small helper with the password saved there. Then a root command runs only after you approve it. Experimental: try it on a test server first.",
+  },
+  {
+    id: "rootapprove",
+    group: "new",
+    demo: "rootapprove",
+    title: "Approve root commands in a small window",
+    body: "You see the command, who asked and why, then type your master password or use Windows Hello. The sudo password never goes to the agent. Unanswered requests run out on their own.",
+  },
+  {
+    id: "rootagent",
+    group: "new",
+    demo: "rootagent",
+    title: "Your AI agent knows how to ask",
+    body: "An agent connected to Notiq can use run_as_root, and an agent on the server can be told how to ask when you set it up. History shows what you approved and denied.",
+  },
+  {
+    id: "accessend",
+    group: "new",
+    demo: "accessend",
+    title: "Access ends when you quit",
+    body: "Use from your own terminal and AI agent access now switch off when Notiq quits. Switch an entry on again when you need it; its terminal name is remembered.",
+  },
+  {
+    id: "filetree",
+    group: "also",
     demo: "filetree",
     title: "A folder tree in the file manager",
     body: "The Folders button shows the server's folders as a tree. Open one, click to go there, or drop items on a folder to move them. Every row also has a checkbox.",
   },
   {
     id: "filecopy",
-    group: "new",
+    group: "also",
     demo: "filecopy",
     title: "Copy, paste and drag between server and PC",
     body: "Ctrl+C and Ctrl+V copy on the server, and Ctrl while dropping copies instead of moving. Drag server items onto this PC's pane to download them.",
@@ -144,7 +172,7 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     group: "also",
     demo: "terminal",
     title: "Your servers, from your own terminal",
-    body: "Run ssh with a saved server in PowerShell, or pick it in VS Code Remote-SSH. Notiq signs in with the key or password from your vault. Turn it on with the power button on an SSH entry.",
+    body: "Run ssh with a saved server in PowerShell, or pick it in VS Code Remote-SSH. Notiq signs in with the key or password from your vault. Turn it on with the power button on an SSH entry; it stays on until you quit Notiq.",
   },
   {
     id: "approve",

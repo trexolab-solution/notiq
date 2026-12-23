@@ -309,6 +309,42 @@
     },
     {
       "@type": "HowTo",
+      "@id": "https://trexolab-solution.github.io/notiq/guide.html#root-commands",
+      "name": "Notiq: Approve root commands",
+      "description": "An AI agent gets root only when you say so (Linux, experimental)",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "Set up",
+          "text": "On the SSH entry, press Set up server under Approve root commands. Try it on a test server first.",
+          "url": "https://trexolab-solution.github.io/notiq/guide.html#root-commands"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "Switch on",
+          "text": "Keep the switch on while you work, so the server's requests reach this PC.",
+          "url": "https://trexolab-solution.github.io/notiq/guide.html#root-commands"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "Ask",
+          "text": "The agent runs notiq-run on the server, or run_as_root through Notiq, instead of sudo.",
+          "url": "https://trexolab-solution.github.io/notiq/guide.html#root-commands"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 4,
+          "name": "Approve",
+          "text": "A small window shows the command and why. Type your master password, or deny it.",
+          "url": "https://trexolab-solution.github.io/notiq/guide.html#root-commands"
+        }
+      ]
+    },
+    {
+      "@type": "HowTo",
       "@id": "https://trexolab-solution.github.io/notiq/guide.html#tunnel",
       "name": "Notiq: SSH tunnel",
       "description": "Reach ports on your server as if they were on this PC",
@@ -531,11 +567,11 @@
   <div class="sealed-field doc-head-wrap">
     <div class="container doc-head">
       <h1>Get started with Notiq</h1>
-      <p class="meta">12 short chapters, a few steps each. The same guide is inside the app: Settings → General → Guide, or Ctrl+Shift+P → Open the Guide.</p>
+      <p class="meta">13 short chapters, a few steps each. The same guide is inside the app: Settings → General → Guide, or Ctrl+Shift+P → Open the Guide.</p>
     </div>
   </div>
   <div class="container guide">
-    <nav aria-label="Chapters"><ul class="g-index"><li><a href="#editor">Write notes</a></li><li><a href="#vault">Secure Vault</a></li><li><a href="#sync">Same vault on every PC</a></li><li><a href="#phone">Vault on your phone</a></li><li><a href="#ssh">Save a server</a></li><li><a href="#terminal-files">Terminal and file manager</a></li><li><a href="#own-terminal">SSH from your own terminal</a></li><li><a href="#tunnel">SSH tunnel</a></li><li><a href="#autofill">Autofill in your browser</a></li><li><a href="#phone-share">Folder on your phone</a></li><li><a href="#ai">AI, only if you want it</a></li><li><a href="#safe">Back up, share, stay updated</a></li></ul></nav>
+    <nav aria-label="Chapters"><ul class="g-index"><li><a href="#editor">Write notes</a></li><li><a href="#vault">Secure Vault</a></li><li><a href="#sync">Same vault on every PC</a></li><li><a href="#phone">Vault on your phone</a></li><li><a href="#ssh">Save a server</a></li><li><a href="#terminal-files">Terminal and file manager</a></li><li><a href="#own-terminal">SSH from your own terminal</a></li><li><a href="#root-commands">Approve root commands</a></li><li><a href="#tunnel">SSH tunnel</a></li><li><a href="#autofill">Autofill in your browser</a></li><li><a href="#phone-share">Folder on your phone</a></li><li><a href="#ai">AI, only if you want it</a></li><li><a href="#safe">Back up, share, stay updated</a></li></ul></nav>
     <section class="g-chapter" id="editor" aria-labelledby="g-editor">
       <h2 id="g-editor">Write notes</h2>
       <p class="g-tag">Markdown files on your disk, with preview</p>
@@ -608,7 +644,18 @@
         <li class="g-step"><span class="g-num">3</span><h3>Allow</h3><p>Notiq asks first and shows which program started it. Allow it.</p><p class="g-where" aria-label="Where: Notiq window"><span>Notiq window</span></p></li>
         <li class="g-step"><span class="g-num">4</span><h3>Work</h3><p>You are in. scp, sftp and git work the same way.</p><p class="g-where" aria-label="Where: Your terminal"><span>Your terminal</span></p></li>
       </ol>
-      <p class="g-care"><b>Good to know.</b> Your key and password never leave the vault, but Notiq has to be running. Turn the power button off when you do not need it.</p>
+      <p class="g-care"><b>Good to know.</b> Your key and password never leave the vault, but Notiq has to be running. It switches off when Notiq quits, so turn it on again when you need it.</p>
+    </section>
+    <section class="g-chapter" id="root-commands" aria-labelledby="g-root-commands">
+      <h2 id="g-root-commands">Approve root commands</h2>
+      <p class="g-tag">An AI agent gets root only when you say so (Linux, experimental)</p>
+      <ol class="g-flow n4" style="--n:4">
+        <li class="g-step"><span class="g-num">1</span><h3>Set up</h3><p>On the SSH entry, press Set up server under Approve root commands. Try it on a test server first.</p><p class="g-where" aria-label="Where: SSH entry → Approve root commands"><span>SSH entry</span><i>→</i><span>Approve root commands</span></p></li>
+        <li class="g-step"><span class="g-num">2</span><h3>Switch on</h3><p>Keep the switch on while you work, so the server's requests reach this PC.</p><p class="g-where" aria-label="Where: SSH entry → Approve root commands"><span>SSH entry</span><i>→</i><span>Approve root commands</span></p></li>
+        <li class="g-step"><span class="g-num">3</span><h3>Ask</h3><p>The agent runs notiq-run on the server, or run_as_root through Notiq, instead of sudo.</p><p class="g-where" aria-label="Where: On the server"><span>On the server</span></p></li>
+        <li class="g-step"><span class="g-num">4</span><h3>Approve</h3><p>A small window shows the command and why. Type your master password, or deny it.</p><p class="g-where" aria-label="Where: Approval window"><span>Approval window</span></p></li>
+      </ol>
+      <p class="g-care"><b>Good to know.</b> Give the agent its own server user without sudo. An agent that shares an account with sudo can get around the approvals.</p>
     </section>
     <section class="g-chapter" id="tunnel" aria-labelledby="g-tunnel">
       <h2 id="g-tunnel">SSH tunnel</h2>

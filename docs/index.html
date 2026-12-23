@@ -46,8 +46,8 @@
       "applicationCategory": "ProductivityApplication",
       "applicationSubCategory": "Markdown editor, password manager and SSH client",
       "operatingSystem": "Windows, Linux, Android (view and copy companion)",
-      "softwareVersion": "0.33.2",
-      "dateModified": "2026-12-17",
+      "softwareVersion": "0.35.0",
+      "dateModified": "2026-12-23",
       "keywords": "markdown editor, password manager, SSH client, SFTP file manager, encrypted vault, TOTP, offline, open source",
       "installUrl": "https://github.com/trexolab-solution/notiq/releases/latest",
       "releaseNotes": "https://github.com/trexolab-solution/notiq/releases/latest",
@@ -178,6 +178,14 @@
                 "acceptedAnswer": {
                     "@type": "Answer",
                     "text": "Yes, on Windows. Turn on Use from your own terminal on an SSH entry, then run ssh with the entry's name or pick it in VS Code Remote-SSH. Notiq asks you to allow each new connection, shows which program started it, and signs in itself, so your key and password stay in the vault. Notiq has to be running."
+                }
+            },
+            {
+                "@type": "Question",
+                "name": "Can an AI agent run commands as root on my server?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "Only the ones you approve. A small helper on your Linux server sends each root command to Notiq, which shows it and waits for your master password or Windows Hello. The sudo password is never given to the agent. This is experimental: try it on a test server first, and give the agent its own user without sudo."
                 }
             },
             {
@@ -664,7 +672,8 @@ Build a **reading tracker** that works offline.
         <li>Deleted items go to the server’s Trash first, so you can restore them</li>
         <li>Replace or keep both when a name is taken; it reconnects by itself if the link drops</li>
         <li>Host keys are confirmed once and remembered, and a changed key is refused</li>
-        <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on</li>
+        <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on, and off again when Notiq quits</li>
+        <li><b>Root commands you approve (Linux servers, experimental):</b> an AI agent asks, a small window shows the command and why, and it runs only after your master password or Windows Hello. The sudo password never goes to the agent. <a href="guide.html#root-commands">How to set it up</a></li>
         <li><b>Server dashboard:</b> every saved SSH server in one grid with live CPU, memory, fullest disk and uptime. A new server’s key is never trusted without you</li>
         <li><b>This PC beside the server:</b> drag files across, or Sync to upload only what is new or changed. Nothing is deleted on the server</li>
         <li>Save command snippets per server, open a server from an <code>ssh://Name</code> link in a note, and run shell code blocks with a Run button</li>
@@ -1010,6 +1019,7 @@ nothing to commit, working tree clean
     <details class="faq-item"><summary>Can I import passwords from another password manager?</summary><p>Yes. You can import logins from Chrome, Edge, Brave, Bitwarden or KeePass CSV files, or any CSV with a column mapping, with a preview and duplicate handling.</p></details>
     <details class="faq-item"><summary>What if I forget my master password?</summary><p>When you create the vault you get a recovery key, shown once, that unlocks the same vault. If you lose both the master password and the recovery key, the vault cannot be recovered.</p></details>
     <details class="faq-item"><summary>Can I use my saved SSH servers from PowerShell, Command Prompt or VS Code?</summary><p>Yes, on Windows. Turn on Use from your own terminal on an SSH entry, then run ssh with the entry's name or pick it in VS Code Remote-SSH. Notiq asks you to allow each new connection, shows which program started it, and signs in itself, so your key and password stay in the vault. Notiq has to be running.</p></details>
+    <details class="faq-item"><summary>Can an AI agent run commands as root on my server?</summary><p>Only the ones you approve. A small helper on your Linux server sends each root command to Notiq, which shows it and waits for your master password or Windows Hello. The sudo password is never given to the agent. This is experimental: try it on a test server first, and give the agent its own user without sudo.</p></details>
     <details class="faq-item"><summary>What is the SSH tunnel?</summary><p>A tunnel opens a port on your PC that leads to a port on one of your saved servers, so a database tool or browser here can reach a service there. One server can have several tunnels (up to 32), opened together or closed one by one. Set them up from the SSH entry; they are saved for next time. By default they keep running when the vault locks, and a switch on the tunnel closes them with the lock instead. Any program or web page on your PC can use an open tunnel port, so forward only services that ask for a login.</p></details>
     <details class="faq-item"><summary>Is there a phone app?</summary><p>Yes, an Android app (64-bit) that opens your synced vault with your master password and lets you view and copy logins and two-step codes. It needs Vault Sync, and it is view and copy only for now. <a href="https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk">Download the APK</a>, then follow the <a href="guide.html#phone">phone setup steps</a>.</p></details>
     <details class="faq-item"><summary>Can I use Notiq as an SSH client and SFTP file manager?</summary><p>Yes. Notiq has its own SSH client, so there is nothing to install. A saved server opens in a terminal or in a file manager over SFTP, and the server dashboard shows live CPU, memory, disk and uptime for your saved Linux servers.</p></details>

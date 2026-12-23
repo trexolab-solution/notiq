@@ -89,6 +89,7 @@ function EntryView({ s }: { s: Spot }) {
           </span>
         </div>
         <div {...s("open-line", "gd-open")}><Globe size={11} /> 127.0.0.1:8080 · Open</div>
+        <div {...s("root", "gd-card")}><span>Approve root commands</span><span className="gd-btn">Set up server</span></div>
       </div>
       <div {...s("menu", "gd-menu")}><b><SquareTerminal size={11} /> Open in terminal</b><b><FolderOpen size={11} /> Open file manager</b></div>
       <div {...s("tunnel-dialog", "gd-dialog")}>
