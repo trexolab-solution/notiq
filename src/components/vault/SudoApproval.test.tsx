@@ -83,6 +83,17 @@ describe("SudoApproval", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("asks nothing to be read through for Notiq's own update", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: true, script: true }] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    expect(document.body.textContent).toContain("Notiq's own helper update");
+    expect(document.body.textContent).not.toContain("This runs a script");
+    expect(document.body.textContent).not.toContain("To enable Run");
+    await act(async () => { root.unmount(); });
+  });
+
   it("says when a request only looks like the helper update", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: false }] : undefined));
     const root = createRoot(document.body.appendChild(document.createElement("div")));

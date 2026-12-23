@@ -10,6 +10,8 @@ import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWa
 export function SudoHelperCard({ path, onSavePassword }: { path: string; onSavePassword: (password: string) => void }) {
   const [setup, setSetup] = useState<SudoSetup | null>(null);
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updated, setUpdated] = useState(false);
   const [history, setHistory] = useState<SudoRecord[]>([]);
   const [error, setError] = useState("");
 
@@ -40,22 +42,33 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       setBusy(false);
     }
   };
-  const problem = error || setup.problem;
+  // The helper closes its connection to restart itself: not something that went wrong.
+  const problem = updating ? "" : error || setup.problem;
 
   const update = async () => {
     setBusy(true);
+    setUpdating(true);
+    setUpdated(false);
     setError("");
     try {
       await sudoUpdate(path);
       // The helper restarts a moment after it answers; following anew reads its new version.
       await new Promise((r) => setTimeout(r, 8000));
       setSetup(await sudoWatch(path, true));
+      setUpdated(true);
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
+      setUpdating(false);
     }
   };
+  const reinstall = (label: string) => (
+    <button type="button" disabled={busy} onClick={() => void update()}
+            className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:opacity-50">
+      {label}
+    </button>
+  );
 
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
   const summary = "cursor-pointer text-[var(--color-text-muted)]";
@@ -90,21 +103,17 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       <Toggle aria-label="Watch this server for root commands" value={setup.watching} disabled={busy} onChange={(v) => void change(v)} />
     }>
       <p className={muted}>
-        {setup.watching
+        {updating
+          ? "Updating the helper. Approve the command; it then restarts, which takes a few seconds."
+          : setup.watching
           ? "On. Root commands asked on this server wait here for your approval, until the vault locks."
           : "Off. Turn on to approve this server's root commands here."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
-      {/* Offered whenever watching: the version heard from the server comes through the login's shell. */}
-      {setup.watching && (setup.outdated || setup.download) && (
-        <p className={`m-0 mt-2 text-xs ${setup.outdated ? "text-[var(--color-warning)]" : "text-[var(--color-text-muted)]"}`}>
-          {setup.outdated && "The server's helper is older than this Notiq. "}
-          {setup.download ? (
-            <button type="button" disabled={busy} onClick={() => void update()}
-                    className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:opacity-50">
-              {busy ? "Updating…" : "Update it (you approve the command)"}
-            </button>
-          ) : "Run install.sh from the new version on it."}
+      {updated && !problem && <p role="status" className={`${muted} mt-2`}>Helper updated.</p>}
+      {setup.watching && setup.outdated && !updating && (
+        <p className="m-0 mt-2 text-xs text-[var(--color-warning)]">
+          The server's helper is older than this Notiq. {setup.download ? reinstall("Update it") : "Run install.sh from the new version on it."}
         </p>
       )}
       {setup.auto.length > 0 && (
@@ -124,7 +133,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
           </button>
         </div>
       )}
-      {!setup.watching && (
+      {!setup.watching && !updating && (
         <details className="mt-3 text-xs" open={needsSetup}>
           <summary className="cursor-pointer font-medium text-[var(--color-text)]">Set up this server</summary>
           {setup.download ? (
@@ -141,6 +150,13 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       )}
       <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
         <SudoDevices path={path} code={setup.code} />
+        {/* Kept within reach: what the server says its version is comes through the login's shell. */}
+        {setup.watching && !setup.outdated && setup.download && !updating && (
+          <details className="text-xs">
+            <summary className={summary}>Server helper</summary>
+            <p className={`${muted} mt-1`}>No update is needed. {reinstall("Install it again")}</p>
+          </details>
+        )}
         {history.length > 0 && (
           <details className="text-xs">
             <summary className={summary}>History</summary>

@@ -50,7 +50,11 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   // A typed password wins; with none, the button asks Windows Hello.
   const hello = helloOn && !password;
-  const ready = armed && seen && (ask.content === null || scriptSeen) && (!!password || hello) && !busy;
+  // Notiq's own update, matched to the letter by the app: there is nothing in it for the person to check.
+  const ours = ask.update === true;
+  const read = ours || (seen && (ask.content === null || scriptSeen));
+  const ready = armed && read && (!!password || hello) && !busy;
+  const commands = useRef<HTMLDivElement>(null);
 
   const answer = async (allow: boolean) => {
     setBusy(true);
@@ -99,18 +103,31 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
               <strong>This is not Notiq's helper update,</strong> though it mentions the helper. Deny it unless you know what it is.
             </p>
           )}
-          {ask.update && <p className="m-0 text-xs font-medium text-[var(--color-text)]">This is the helper update Notiq asks for.</p>}
-          <CommandBlock command={ask.command} onSeen={setSeen} />
-          {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
-          {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
+          {ours ? (
+            <>
+              <p className="m-0 text-[13px] text-[var(--color-text)]">
+                <strong>Notiq's own helper update.</strong> It downloads this version's helper, checks it and installs it.
+              </p>
+              <details className="text-xs">
+                <summary className="cursor-pointer text-[var(--color-text-muted)]">Show the command</summary>
+                <div className="mt-1"><CommandBlock command={ask.command} /></div>
+              </details>
+            </>
+          ) : (
+            <div ref={commands} className="flex flex-col gap-3">
+              <CommandBlock command={ask.command} onSeen={setSeen} />
+              {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
+              {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
+            </div>
+          )}
           <Facts rows={rows} />
-          <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>
+          {!ours && <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>}
           <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
             <PasswordInput autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
           </label>
-          {ask.approver || ask.touches ? null : ask.script ? (
+          {ours || ask.approver || ask.touches ? null : ask.script ? (
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
               <strong>This runs a script.</strong>{" "}
               {ask.content !== null && "Its owner can change the file, so the server runs the copy shown above, from a folder of its own. "}
@@ -120,6 +137,13 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
           ) : <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"
                        hint="5 more times, for 10 minutes"
                        warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />}
+          {!read && (
+            // Said beside the button: the note under a long command has scrolled out of sight by now.
+            <button type="button" onClick={() => commands.current?.scrollIntoView({ block: "start" })}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-left text-xs font-medium text-[var(--color-warning)] underline">
+              To enable Run: scroll the {ask.content !== null && seen ? "script" : "command"} above to its end.
+            </button>
+          )}
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
         </div>
       </DialogBody>
