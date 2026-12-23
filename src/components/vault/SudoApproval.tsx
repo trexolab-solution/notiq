@@ -53,9 +53,22 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   const hello = helloOn && !password;
   // Notiq's own update, matched to the letter by the app: there is nothing in it for the person to check.
   const ours = ask.update === true;
-  const read = ours || (seen && (ask.content === null || scriptSeen));
+  // The answer stays in view while the rest scrolls, so the script's end must have been brought into view too.
+  const [inView, setInView] = useState(false);
+  const read = ours || (seen && inView && (ask.content === null || scriptSeen));
   const ready = armed && read && (!!password || hello) && !busy;
   const commands = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const mark = end.current;
+    const body = mark?.closest("[data-dialog-body]");
+    if (!mark || !body) return;
+    const look = () => { if (mark.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 2) setInView(true); };
+    look();
+    body.addEventListener("scroll", look);
+    window.addEventListener("resize", look);
+    return () => { body.removeEventListener("scroll", look); window.removeEventListener("resize", look); };
+  }, []);
 
   const answer = async (allow: boolean) => {
     setBusy(true);
@@ -73,10 +86,11 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     }
   };
 
+  // Who it runs as is in the title.
   const rows: Row[] = [
     ["Server", `${ask.title} (${ask.target})`], ["Folder", ask.folder],
     ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid})`],
-    ["Runs as", ask.runAs], ["Asked at", askedAt(ask.askedAt)],
+    ["Asked at", askedAt(ask.askedAt)],
   ];
   const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
@@ -115,12 +129,17 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             <div ref={commands} className="flex flex-col gap-3">
               <CommandBlock command={ask.command} onSeen={setSeen} />
               {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
+              <div ref={end} aria-hidden className="-mt-3 h-0" />
               {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
             </div>
           )}
           <Facts rows={rows} />
           {!ours && <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>}
-          <label className="mt-1 flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
+        </div>
+      </DialogBody>
+      {/* Outside the scrolling part: what is needed to answer is never out of sight. */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--color-border)] px-[var(--dlg-pad-x)] py-3">
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
             Master password
             <PasswordInput autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
@@ -137,14 +156,13 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
                        warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />}
           {!read && (
             // Said beside the button: the note under a long command has scrolled out of sight by now.
-            <button type="button" onClick={() => commands.current?.scrollIntoView({ block: "start" })}
+            <button type="button" onClick={() => (seen && !inView ? end : commands).current?.scrollIntoView({ block: seen && !inView ? "end" : "start" })}
                     className="cursor-pointer border-0 bg-transparent p-0 text-left text-xs font-medium text-[var(--color-warning)] underline">
               To enable Run: scroll the {ask.content !== null && seen ? "script" : "command"} above to its end.
             </button>
           )}
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
-        </div>
-      </DialogBody>
+      </div>
       <DialogFooter start={<span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--color-text-muted)]"><Clock size={13} aria-hidden />Expires in {left}</span>}>
         <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
         <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>{hello ? "Run with Windows Hello" : `Run as ${ask.runAs}`}</DialogButton>
