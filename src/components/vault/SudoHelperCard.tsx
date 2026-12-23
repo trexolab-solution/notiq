@@ -3,7 +3,7 @@ import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
 import { SudoInstall } from "./SudoInstall";
-import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
+import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path }: { path: string }) {
@@ -41,6 +41,21 @@ export function SudoHelperCard({ path }: { path: string }) {
   };
   const problem = error || setup.problem;
 
+  const update = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await sudoUpdate(path);
+      // The helper restarts a moment after it answers; following anew reads its new version.
+      await new Promise((r) => setTimeout(r, 8000));
+      setSetup(await sudoWatch(path, true));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Section title="Approve root commands" aside={
       <Toggle aria-label="Watch this server for root commands" value={setup.watching} disabled={busy} onChange={(v) => void change(v)} />
@@ -51,6 +66,17 @@ export function SudoHelperCard({ path }: { path: string }) {
           : "Off. Needs the Notiq helper installed on the server. Turn it on to be asked about its root commands, until the vault locks."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
+      {setup.outdated && (
+        <p className="m-0 mt-2 text-xs text-[var(--color-warning)]">
+          The server's helper is older than this Notiq.{" "}
+          {setup.download ? (
+            <button type="button" disabled={busy} onClick={() => void update()}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:opacity-50">
+              {busy ? "Updating…" : "Update it (you approve the command)"}
+            </button>
+          ) : "Run install.sh from the new version on it."}
+        </p>
+      )}
       {setup.auto.length > 0 && (
         <div className="mt-2 rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs">
           <p className="m-0 font-medium">Running without asking</p>

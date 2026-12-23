@@ -145,5 +145,10 @@ done
 chown -R root:root "$config"
 systemctl daemon-reload
 systemctl enable --now notiq-sudod.socket
-systemctl try-restart notiq-sudod.service
+# Run by the helper itself (an update from Notiq), restarting it now would cut off the answer.
+if [ -n "${NOTIQ_UPDATING:-}" ]; then
+    systemd-run --quiet --on-active=5 systemctl try-restart notiq-sudod.service
+else
+    systemctl try-restart notiq-sudod.service
+fi
 echo "Installed. Users added to the notiq group must log in again:$allow"

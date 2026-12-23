@@ -7,6 +7,8 @@ export interface SudoSetup {
   serverId: string;
   approver: string;
   watching: boolean;
+  /** The server's helper is older than this Notiq's. */
+  outdated: boolean;
   problem: string | null;
   /** The line that sets the server up, when it can be made. */
   install: string | null;
@@ -60,6 +62,8 @@ export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history"
 /** Resolves with what the server printed. An empty password means the one saved with the entry. */
 export const sudoInstall = (path: string, agent: string, password: string, master: string, hello: boolean) =>
   invoke<string>("sudo_install", { path, agent, password: password || null, master: master || null, hello });
+/** Resolves with what the server printed, once the update was approved and ran. */
+export const sudoUpdate = (path: string) => invoke<string>("sudo_update", { path });
 export const sudoStopAuto = (path: string) => invoke<SudoSetup>("sudo_stop_auto", { path });
 
 /** Calls `cb` when a request arrives or goes, or a following starts or ends. Returns the way to stop. */

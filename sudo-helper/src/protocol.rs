@@ -33,6 +33,10 @@ pub enum FromClient {
 pub enum ToClient {
     /// Sent now and then to notice that the other end has left.
     Ping,
+    /// To a watcher, first: how new this helper is ([`crate::BUILD`]).
+    Version {
+        build: u32,
+    },
     /// To a watcher: everything waiting, sent whenever that changes.
     Waiting {
         requests: Vec<Request>,

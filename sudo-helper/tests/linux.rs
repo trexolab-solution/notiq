@@ -147,6 +147,13 @@ fn asked_approved_and_run_as_root() {
     assert_eq!(done.status.code(), Some(7));
     assert!(text(&done).1.ends_with("no\n"));
 
+    // The shape of the line Notiq asks for to update the helper passes the checks.
+    let line = "umask 022 && cd \"$(mktemp -d /root/notiq-test.XXXXXX)\" && rmdir \"$PWD\" && echo https://github.com/a/b/v1.0/h-$a.tar.gz | sha256sum >/dev/null";
+    let run = ask(&helper, root, &["/bin/sh", "-c", line]);
+    answer(&helper, true);
+    let done = run.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(0), "{}", text(&done).1);
+
     let run = ask(&helper, root, &["id"]);
     answer(&helper, false);
     let done = run.wait_with_output().unwrap();

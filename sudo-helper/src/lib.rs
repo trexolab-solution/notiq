@@ -12,5 +12,8 @@ pub mod linux;
 pub mod protocol;
 pub mod request;
 
+/// Goes up with every change to the helper that a server should get. Notiq offers an update to an older one.
+pub const BUILD: u32 = 1;
+
 pub use book::{Book, Refused};
 pub use request::{sign, verify, Request};

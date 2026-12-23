@@ -154,6 +154,8 @@ struct Inner {
     waiting: BTreeMap<String, Waiting>,
     /// Entries being followed. Dropping the sender ends the following.
     watched: HashMap<String, mpsc::UnboundedSender<FromClient>>,
+    /// How new each followed server's helper is.
+    builds: HashMap<String, u32>,
     /// Why the following of an entry ended by itself.
     failed: HashMap<String, String>,
 }
@@ -184,6 +186,7 @@ impl Hub {
         let mut inner = self.inner();
         inner.watched.remove(entry);
         inner.failed.remove(entry);
+        inner.builds.remove(entry);
         inner.waiting.retain(|_, w| w.entry != entry);
         inner.grants.retain(|g| g.entry != entry);
     }
@@ -280,7 +283,12 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
                     return Err("The helper on the server closed the connection. Is it installed?".into());
                 }
                 match serde_json::from_slice(&line) {
+                    Ok(ToClient::Version { build }) => {
+                        hub.inner().builds.insert(entry.to_string(), build);
+                    }
                     Ok(ToClient::Waiting { requests }) => {
+                        // It says its version first; one that says none is older than that.
+                        hub.inner().builds.entry(entry.to_string()).or_insert(0);
                         let Some(answers) = answers.upgrade() else { return Ok(()) };
                         let (new, covered) = hub.set(entry, server, requests, &answers);
                         for message in covered.iter().filter_map(&approve) {
@@ -317,6 +325,8 @@ pub struct Setup {
     server_id: String,
     approver: String,
     watching: bool,
+    /// The server's helper is older than the one this Notiq was built with.
+    outdated: bool,
     problem: Option<String>,
     /// The line that sets the server up, when the entry's user name can go on a command line as it is.
     install: Option<String>,
@@ -383,6 +393,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
         server_id: id,
         approver,
         watching: inner.watched.contains_key(entry),
+        outdated: inner.builds.get(entry).is_some_and(|b| *b < notiq_sudo::BUILD),
         problem: inner.failed.get(entry).cloned(),
         auto: inner.grants.iter().filter(|g| g.entry == entry && g.left > 0).filter_map(|g| {
             Some(Allowed {
@@ -420,6 +431,42 @@ fn as_root(login: &str, line: &str) -> Option<String> {
 /// and address) is not seen through.
 pub fn server_of(c: &Connect) -> String {
     format!("{}:{}", c.host.trim_end_matches('.').to_ascii_lowercase(), c.port)
+}
+
+/// What the login runs to have the helper replace itself, through the same approval as any root command: no password
+/// travels, and the person sees the line. `line` is [`download_line`]'s result.
+fn as_update(line: &str) -> Option<String> {
+    let line = line.replace("&& sh install.sh ", "&& NOTIQ_UPDATING=1 sh install.sh ");
+    (!line.contains('\'')).then(|| format!("cd / && notiq-run --reason 'Update the Notiq helper' -- /bin/sh -c '{line}'"))
+}
+
+/// One command over a signed-in connection, with `input` as all it gets: what it printed, as it can be shown.
+async fn run_once(upstream: &super::relay::Upstream, command: &str, input: Option<&[u8]>) -> Result<String, String> {
+    let ran = async {
+        let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
+        channel.exec(true, command).await.map_err(|e| format!("Couldn't start the install: {e}"))?;
+        if let Some(input) = input {
+            channel.data(input).await.map_err(|e| e.to_string())?;
+        }
+        let _ = channel.eof().await;
+        let (mut output, mut code) = (Vec::new(), None);
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    output.extend_from_slice(&data);
+                    // The end says what happened.
+                    let over = output.len().saturating_sub(INSTALL_OUTPUT);
+                    output.drain(..over);
+                }
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Failure => return Err("The server refused to run the install.".to_string()),
+                _ => {}
+            }
+        }
+        let text = visible(&String::from_utf8_lossy(&output));
+        if code == Some(0) { Ok(text) } else { Err(format!("The install failed.\n{text}")) }
+    };
+    tokio::time::timeout(INSTALL_FOR, ran).await.map_err(|_| "The install took too long. Check the server before trying again.".to_string())?
 }
 
 /// Cleared however the install ends.
@@ -488,34 +535,29 @@ pub async fn sudo_install(path: String, agent: String, password: Option<String>,
 
     let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
     let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
-    let ran = async {
-        let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
-        channel.exec(true, command.as_str()).await.map_err(|e| format!("Couldn't start the install: {e}"))?;
-        if let Some(secret) = &secret {
-            channel.data(secret.as_bytes()).await.map_err(|e| e.to_string())?;
-        }
-        let _ = channel.eof().await;
-        let (mut output, mut code) = (Vec::new(), None);
-        while let Some(msg) = channel.wait().await {
-            match msg {
-                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                    output.extend_from_slice(&data);
-                    // The end says what happened.
-                    let over = output.len().saturating_sub(INSTALL_OUTPUT);
-                    output.drain(..over);
-                }
-                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
-                ChannelMsg::Failure => return Err("The server refused to run the install.".to_string()),
-                _ => {}
-            }
-        }
-        let text = visible(&String::from_utf8_lossy(&output));
-        if code == Some(0) { Ok(text) } else { Err(format!("The install failed.\n{text}")) }
-    };
-    let done = tokio::time::timeout(INSTALL_FOR, ran).await;
+    let done = run_once(&upstream, &command, secret.as_ref().map(|s| s.as_bytes())).await;
     super::relay::disconnect(&upstream).await;
     changed(&app);
-    done.map_err(|_| "The install took too long. Check the server before trying again.".to_string())?
+    done
+}
+
+/// Asks the followed server's helper to install this Notiq's helper over itself. The question comes up like any other.
+#[tauri::command]
+pub async fn sudo_update(path: String, window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+    from_main(&window)?;
+    let vault = app.state::<VaultState>();
+    let entry = crate::ssh_connect::entry_id(&vault, &path)?;
+    if !hub(&app).sudo.inner().watched.contains_key(&entry) {
+        return Err("Turn watching on first: the update is approved here.".into());
+    }
+    let setup = setup_of(&app, &vault, &entry)?;
+    let command = setup.download.as_deref().and_then(as_update).ok_or("This build of Notiq has no helper to install. Use a release.")?;
+    let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
+    let load = || Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, &entry)?);
+    let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
+    let done = run_once(&upstream, &command, None).await;
+    super::relay::disconnect(&upstream).await;
+    done
 }
 
 /// The person's own switch for one entry. It signs in with the entry, to a server already trusted.
@@ -721,6 +763,14 @@ mod tests {
         assert_eq!(as_root("root", "true").unwrap(), "/bin/sh -c 'exec </dev/null; true'");
         assert!(as_root("web", "true").unwrap().starts_with("/usr/bin/sudo -k -S"));
         assert_eq!(as_root("web", "echo 'x'"), None);
+    }
+
+    #[test]
+    fn an_update_goes_through_the_helper_s_own_approval() {
+        let command = as_update("cd /root && sh install.sh --allow web").unwrap();
+        assert!(command.starts_with("cd / && notiq-run --reason "));
+        assert!(command.ends_with("-c 'cd /root && NOTIQ_UPDATING=1 sh install.sh --allow web'"));
+        assert_eq!(as_update("echo 'x'"), None);
     }
 
     #[test]

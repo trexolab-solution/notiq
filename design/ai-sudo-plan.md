@@ -147,6 +147,10 @@ has connections open. It can't see an agent already on the server. Never tried o
 its security review: the agent's user must differ from the login, the master password or Hello is asked, every entry for
 the same host and port is held back, and the script gets no input. These fixes have not been reviewed again.
 
+Built (phase 3, part 3): the helper says its build number; for an older one the entry offers an update, which the
+login asks for with `notiq-run`, so it is approved like any root command and needs no sudo password. A helper with
+another protocol version still needs a fresh install. Never tried on a server; not security reviewed.
+
 ## 4. In Notiq
 
 ### 4.1 Dialog

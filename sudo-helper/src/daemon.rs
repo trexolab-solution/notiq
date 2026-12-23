@@ -219,7 +219,10 @@ impl<S: System> Daemon<S> {
     }
 
     /// Tells what is waiting and takes the answers, until the other end leaves.
-    fn watch(&self, mut input: impl BufRead + Send, output: impl Write + Send) {
+    fn watch(&self, mut input: impl BufRead + Send, mut output: impl Write + Send) {
+        if !send(&mut output, &ToClient::Version { build: crate::BUILD }) {
+            return;
+        }
         let output = Mutex::new(output);
         let tell = |message: &ToClient| {
             send(
@@ -351,7 +354,7 @@ mod tests {
             let mut text = String::new();
             ends.0.read_line(&mut text).unwrap();
             let message = serde_json::from_str(&text).unwrap();
-            if message != ToClient::Ping {
+            if message != ToClient::Ping && !matches!(message, ToClient::Version { .. }) {
                 return message;
             }
         }
