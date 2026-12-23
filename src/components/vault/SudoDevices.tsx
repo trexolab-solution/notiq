@@ -26,13 +26,14 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
   return (
     <details className="text-xs" onToggle={(e) => { if (e.currentTarget.open && !devices && !busy) void act("list", async () => {}); }}>
       <summary className="cursor-pointer text-[var(--color-text-muted)]">Computers that can approve</summary>
-      <p className="m-0 mt-1 text-[var(--color-text-muted)]">This computer's code: <span className="font-mono text-[var(--color-text)]">{code}</span></p>
+      {/* The list says which one is this computer; on its own only while this one isn't in it. */}
+      {!listed && <p className="m-0 mt-1 text-[var(--color-text-muted)]">This computer's code: <span className="font-mono text-[var(--color-text)]">{code}</span></p>}
       {busy === "list" && <p className="m-0 mt-1">Reading from the server…</p>}
       {devices && (
         <ul className="m-0 mt-1 list-none p-0">
           {devices.map((d) => (
             <li key={d.key} className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] py-1">
-              <span>{d.name || "set up from the server"} <span className="font-mono">{d.code}</span>{d.this ? " (this computer)" : ""}</span>
+              <span>{d.name || "Added at install"} <span className="font-mono">{d.code}</span>{d.this ? " (this computer)" : ""}</span>
               {devices.length > 1 && (
                 <button type="button" className={link} disabled={!!busy} onClick={() => void act(d.key, () => sudoDeviceChange(path, d.key))}>
                   {busy === d.key ? "Waiting for approval…" : "Remove"}
@@ -52,7 +53,7 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
           </button>
         </>
       )}
-      {devices && <p className="m-0 mt-1 text-[var(--color-text-muted)]">Read through the server's login account, which could show it wrongly.</p>}
+      {devices && <p className="m-0 mt-1 text-[var(--color-text-muted)]">As the server's login account reports it.</p>}
       {devices && devices.length > 1 && (
         <p className="m-0 mt-1 text-[var(--color-text-muted)]">
           Removing a lost computer isn't enough if it has your vault: change the server's passwords too.

@@ -13,6 +13,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [history, setHistory] = useState<SudoRecord[]>([]);
   const [error, setError] = useState("");
 
@@ -64,13 +65,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       setUpdating(false);
     }
   };
-  const reinstall = (label: string) => (
-    <button type="button" disabled={busy} onClick={() => void update()}
-            className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:opacity-50">
-      {label}
-    </button>
-  );
-
+  const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
   const summary = "cursor-pointer text-[var(--color-text-muted)]";
   // Nothing was ever approved from here, or the server didn't answer: setting up is what's left to do.
@@ -114,7 +109,9 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       {updated && !problem && <p role="status" className={`${muted} mt-2`}>Helper updated.</p>}
       {setup.watching && setup.outdated && !updating && (
         <p className="m-0 mt-2 text-xs text-[var(--color-warning)]">
-          The server's helper is older than this Notiq. {setup.download ? reinstall("Update it") : "Run install.sh from the new version on it."}
+          The server's helper is older than this Notiq. {setup.download
+            ? <button type="button" disabled={busy} onClick={() => void update()} className={plain}>Update it</button>
+            : "Run install.sh from the new version on it."}
         </p>
       )}
       {setup.auto.length > 0 && (
@@ -149,32 +146,39 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
           <p className={`${muted} mt-2`}>Experimental: try it on a test server first.</p>
         </details>
       )}
-      <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
-        <SudoDevices path={path} code={setup.code} />
+      {/* Three parts, each a row of its own: what happened, who may approve, and the helper itself. */}
+      <div className="mt-3 flex flex-col divide-y divide-[var(--color-border)] border-t border-[var(--color-border)]">
+        {history.length > 0 && <div className="py-2"><SudoHistory records={history} /></div>}
+        <div className="py-2"><SudoDevices path={path} code={setup.code} /></div>
         {!updating && (setup.watching || history.length > 0) && (
-          <details className="text-xs">
-            <summary className={summary}>Server helper</summary>
-            {/* Kept within reach: what the server says its version is comes through the login's shell. */}
-            {setup.watching && !setup.outdated && setup.download && (
-              <p className={`${muted} mt-1`}>No update is needed. {reinstall("Install it again")}</p>
-            )}
-            <details className="mt-1">
-              <summary className={summary}>Remove it from the server</summary>
-              {setup.removal ? (
-                <>
-                  <SudoInstall remove path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={read} />
-                  <details className="mt-2">
-                    <summary className={summary}>Remove by hand instead</summary>
-                    <Command value={setup.removal} />
-                  </details>
-                </>
-              ) : (
-                <p className={`${muted} mt-1`}>As root on the server, from the helper's folder: <code className="font-mono">sh install.sh --remove</code></p>
+          <div className="pt-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto text-[var(--color-text-muted)]">
+                Server helper{setup.watching && !setup.outdated ? " · up to date" : ""}
+              </span>
+              {/* Kept within reach: what the server says its version is comes through the login's shell. */}
+              {setup.watching && !setup.outdated && setup.download && (
+                <button type="button" disabled={busy} onClick={() => void update()} className={plain}>Reinstall</button>
               )}
-            </details>
-          </details>
+              <button type="button" aria-expanded={removing} onClick={() => setRemoving(!removing)}
+                      className={`${plain} ${removing ? "" : "!text-[var(--color-danger,#dc2626)]"}`}>
+                {removing ? "Cancel" : "Uninstall"}
+              </button>
+            </div>
+            {removing && (setup.removal ? (
+              <>
+                <SudoInstall remove path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
+                             onInstalled={() => { setRemoving(false); read(); }} />
+                <details className="mt-2">
+                  <summary className={summary}>Uninstall by hand instead</summary>
+                  <Command value={setup.removal} />
+                </details>
+              </>
+            ) : (
+              <p className={`${muted} mt-2`}>As root on the server, from the helper's folder: <code className="font-mono">sh install.sh --remove</code></p>
+            ))}
+          </div>
         )}
-        {history.length > 0 && <SudoHistory records={history} />}
       </div>
     </Section>
   );
