@@ -41,6 +41,29 @@ describe("SudoInstall", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("shows the outcome instead of the form, a warning once, and a failure beside the form", async () => {
+    invoke.mockImplementation(async () => "Warning: alpha can use sudo.\nWarning: alpha can use sudo.\nInstalled.");
+    let root = createRoot(document.body.appendChild(document.createElement("div")));
+    const show = async () => {
+      await act(async () => { root.render(<SudoInstall path="a.ssh" login="alpha" passwordSaved onSavePassword={() => {}} onInstalled={() => {}} />); });
+      await type("master-made-up", "current-password");
+      await act(async () => { button().click(); });
+    };
+    await show();
+    expect(document.body.textContent).toContain("Helper installed for alpha.");
+    expect(document.querySelectorAll("p").length).toBe(1);
+    expect(document.querySelector("input")).toBeNull();
+    await act(async () => { root.unmount(); });
+    document.body.innerHTML = "";
+
+    invoke.mockImplementation(async () => { throw "The server answered with an error.\nsha256sum: FAILED"; });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await show();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Not installed.");
+    expect(button()).toBeDefined();
+    await act(async () => { root.unmount(); });
+  });
+
   it("takes the helper off with the same proof", async () => {
     invoke.mockImplementation(async () => "Removed.");
     const root = createRoot(document.body.appendChild(document.createElement("div")));

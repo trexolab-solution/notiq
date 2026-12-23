@@ -136,7 +136,8 @@ if ! real; then
 fi
 
 groupadd -f --system notiq
-for user in $allow $watch; do
+# Once each: the one who asks may be the one who watches.
+for user in $(printf '%s\n' $allow $watch | sort -u); do
     usermod -aG notiq "$user"
     # The approvals protect nothing if the user can become root without them.
     for group in $(id -nG "$user"); do

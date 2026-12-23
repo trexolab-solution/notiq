@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { CircleCheck, CircleX } from "lucide-react";
 import { PasswordInput } from "../ui/PasswordInput";
 import { DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
+import { SudoDisclosure } from "./SudoDisclosure";
 import { sudoInstall, sudoRemove } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
 
@@ -46,6 +48,36 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
   };
 
   const asks = !root && !passwordSaved;
+
+  // Done: the form has nothing left to do, so only what happened is shown.
+  if (result) {
+    // The installer says one thing per user it was given, and here they are the same one.
+    const warnings = [...new Set(result.split("\n").filter((line) => line.startsWith("Warning:")))];
+    return (
+      <>
+      <DialogBody>
+        <div className="flex flex-col gap-3 text-xs">
+          <div role="status" className="flex items-center gap-2 rounded-md border border-[var(--color-success,#22c55e)] bg-[color-mix(in_srgb,var(--color-success,#22c55e)_12%,transparent)] px-3 py-2.5 text-[13px] font-semibold text-[var(--color-text)]">
+            <CircleCheck size={16} aria-hidden className="shrink-0 text-[var(--color-success,#22c55e)]" />
+            {remove ? `Helper removed from ${login}'s server.` : `Helper installed for ${login}.`}
+          </div>
+          {warnings.map((line) => (
+            <p key={line} className="m-0 rounded-md border border-[var(--color-warning)] bg-[color-mix(in_srgb,var(--color-warning)_10%,transparent)] px-3 py-2 text-[var(--color-text)]">
+              {line.replace("Warning:", "").trim()}
+            </p>
+          ))}
+          <ServerSaid text={result} />
+        </div>
+      </DialogBody>
+      <DialogFooter divided>
+        <DialogButton variant="primary" onClick={onCancel}>Done</DialogButton>
+      </DialogFooter>
+      </>
+    );
+  }
+  // The first line says what went wrong; the rest is what the server printed.
+  const [why, ...rest] = failed.split("\n");
+
   return (
     <>
     <DialogBody>
@@ -78,8 +110,15 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
           <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)} />
         </label>
       )}
-      {failed && <pre role="alert" className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-danger,#dc2626)]">{failed}</pre>}
-      {result && <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-text-muted)]">{result}</pre>}
+      {failed && (
+        <>
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-[var(--color-danger,#dc2626)] bg-[color-mix(in_srgb,var(--color-danger,#dc2626)_12%,transparent)] px-3 py-2.5 text-[var(--color-text)]">
+            <CircleX size={16} aria-hidden className="shrink-0 text-[var(--color-danger,#dc2626)]" />
+            <span><strong>{remove ? "Not removed." : "Not installed."}</strong> {why}</span>
+          </div>
+          {rest.join("").trim() && <ServerSaid text={rest.join("\n")} />}
+        </>
+      )}
       {children}
     </div>
     </DialogBody>
@@ -89,7 +128,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
         {typing ? "Use Windows Hello" : "Use master password"}
       </button>
     )}>
-      <DialogButton cancel disabled={busy} onClick={onCancel}>{result ? "Close" : "Cancel"}</DialogButton>
+      <DialogButton cancel disabled={busy} onClick={onCancel}>Cancel</DialogButton>
       <DialogButton variant={remove ? "danger" : "primary"} disabled={!ready} loading={busy}
                     loadingText={remove ? "Removing…" : "Installing…"} onClick={() => void install()}>
         {remove
@@ -98,5 +137,13 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
       </DialogButton>
     </DialogFooter>
     </>
+  );
+}
+
+function ServerSaid({ text }: { text: string }) {
+  return (
+    <SudoDisclosure title="What the server said">
+      <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-text-muted)]">{text}</pre>
+    </SudoDisclosure>
   );
 }
