@@ -24,7 +24,7 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
   const listed = !!devices?.some((d) => d.this);
 
   return (
-    <details className="mt-2 text-xs" onToggle={(e) => { if (e.currentTarget.open && !devices && !busy) void act("list", async () => {}); }}>
+    <details className="text-xs" onToggle={(e) => { if (e.currentTarget.open && !devices && !busy) void act("list", async () => {}); }}>
       <summary className="cursor-pointer text-[var(--color-text-muted)]">Computers that can approve</summary>
       <p className="m-0 mt-1 text-[var(--color-text-muted)]">This computer's code: <span className="font-mono text-[var(--color-text)]">{code}</span></p>
       {busy === "list" && <p className="m-0 mt-1">Reading from the server…</p>}

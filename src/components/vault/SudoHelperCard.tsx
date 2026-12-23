@@ -57,14 +57,42 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     }
   };
 
+  const muted = "m-0 text-xs text-[var(--color-text-muted)]";
+  const summary = "cursor-pointer text-[var(--color-text-muted)]";
+  // Nothing was ever approved from here, or the server didn't answer: setting up is what's left to do.
+  const needsSetup = history.length === 0 || !!problem;
+
+  const byHand = setup.download ? (
+    <>
+      <p className={`${muted} mt-1`}>
+        In the provider's web console, logged in as root (not <span className="font-mono">su</span> from your agent's account), run:
+      </p>
+      <Command value={setup.download} />
+    </>
+  ) : (
+    <>
+      <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4 text-[var(--color-text-muted)]">
+        <li>Copy <span className="font-mono">sudo-helper/dist</span> to the server.</li>
+        <li>As root itself, copy it where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code></li>
+        <li>Compare <code className="font-mono">sha256sum *</code> with the files on this computer.</li>
+        <li>Run:</li>
+      </ol>
+      {setup.install ? <Command value={setup.install} /> : (
+        <p className={`${muted} mt-1`}>
+          install.sh with server id <span className="break-all font-mono">{setup.serverId}</span> and approval key <span className="break-all font-mono">{setup.approver}</span>
+        </p>
+      )}
+    </>
+  );
+
   return (
     <Section title="Approve root commands" aside={
       <Toggle aria-label="Watch this server for root commands" value={setup.watching} disabled={busy} onChange={(v) => void change(v)} />
     }>
-      <p className="m-0 text-xs text-[var(--color-text-muted)]">
+      <p className={muted}>
         {setup.watching
-          ? "Watching. A command asked with notiq-run on the server shows up here for your approval."
-          : "Off. Needs the Notiq helper installed on the server. Turn it on to be asked about its root commands, until the vault locks."}
+          ? "On. Root commands asked on this server wait here for your approval, until the vault locks."
+          : "Off. Turn on to approve this server's root commands here."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
       {/* Offered whenever watching: the version heard from the server comes through the login's shell. */}
@@ -96,75 +124,56 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
           </button>
         </div>
       )}
-      <SudoDevices path={path} code={setup.code} />
-      {history.length > 0 && (
-        <details className="mt-2 text-xs">
-          <summary className="cursor-pointer text-[var(--color-text-muted)]">History</summary>
-          <ul className="m-0 mt-1 max-h-48 list-none overflow-auto p-0">
-            {history.map((r, i) => (
-              <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] py-1 first:border-t-0">
-                <code className="break-all font-mono">{r.command}</code>
-                {r.script && (
-                  <details>
-                    <summary className="cursor-pointer text-[var(--color-text-muted)]">Script</summary>
-                    <pre className="m-0 mt-1 overflow-auto whitespace-pre-wrap break-all font-mono [direction:ltr] [unicode-bidi:bidi-override]">{r.script}</pre>
-                  </details>
-                )}
-                <div className="text-[var(--color-text-muted)]">
-                  <span className={r.decision === "denied" ? "text-[var(--color-danger,#dc2626)]" : ""}>{r.decision}</span>
-                  {" · "}{r.user} in {r.folder} · {new Date(r.at * 1000).toLocaleString()}
-                </div>
-              </li>
-            ))}
-          </ul>
+      {!setup.watching && (
+        <details className="mt-3 text-xs" open={needsSetup}>
+          <summary className="cursor-pointer font-medium text-[var(--color-text)]">Set up this server</summary>
+          {setup.download ? (
+            <>
+              <SudoInstall path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={() => void change(true)} />
+              <details className="mt-3">
+                <summary className={summary}>Install by hand instead</summary>
+                {byHand}
+              </details>
+            </>
+          ) : byHand}
+          <p className={`${muted} mt-2`}>Experimental: try it on a test server first.</p>
         </details>
       )}
-      <details className="mt-2 text-xs">
-        <summary className="cursor-pointer text-[var(--color-text-muted)]">Set up the server</summary>
-        {setup.download ? (
-          <>
-            <SudoInstall path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword} onInstalled={() => void change(true)} />
-            <p className="m-0 mt-1 text-[var(--color-text-muted)]">
-              Log in to the server as root itself (the provider's web console), not <span className="font-mono">su</span> from the
-              account your AI agent uses, and run this one command. It downloads the helper, checks it and installs it.
-            </p>
-            <div className="mt-1 flex items-start gap-2">
-              <code className="max-h-32 min-w-0 flex-1 overflow-auto break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.download}</code>
-              <CopyIconButton value={setup.download} label="install command" />
-            </div>
-          </>
-        ) : (
-          <>
-          <p className="m-0 mt-1 text-[var(--color-text-muted)]">
-            The one-click <strong>Install on server</strong> button comes with a released version of Notiq. This build has no
-            released helper, so set it up by hand:
-          </p>
-          <ol className="m-0 mt-1 flex list-decimal flex-col gap-1 pl-4">
-            <li>Copy the helper's folder (<span className="font-mono">sudo-helper/dist</span>) to the server.</li>
-            <li>
-              Log in as root itself (the provider's web console), not <span className="font-mono">su</span> from the account your AI agent uses.
-              Copy the folder where only root can write: <code className="break-all font-mono">cp -r FOLDER /root/notiq-helper && cd /root/notiq-helper</code>
-            </li>
-            <li>
-              Check the copies with <code className="font-mono">sha256sum *</code> against the files on this computer, not against
-              a list that came with them.
-            </li>
-            <li>Then run:</li>
-          </ol>
-          {setup.install ? (
-            <div className="mt-1 flex items-start gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{setup.install}</code>
-              <CopyIconButton value={setup.install} label="install command" />
-            </div>
-          ) : (
-            <p className="m-0 mt-1 text-[var(--color-text-muted)]">
-              Run install.sh with server id <span className="break-all font-mono">{setup.serverId}</span> and approval key <span className="break-all font-mono">{setup.approver}</span>.
-            </p>
-          )}
-          </>
+      <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
+        <SudoDevices path={path} code={setup.code} />
+        {history.length > 0 && (
+          <details className="text-xs">
+            <summary className={summary}>History</summary>
+            <ul className="m-0 mt-1 max-h-48 list-none overflow-auto p-0">
+              {history.map((r, i) => (
+                <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] py-1 first:border-t-0">
+                  <code className="break-all font-mono">{r.command}</code>
+                  {r.script && (
+                    <details>
+                      <summary className={summary}>Script</summary>
+                      <pre className="m-0 mt-1 overflow-auto whitespace-pre-wrap break-all font-mono [direction:ltr] [unicode-bidi:bidi-override]">{r.script}</pre>
+                    </details>
+                  )}
+                  <div className="text-[var(--color-text-muted)]">
+                    <span className={r.decision === "denied" ? "text-[var(--color-danger,#dc2626)]" : ""}>{r.decision}</span>
+                    {" · "}{r.user} in {r.folder} · {new Date(r.at * 1000).toLocaleString()}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
-        <p className="m-0 mt-1 text-[var(--color-text-muted)]">Experimental: try it on a test server first.</p>
-      </details>
+      </div>
     </Section>
+  );
+}
+
+/** A command to copy: two lines show what it is, the button takes all of it. */
+function Command({ value }: { value: string }) {
+  return (
+    <div className="mt-1 flex items-start gap-2">
+      <code className="max-h-16 min-w-0 flex-1 overflow-auto break-all rounded-md bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono">{value}</code>
+      <CopyIconButton value={value} label="install command" />
+    </div>
   );
 }

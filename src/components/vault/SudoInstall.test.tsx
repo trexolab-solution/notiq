@@ -31,20 +31,12 @@ describe("SudoInstall", () => {
     const saved = vi.fn();
     const root = await render(true, saved);
     expect(document.querySelector("input[type=checkbox]")).toBeNull();
+    // A saved password is used as it is: there is no box for another one.
+    expect(document.querySelector("input[autocomplete=off]")).toBeNull();
     expect(button().disabled).toBe(true);
     await type("master-made-up", "current-password");
     await act(async () => { button().click(); });
     expect(invoke).toHaveBeenCalledWith("sudo_install", { path: "a.ssh", password: null, master: "master-made-up", hello: false });
-    expect(saved).not.toHaveBeenCalled();
-    await act(async () => { root.unmount(); });
-  });
-
-  it("never replaces a saved password with a typed one", async () => {
-    const saved = vi.fn();
-    const root = await render(true, saved);
-    await type("another-made-up", "off");
-    await type("master-made-up", "current-password");
-    await act(async () => { button().click(); });
     expect(saved).not.toHaveBeenCalled();
     await act(async () => { root.unmount(); });
   });

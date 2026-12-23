@@ -14,8 +14,9 @@ export function SudoInstall({ path, login, passwordSaved, onSavePassword, onInst
   const [failed, setFailed] = useState("");
   const [master, setMaster] = useState("");
   const [helloOn, setHelloOn] = useState(false);
+  const [typing, setTyping] = useState(false);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
-  const hello = helloOn && !master;
+  const hello = helloOn && !typing;
   const root = login === "root";
   const ready = (root || passwordSaved || !!password) && (!!master || hello) && !busy;
 
@@ -25,8 +26,8 @@ export function SudoInstall({ path, login, passwordSaved, onSavePassword, onInst
     setResult("");
     try {
       setResult(await sudoInstall(path, password, master, hello));
-      // Only into an entry that has none: a saved one (perhaps the login's) is never replaced by what was typed here.
-      if (keep && password && !root && !passwordSaved) onSavePassword(password);
+      // The field is only there where the entry has none, so nothing saved is replaced.
+      if (keep && password) onSavePassword(password);
       setPassword("");
       setMaster("");
       onInstalled();
@@ -39,35 +40,43 @@ export function SudoInstall({ path, login, passwordSaved, onSavePassword, onInst
     }
   };
 
+  const asks = !root && !passwordSaved;
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-2">
-      <p className="m-0 font-medium">Install from here</p>
+    <div className="mt-2 flex flex-col gap-2">
       <p className="m-0 text-[var(--color-text-muted)]">
-        Sets up <span className="font-mono">{login}</span>: its root commands then wait for your approval here. If an AI agent
-        already ran as {login}, it could have set a trap for the password: use the command below instead.
+        Installs on <span className="font-mono">{login}</span>{passwordSaved && !root ? " with the password saved in this entry" : ""}.
+        Has an AI agent already run as {login}? Then install by hand: it could be waiting for the password.
       </p>
-      {!root && (
+      {asks && (
+        <>
+          <label className="flex flex-col gap-1">
+            sudo password for {login}
+            <PasswordInput autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            Save this password in the entry
+          </label>
+        </>
+      )}
+      {!hello && (
         <label className="flex flex-col gap-1">
-          sudo password for {login}
-          <PasswordInput autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)}
-                         placeholder={passwordSaved ? "Leave empty to use the one saved in this entry" : "Not saved: type it"} />
+          Notiq master password
+          <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)} />
         </label>
       )}
-      {!root && !passwordSaved && (
-        <label className="flex items-start gap-2">
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-          Save this password in the entry
-        </label>
-      )}
-      <label className="flex flex-col gap-1">
-        Notiq master password
-        <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)}
-                       placeholder={helloOn ? "Or leave empty to use Windows Hello" : "Required to install"} />
-      </label>
-      <button type="button" disabled={!ready} onClick={() => void install()}
-              className="self-start cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-1 font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50">
-        {busy ? "Installing…" : hello ? "Install with Windows Hello" : "Install on server"}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={!ready} onClick={() => void install()}
+                className="cursor-pointer rounded-md border-0 bg-[var(--color-accent)] px-3 py-1.5 font-medium text-white disabled:cursor-default disabled:opacity-50">
+          {busy ? "Installing…" : hello ? "Install with Windows Hello" : "Install on server"}
+        </button>
+        {helloOn && (
+          <button type="button" onClick={() => { setTyping(!typing); setMaster(""); }}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline">
+            {typing ? "Use Windows Hello" : "Use master password"}
+          </button>
+        )}
+      </div>
       {failed && <pre role="alert" className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-danger,#dc2626)]">{failed}</pre>}
       {result && <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-text-muted)]">{result}</pre>}
     </div>
