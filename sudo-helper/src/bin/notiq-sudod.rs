@@ -98,6 +98,10 @@ mod linux {
         Some(line)
     }
 
+    fn replaced() -> bool {
+        std::fs::read_link("/proc/self/exe").is_ok_and(|p| p.to_string_lossy().ends_with(" (deleted)"))
+    }
+
     /// The socket systemd hands over, when it did.
     fn activated() -> Option<UnixListener> {
         let ours = std::env::var("LISTEN_PID").ok()?.parse() == Ok(std::process::id());
@@ -128,6 +132,10 @@ mod linux {
         let open: Arc<Mutex<HashMap<u32, usize>>> = Arc::default();
         let mut quiet_since = Instant::now();
         loop {
+            // An update put a new program in our place: leave when nothing is under way, the socket starts it.
+            if leaves_when_idle && !daemon.busy() && replaced() {
+                return Ok(());
+            }
             let stream = match listener.accept() {
                 Ok((stream, _)) => stream,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {

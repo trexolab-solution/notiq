@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -57,6 +57,16 @@ pub struct Daemon<S: System> {
     approvers: Vec<VerifyingKey>,
     state: Mutex<State>,
     answered: Condvar,
+    /// Requests waiting or running.
+    busy: AtomicUsize,
+}
+
+struct Busy<'a>(&'a AtomicUsize);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn send(to: &mut impl Write, message: &ToClient) -> bool {
@@ -84,7 +94,13 @@ impl<S: System> Daemon<S> {
             approvers,
             state: Mutex::default(),
             answered: Condvar::new(),
+            busy: AtomicUsize::new(0),
         }
+    }
+
+    /// Whether anything waits for an answer or is running: not the moment to leave.
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst) > 0
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -158,6 +174,8 @@ impl<S: System> Daemon<S> {
     }
 
     fn submit(&self, uid: u32, cwd: String, argv: Vec<String>, reason: String, output: &mut impl Write) {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        let _busy = Busy(&self.busy);
         let asked = match self.ask(uid, cwd, argv, reason) {
             Ok(asked) => asked,
             Err(why) => {

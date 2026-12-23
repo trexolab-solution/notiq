@@ -262,6 +262,19 @@ fn check_command(cwd: &Path, argv: &[String], script: Option<&Script>) -> Result
     check_folder(cwd)?;
     let program = Path::new(argv.first().ok_or("no command")?);
     let copied = script.map(|s| s.arg as usize);
+    if let Some(s) = script {
+        // Perl and ruby can be led to a later #! line (`#line 1` is one way), so they get none but the first.
+        let reader = match (s.arg, shebang(&s.text)) {
+            (0, Ok((interpreter, option))) => match option {
+                Some(name) if Path::new(interpreter).ends_with("env") => family(Path::new(name)),
+                _ => family(Path::new(interpreter)),
+            },
+            _ => family(program),
+        };
+        if matches!(reader, "perl" | "ruby") && s.text.match_indices("#!").any(|(at, _)| at > 0) {
+            return Err(format!("a {reader} script may have #! only as its very first characters"));
+        }
+    }
     // Held to the same rules wherever the script stands: perl and ruby act on the #! line themselves.
     if let Some(s) = script.filter(|s| s.arg == 0 || s.text.starts_with("#!")) {
         let (interpreter, option) = shebang(&s.text)?;

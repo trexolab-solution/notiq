@@ -80,6 +80,12 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
+          {ask.update === false && (
+            <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
+              <strong>This is not Notiq's helper update,</strong> though it mentions the helper. Deny it unless you know what it is.
+            </p>
+          )}
+          {ask.update && <p className="m-0 text-xs font-medium text-[var(--color-text)]">This is the helper update Notiq asks for.</p>}
           <CommandBlock command={ask.command} onSeen={setSeen} />
           {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
           {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}

@@ -435,8 +435,22 @@ pub fn server_of(c: &Connect) -> String {
 
 /// What the login runs to have the helper replace itself, through the same approval as any root command: no password
 /// travels, and the person sees the line. `line` is [`download_line`]'s result.
+fn update_line(line: &str) -> String {
+    line.replace("&& sh install.sh ", "&& NOTIQ_UPDATING=1 sh install.sh ")
+}
+
+/// Whether a request is the update Notiq itself asks for (all of it, to the letter), one that only looks to be, or
+/// something else (None). Anyone who can ask can word a request like it.
+fn update_kind(request: &Request, download: Option<&str>) -> Option<bool> {
+    let ours = download.is_some_and(|d| request.cwd == "/" && request.argv == ["/bin/sh".to_string(), "-c".to_string(), update_line(d)]);
+    if ours {
+        return Some(true);
+    }
+    request.argv.iter().any(|a| a.contains("notiq-helper")).then_some(false)
+}
+
 fn as_update(line: &str) -> Option<String> {
-    let line = line.replace("&& sh install.sh ", "&& NOTIQ_UPDATING=1 sh install.sh ");
+    let line = update_line(line);
     (!line.contains('\'')).then(|| format!("cd / && notiq-run --reason 'Update the Notiq helper' -- /bin/sh -c '{line}'"))
 }
 
@@ -627,6 +641,8 @@ pub struct Ask {
     script: bool,
     /// The script the helper read and will run, when it is one its owner could still change.
     content: Option<String>,
+    /// [`update_kind`].
+    update: Option<bool>,
 }
 
 #[tauri::command]
@@ -643,7 +659,9 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
         let session = crate::ssh_connect::load_session_by_id(&vault, &entry).ok()?;
         let title = session.title.clone();
         let target = super::target_text(&Connect::from_session(session).ok()?);
+        let download = setup_of(&app, &vault, &entry).ok().and_then(|s| s.download);
         Some(Ask {
+            update: update_kind(&request, download.as_deref()),
             key,
             title,
             target,
@@ -771,6 +789,18 @@ mod tests {
         assert!(command.starts_with("cd / && notiq-run --reason "));
         assert!(command.ends_with("-c 'cd /root && NOTIQ_UPDATING=1 sh install.sh --allow web'"));
         assert_eq!(as_update("echo 'x'"), None);
+
+        let line = "cd /root && sh install.sh --allow web";
+        let mut request = Request {
+            version: notiq_sudo::request::VERSION, server_id: "s".into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            requester: "a".into(), reason: "Update the Notiq helper".into(), run_as: "root".into(), cwd: "/".into(),
+            argv: vec!["/bin/sh".into(), "-c".into(), update_line(line)], stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
+        };
+        assert_eq!(update_kind(&request, Some(line)), Some(true));
+        request.argv[2].push_str(" && true notiq-helper");
+        assert_eq!(update_kind(&request, Some(line)), Some(false));
+        request.argv = vec!["/usr/bin/id".into()];
+        assert_eq!(update_kind(&request, Some(line)), None);
     }
 
     #[test]

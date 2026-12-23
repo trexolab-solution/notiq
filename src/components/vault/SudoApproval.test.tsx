@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const { SudoApproval } = await import("./SudoApproval");
 const { ARM_MS } = await import("./SshTerminalApproval");
 
-const ASK = { key: "e:01", title: "Alpha", target: "alpha@h:22", command: "/usr/bin/id -u", folder: "/root", runAs: "root", uid: 1000, user: "alpha", reason: "check the user", askedAt: 1_800_000_000, secondsLeft: 100, script: false, content: null };
+const ASK = { key: "e:01", title: "Alpha", target: "alpha@h:22", command: "/usr/bin/id -u", folder: "/root", runAs: "root", uid: 1000, user: "alpha", reason: "check the user", askedAt: 1_800_000_000, secondsLeft: 100, script: false, content: null, update: null };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 
@@ -68,6 +68,15 @@ describe("SudoApproval", () => {
     await flush();
     expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: false, password: null, remember: false, hello: false });
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => { root.unmount(); });
+  });
+
+  it("says when a request only looks like the helper update", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, update: false }] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    expect(document.body.textContent).toContain("not Notiq's helper update");
     await act(async () => { root.unmount(); });
   });
 

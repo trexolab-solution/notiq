@@ -85,20 +85,26 @@ if [ -f "$config/server_id" ] && [ "$(cat "$config/server_id")" != "$server_id" 
 fi
 
 mkdir -p "$libexec" "$bin" "$config" "$units"
-install -m 0755 "$here/notiq-sudod" "$libexec/notiq-sudod"
-install -m 0755 "$here/notiq-run" "$bin/notiq-run"
-echo "$server_id" >"$config/server_id"
-grep -qx "$approver" "$config/approvers" 2>/dev/null || echo "$approver" >>"$config/approvers"
+# Each file is written beside its place and renamed into it: cut off half way, the old one is still whole.
+put() { cat >"$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"; }
+put "$libexec/notiq-sudod" 0755 <"$here/notiq-sudod"
+put "$bin/notiq-run" 0755 <"$here/notiq-run"
+echo "$server_id" | put "$config/server_id" 0644
+approvers=$(cat "$config/approvers" 2>/dev/null || true)
+if ! printf '%s\n' "$approvers" | grep -qx "$approver"; then
+    # One key a line, and keys have no spaces in them.
+    printf '%s\n' $approvers "$approver" | put "$config/approvers" 0644
+fi
 if [ -n "$watch" ]; then
-    echo "$watch" >"$config/watchers"
+    echo "$watch" | put "$config/watchers" 0644
 elif [ ! -s "$config/watchers" ]; then
     set -- $allow
-    echo "$1" >"$config/watchers"
+    echo "$1" | put "$config/watchers" 0644
 fi
 chmod 0755 "$config"
 chmod 0644 "$config/server_id" "$config/approvers" "$config/watchers"
 
-cat >"$units/notiq-sudod.socket" <<'UNIT'
+put "$units/notiq-sudod.socket" 0644 <<'UNIT'
 [Unit]
 Description=Notiq root helper (socket)
 
@@ -112,7 +118,7 @@ DirectoryMode=0755
 WantedBy=sockets.target
 UNIT
 
-cat >"$units/notiq-sudod.service" <<'UNIT'
+put "$units/notiq-sudod.service" 0644 <<'UNIT'
 [Unit]
 Description=Notiq root helper
 Requires=notiq-sudod.socket
@@ -122,7 +128,7 @@ ExecStart=/usr/local/libexec/notiq-sudod
 # Only the helper itself is stopped: a service an approved command started stays up.
 KillMode=process
 UNIT
-chmod 0644 "$units/notiq-sudod.socket" "$units/notiq-sudod.service"
+sync
 
 if ! real; then
     echo "Files laid out under $root."
@@ -145,10 +151,7 @@ done
 chown -R root:root "$config"
 systemctl daemon-reload
 systemctl enable --now notiq-sudod.socket
-# Run by the helper itself (an update from Notiq), restarting it now would cut off the answer.
-if [ -n "${NOTIQ_UPDATING:-}" ]; then
-    systemd-run --quiet --on-active=5 systemctl try-restart notiq-sudod.service
-else
-    systemctl try-restart notiq-sudod.service
-fi
+# Run by the helper itself (an update from Notiq), restarting it would cut off this and any other command under way.
+# It leaves by itself once it is idle and sees it was replaced.
+[ -n "${NOTIQ_UPDATING:-}" ] || systemctl try-restart notiq-sudod.service
 echo "Installed. Users added to the notiq group must log in again:$allow"

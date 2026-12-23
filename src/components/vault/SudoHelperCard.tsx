@@ -66,9 +66,10 @@ export function SudoHelperCard({ path }: { path: string }) {
           : "Off. Needs the Notiq helper installed on the server. Turn it on to be asked about its root commands, until the vault locks."}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
-      {setup.outdated && (
-        <p className="m-0 mt-2 text-xs text-[var(--color-warning)]">
-          The server's helper is older than this Notiq.{" "}
+      {/* Offered whenever watching: the version heard from the server comes through the login's shell. */}
+      {setup.watching && (setup.outdated || setup.download) && (
+        <p className={`m-0 mt-2 text-xs ${setup.outdated ? "text-[var(--color-warning)]" : "text-[var(--color-text-muted)]"}`}>
+          {setup.outdated && "The server's helper is older than this Notiq. "}
           {setup.download ? (
             <button type="button" disabled={busy} onClick={() => void update()}
                     className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline disabled:opacity-50">

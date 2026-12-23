@@ -149,7 +149,9 @@ the same host and port is held back, and the script gets no input. These fixes h
 
 Built (phase 3, part 3): the helper says its build number; for an older one the entry offers an update, which the
 login asks for with `notiq-run`, so it is approved like any root command and needs no sudo password. A helper with
-another protocol version still needs a fresh install. Never tried on a server; not security reviewed.
+another protocol version still needs a fresh install. Never tried on a server. After its review: only the exact line
+is labelled as Notiq's update, the offer doesn't depend on the version heard, files are renamed into place, the old
+helper leaves once idle instead of being restarted, and perl and ruby scripts may have `#!` only at the very start.
 
 ## 4. In Notiq
 

@@ -199,6 +199,8 @@ fn asked_approved_and_run_as_root() {
         "\u{feff}#!/bin/sh\necho\n",
         "  #!/bin/sh /tmp/other.sh\n",
         ":#!/bin/sh /tmp/other.sh\n",
+        "#line 1\n#!/bin/sh /tmp/other.sh\n",
+        "print 1;\n# line 1\n#!/bin/sh\n",
     ] {
         write(text, 0o777);
         let done = ask(&helper, root, &["perl", mine.to_str().unwrap()]).wait_with_output().unwrap();
