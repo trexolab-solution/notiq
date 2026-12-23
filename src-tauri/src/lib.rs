@@ -891,6 +891,7 @@ pub fn run() {
         ssh_terminal::sudo_window::sudo_prompt_ready,
         ssh_terminal::sudo_window::sudo_prompt_show,
         ssh_terminal::sudo_window::sudo_prompt_hide,
+        ssh_terminal::sudo_window::sudo_prompt_fit,
         ssh_terminal::sudo::sudo_answer,
         ssh_terminal::sudo::sudo_stop_auto,
         ssh_terminal::sudo::sudo_history,

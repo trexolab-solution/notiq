@@ -7,6 +7,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 pub const LABEL: &str = "sudo-prompt";
+const WIDTH: f64 = 520.0;
+/// Until the page says how tall its question is.
+const HEIGHT: f64 = 660.0;
 /// The page listens. Without it in time, the main window asks instead.
 static READY: AtomicBool = AtomicBool::new(false);
 const READY_WAIT: Duration = Duration::from_secs(8);
@@ -33,7 +36,7 @@ pub fn open(app: &AppHandle, fallback: fn(&AppHandle)) {
         READY.store(false, Ordering::Release);
         let built = tauri::WebviewWindowBuilder::new(&app, LABEL, tauri::WebviewUrl::App("index.html#/sudo-prompt".into()))
             .title(if crate::profile::IS_DEV { "Notiq Dev Root Approval" } else { "Notiq Root Approval" })
-            .inner_size(520.0, 660.0)
+            .inner_size(WIDTH, HEIGHT)
             .resizable(false)
             .maximizable(false)
             .minimizable(false)
@@ -74,6 +77,21 @@ pub fn sudo_prompt_ready(window: WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+/// As tall as what it asks, so no gap is left; never taller than the screen, where the question scrolls.
+#[tauri::command]
+pub fn sudo_prompt_fit(height: f64, window: WebviewWindow) -> Result<(), String> {
+    own(&window)?;
+    let room = window.current_monitor().ok().flatten()
+        .map(|m| f64::from(m.work_area().size.height) / m.scale_factor() - 40.0);
+    window.set_size(tauri::LogicalSize::new(WIDTH, fitted(height, room.unwrap_or(HEIGHT)))).map_err(|e| e.to_string())?;
+    window.center().map_err(|e| e.to_string())
+}
+
+fn fitted(wanted: f64, room: f64) -> f64 {
+    let wanted = if wanted.is_finite() { wanted.ceil() } else { HEIGHT };
+    wanted.min(room).max(240.0)
+}
+
 /// There is something to ask: on screen, on the monitor in use, with the focus.
 #[tauri::command]
 pub fn sudo_prompt_show(window: WebviewWindow) -> Result<(), String> {
@@ -102,4 +120,15 @@ pub fn sudo_prompt_hide(window: WebviewWindow) -> Result<(), String> {
         crate::autofill::restore_foreground(prev);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_follows_its_question_within_the_screen() {
+        assert_eq!(super::fitted(540.2, 1000.0), 541.0);
+        assert_eq!(super::fitted(1400.0, 1000.0), 1000.0);
+        assert_eq!(super::fitted(0.0, 1000.0), 240.0);
+        assert_eq!(super::fitted(f64::NAN, 1000.0), 660.0);
+    }
 }
