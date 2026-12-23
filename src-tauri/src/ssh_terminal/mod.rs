@@ -87,6 +87,10 @@ struct Settings {
     /// Entries the person turned off; every other SSH entry is on while the feature is.
     #[serde(default)]
     off: BTreeSet<String>,
+    /// Entries that were on when Notiq last closed. Access doesn't last past that: they wait here, under their names,
+    /// until switched on again. Each is also in `off`, so that it isn't taken in on its own.
+    #[serde(default)]
+    paused: BTreeMap<String, Item>,
     /// Lines taken out of the SSH config when Notiq quit (entry id to user), to be put back when it starts.
     #[serde(default)]
     relink: BTreeMap<String, String>,
@@ -134,10 +138,31 @@ fn unlink(settings: &mut Settings, ssh: &Path, exe: &Path) {
     }
 }
 
-/// Puts back what [`unlink`] took out, for entries still on. A line that can't be written stays out.
+/// Access lasts while Notiq runs: at start everything is off again, as if never switched on since.
+fn pause(settings: &mut Settings) {
+    for (id, item) in std::mem::take(&mut settings.entries) {
+        if !settings.enabled { continue; }
+        settings.off.insert(id.clone());
+        settings.paused.insert(id, item);
+    }
+    settings.enabled = false;
+}
+
+/// The whole feature switched on again brings back what was on before.
+fn resume(settings: &mut Settings) {
+    for (id, item) in std::mem::take(&mut settings.paused) {
+        settings.off.remove(&id);
+        settings.entries.insert(id, item);
+    }
+}
+
+/// Puts back what [`unlink`] took out, for entries that are on. Another's waits; a line that can't be written stays out.
 fn relink(settings: &mut Settings, ssh: &Path, dir: &Path, exe: &Path) {
     for (id, user) in std::mem::take(&mut settings.relink) {
-        let Some(item) = settings.entries.get(&id).filter(|_| settings.enabled) else { continue };
+        let Some(item) = settings.entries.get(&id).filter(|_| settings.enabled) else {
+            settings.relink.insert(id, user);
+            continue;
+        };
         let block = HostBlock { alias: item.alias.clone(), user, proxy_exe: exe.to_path_buf(), known_hosts: dir.join(KNOWN_FILE) };
         if let Err(e) = config::add(ssh, &block) {
             eprintln!("ssh terminal: couldn't put {} back in the SSH config: {e}", item.alias);
@@ -199,7 +224,7 @@ fn suggest_alias(title: &str, settings: &Settings, own: &str) -> String {
     }
     let name: String = name.trim_matches(['-', '_']).chars().take(40).collect();
     let name = if name.is_empty() { "server".to_string() } else if name == "localhost" { "localhost-server".to_string() } else { name };
-    let taken = |n: &str| settings.entries.iter().any(|(id, i)| id != own && i.alias == n);
+    let taken = |n: &str| settings.entries.iter().chain(&settings.paused).any(|(id, i)| id != own && i.alias == n);
     std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}"))).find(|n| !taken(n)).unwrap_or(name)
 }
 
@@ -799,8 +824,13 @@ pub fn start(app: &AppHandle) {
         // A question waiting for the vault shows its details once it is open.
         changed(&handle);
     });
-    on_config(app, relink);
-    if cfg!(windows) && data_dir(app).is_ok_and(|d| Settings::load(&d).enabled) {
+    // Also the SSH config lines a crash left behind.
+    on_config(app, |settings, ssh, _, exe| {
+        unlink(settings, ssh, exe);
+        pause(settings);
+    });
+    // Still answered, so that a program is told access is off rather than to open Notiq.
+    if cfg!(windows) && data_dir(app).is_ok_and(|d| !Settings::load(&d).paused.is_empty()) {
         let _ = listen(app);
     }
 }
@@ -878,7 +908,7 @@ fn status_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Status, St
     let mut status = Status {
         available: cfg!(windows),
         enabled: item.is_some(),
-        alias: match item {
+        alias: match item.or_else(|| settings.paused.get(id)) {
             Some(i) => i.alias.clone(),
             None => suggest_alias(&crate::ssh_connect::title_by_id(vault, id)?, &settings, id),
         },
@@ -939,6 +969,8 @@ fn turn_off(dir: &Path, ssh: &Path, end: impl FnOnce()) -> Result<(), String> {
     let mut settings = Settings::load(dir);
     settings.enabled = false;
     settings.agents = false;
+    settings.paused.clear();
+    settings.relink.clear();
     settings.save(dir)?;
     end();
     let failed = clear_out(&mut settings, ssh);
@@ -973,7 +1005,7 @@ pub fn ssh_terminal_enable(path: String, alias: String, window: WebviewWindow, a
         // An entry that can't connect this way isn't turned on.
         let block = block_for(&vault, &dir, &id, &alias)?;
         config::render(&block)?;
-        let old = settings.entries.get(&id).cloned();
+        let old = settings.entries.get(&id).or_else(|| settings.paused.get(&id)).cloned();
         // A renamed entry that was in the SSH config moves with its new name.
         if let Some(old) = old.as_ref().filter(|o| o.alias != alias) {
             let ssh = ssh_dir(&app)?;
@@ -989,7 +1021,9 @@ pub fn ssh_terminal_enable(path: String, alias: String, window: WebviewWindow, a
         }
         settings.enabled = true;
         settings.off.remove(&id);
+        settings.paused.remove(&id);
         settings.entries.insert(id.clone(), Item { alias, last_connected: old.and_then(|o| o.last_connected) });
+        relink(&mut settings, &ssh_dir(&app)?, &dir, &std::env::current_exe().map_err(|e| e.to_string())?);
         settings.save(&dir)?;
     }
     listen(&app)?;
@@ -1109,6 +1143,8 @@ pub fn ssh_terminal_set_enabled(enabled: bool, window: WebviewWindow, app: AppHa
                 settings.entries.clear();
             }
             settings.enabled = true;
+            resume(&mut settings);
+            relink(&mut settings, &ssh_dir(&app)?, &dir, &std::env::current_exe().map_err(|e| e.to_string())?);
             settings.save(&dir)?;
             // Lists the entries straight away.
             open_settings(&app, &vault)?;
@@ -1252,6 +1288,25 @@ mod auto_tests {
         assert!(!s.entries.contains_key("b"));
         assert!(!take_in(&mut s, found()));
         assert!(!take_in(&mut Settings::default(), found()));
+    }
+
+    #[test]
+    fn access_does_not_last_past_closing_but_names_do() {
+        let mut s = Settings { enabled: true, agents: true, ..Default::default() };
+        s.entries.insert("a".into(), Item { alias: "web".into(), last_connected: Some(7) });
+        pause(&mut s);
+        assert!(!s.enabled && s.entries.is_empty() && s.paused["a"].alias == "web");
+        // A second start keeps them waiting.
+        pause(&mut s);
+        assert_eq!(s.paused.len(), 1);
+        // Switching another entry on doesn't bring this one back; a new one can't take its name.
+        s.enabled = true;
+        assert!(take_in(&mut s, [("a".to_string(), "Web".to_string()), ("b".to_string(), "Web".to_string())]));
+        assert!(!s.entries.contains_key("a"));
+        assert_eq!(s.entries["b"].alias, "web-2");
+        resume(&mut s);
+        assert_eq!(s.entries["a"], Item { alias: "web".into(), last_connected: Some(7) });
+        assert!(s.paused.is_empty() && !s.off.contains("a"));
     }
 
     #[test]
