@@ -63,6 +63,8 @@ pub struct Daemon<S: System> {
     answered: Condvar,
     /// Requests waiting or running.
     busy: AtomicUsize,
+    /// Replaced by an update: no new requests.
+    closing: AtomicBool,
 }
 
 struct Busy<'a>(&'a AtomicUsize);
@@ -99,7 +101,12 @@ impl<S: System> Daemon<S> {
             state: Mutex::default(),
             answered: Condvar::new(),
             busy: AtomicUsize::new(0),
+            closing: AtomicBool::new(false),
         }
+    }
+
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::SeqCst);
     }
 
     /// Whether anything waits for an answer or is running: not the moment to leave.
@@ -180,6 +187,10 @@ impl<S: System> Daemon<S> {
     fn submit(&self, uid: u32, cwd: String, argv: Vec<String>, reason: String, output: &mut impl Write) {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(&self.busy);
+        if self.closing.load(Ordering::SeqCst) {
+            send(output, &ToClient::Refused { why: "the helper was just updated; ask again in a moment".into() });
+            return;
+        }
         let asked = match self.ask(uid, cwd, argv, reason) {
             Ok(asked) => asked,
             Err(why) => {
@@ -495,6 +506,9 @@ mod tests {
         let mut out = Vec::new();
         daemon.serve(7, Cursor::new(line(&FromClient::Watch)), &mut out);
         assert!(String::from_utf8(out).unwrap().contains("may not approve"));
+        daemon.close();
+        let fine = FromClient::Run { cwd: "/".into(), argv: vec!["id".into()], reason: String::new() };
+        assert!(refused(line(&fine)).contains("just updated"));
         // A requester can't hand in its own answer.
         let own = FromClient::Approve {
             id: 1,

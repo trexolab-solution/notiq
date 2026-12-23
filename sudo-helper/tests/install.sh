@@ -20,6 +20,8 @@ sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow al
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers"
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot
 [ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: added twice"
+NOTIQ_UPDATING=1 sh dist/install.sh --root "$root" --server-id "$id" --approver "${key%a}b" --allow alice
+[ "$(cat "$root/etc/notiq/approvers")" = "$key" ] || fail "approvers: an update added one"
 [ "$(cat "$root/etc/notiq/watchers")" = alice ] || fail "watchers: a later user took over"
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --watch carol
 [ "$(cat "$root/etc/notiq/watchers")" = carol ] || fail "watchers: --watch"

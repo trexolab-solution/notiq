@@ -51,7 +51,16 @@ fn device_key(dir: &std::path::Path, vault_key: &[u8]) -> Result<SigningKey, Str
     let seal = derive(vault_key, b"device key");
     let cipher = XChaCha20Poly1305::new(Key::from_slice(seal.as_ref()));
     let path = dir.join(DEVICE_FILE);
-    if let Ok(stored) = std::fs::read(&path) {
+    // Two first uses at once must not end with two keys.
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    let stored = match std::fs::read(&path) {
+        Ok(stored) => Some(stored),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // There but unreadable for now: replacing it would take this computer off every server.
+        Err(e) => return Err(format!("Couldn't read this computer's key: {e}")),
+    };
+    if let Some(stored) = stored {
         // Another vault's, or damaged: a new one is made below.
         if let Some(seed) = stored.split_at_checked(24).and_then(|(nonce, sealed)| cipher.decrypt(XNonce::from_slice(nonce), sealed).ok()) {
             if let Ok(seed) = <[u8; 32]>::try_from(seed.as_slice()) {
@@ -93,13 +102,25 @@ pub struct ApproverChange {
     add: bool,
     name: String,
     code: String,
+    /// The key in question is this computer's own.
+    this: bool,
+}
+
+/// Whether a request looks as if it may change who approves, in whatever words. It can't see every way: any root
+/// command can edit the file.
+fn touches_approvers(request: &Request) -> bool {
+    let words = request.argv.iter().map(String::as_str).chain(request.script.as_ref().map(|s| s.text.as_str()));
+    let all = words.collect::<Vec<_>>().join(" ");
+    all.contains("/etc/notiq") || all.contains("--approver") || (all.contains("notiq-sudod") && all.contains("approvers"))
 }
 
 fn approver_change(request: &Request) -> Option<ApproverChange> {
     let [program, word, action, key, rest @ ..] = request.argv.as_slice() else { return None };
     let add = match action.as_str() { "add" => true, "remove" => false, _ => return None };
-    (program == HELPER && word == "approvers" && key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) && rest.len() <= 1)
-        .then(|| ApproverChange { add, name: rest.first().map(|n| shown(n)).unwrap_or_default(), code: device_code(key) })
+    let exact = program == HELPER && word == "approvers" && key.len() == 64
+        && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && rest.len() <= usize::from(add);
+    // `this` is filled in by the one who knows its own key.
+    exact.then(|| ApproverChange { add, name: rest.first().map(|n| shown(n)).unwrap_or_default(), code: device_code(key), this: false })
 }
 
 fn server_id(vault_key: &[u8], entry: &str) -> String {
@@ -251,7 +272,7 @@ impl Hub {
 
     fn grant(&self, entry: &str, request: Request) {
         let mut inner = self.inner();
-        if inner.watched.contains_key(entry) && approver_change(&request).is_none() && request.script.is_none() && !runs_a_script(&request.argv) {
+        if inner.watched.contains_key(entry) && !touches_approvers(&request) && request.script.is_none() && !runs_a_script(&request.argv) {
             // Also drops the ones used up or out of time.
             inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
             inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
@@ -769,6 +790,8 @@ pub struct Ask {
     /// [`update_kind`].
     update: Option<bool>,
     approver: Option<ApproverChange>,
+    /// It may change who approves, in words [`approver_change`] doesn't know.
+    touches: bool,
 }
 
 #[tauri::command]
@@ -781,10 +804,11 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
     // Oldest first: a new one never takes the place of the one being read.
     waiting.sort_by_key(|(_, _, request, seen)| (*seen, request.request_id));
     // This computer's own request to be added is for another one to answer: its signature would not count.
-    if let Some((vault_key, _)) = vault.key_copy() {
-        let own = public_hex(&device_key(&data_dir(&app)?, vault_key.as_ref())?);
-        waiting.retain(|(_, _, request, _)| !(approver_change(request).is_some_and(|c| c.add) && request.argv.get(3) == Some(&own)));
-    }
+    let own = match vault.key_copy() {
+        Some((vault_key, _)) => public_hex(&device_key(&data_dir(&app)?, vault_key.as_ref())?),
+        None => String::new(),
+    };
+    waiting.retain(|(_, _, request, _)| !(approver_change(request).is_some_and(|c| c.add) && request.argv.get(3) == Some(&own)));
     Ok(waiting.into_iter().filter_map(|(key, entry, request, seen)| {
         let left = Duration::from_secs(request.ttl).checked_sub(seen.elapsed())?;
         let session = crate::ssh_connect::load_session_by_id(&vault, &entry).ok()?;
@@ -793,7 +817,8 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
         let download = setup_of(&app, &vault, &entry).ok().and_then(|s| s.download);
         Some(Ask {
             update: update_kind(&request, download.as_deref()),
-            approver: approver_change(&request),
+            approver: approver_change(&request).map(|c| ApproverChange { this: request.argv.get(3) == Some(&own), ..c }),
+            touches: approver_change(&request).is_none() && update_kind(&request, download.as_deref()) != Some(true) && touches_approvers(&request),
             key,
             title,
             target,
@@ -960,8 +985,14 @@ mod tests {
         };
         let change = approver_change(&request).unwrap();
         assert!(change.add && change.name == "laptop" && change.code == "abab abab abab abab");
-        request.argv[0] = "/tmp/notiq-sudod".into();
-        assert_eq!(approver_change(&request), None);
+        request.argv.push("extra".into());
+        assert!(approver_change(&request).is_none() && touches_approvers(&request));
+        request.argv = vec!["/usr/bin/env".into(), HELPER.into(), "approvers".into(), "add".into()];
+        assert!(approver_change(&request).is_none() && touches_approvers(&request));
+        request.argv = vec!["/bin/sh".into(), "-c".into(), "echo k >>/etc/notiq/approvers".into()];
+        assert!(touches_approvers(&request));
+        request.argv = vec!["/usr/bin/id".into()];
+        assert!(!touches_approvers(&request));
         assert_eq!(devices(&format!("{} laptop\n# x\nnot-a-key\n", "ab".repeat(32)), &"ab".repeat(32)).len(), 1);
     }
 

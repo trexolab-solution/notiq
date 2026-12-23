@@ -52,6 +52,7 @@ export function SudoDevices({ path, code }: { path: string; code: string }) {
           </button>
         </>
       )}
+      {devices && <p className="m-0 mt-1 text-[var(--color-text-muted)]">Read through the server's login account, which could show it wrongly.</p>}
       {devices && devices.length > 1 && (
         <p className="m-0 mt-1 text-[var(--color-text-muted)]">
           Removing a lost computer isn't enough if it has your vault: change the server's passwords too.

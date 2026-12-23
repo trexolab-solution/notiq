@@ -48,6 +48,9 @@ mod linux {
                 Some("remove") => false,
                 _ => return Err("approvers add KEY [NAME] | approvers remove KEY".into()),
             };
+            if args.len() > if add { 4 } else { 3 } {
+                return Err("too many words".into());
+            }
             let key = args.get(2).ok_or("no key")?;
             return change_approvers(Path::new(CONFIG), add, key, args.get(3).map_or("", String::as_str));
         }
@@ -144,8 +147,12 @@ mod linux {
         let mut quiet_since = Instant::now();
         loop {
             // An update put a new program in our place: leave when nothing is under way, the socket starts it.
-            if leaves_when_idle && !daemon.busy() && replaced() {
-                return Ok(());
+            if leaves_when_idle && replaced() {
+                // Nothing new is taken on, so a queue of requests can't keep the old program here.
+                daemon.close();
+                if !daemon.busy() {
+                    return Ok(());
+                }
             }
             let stream = match listener.accept() {
                 Ok((stream, _)) => stream,

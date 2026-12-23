@@ -158,7 +158,9 @@ vault), replacing the key derived from the vault. `/etc/notiq/approvers` is read
 be added with `notiq-run`, and one that already approves says yes after comparing its code; computers are removed the
 same way, never the last one. Computers with a different vault are not supported (the server id comes from the vault).
 A lost computer that holds the vault and a saved password can still install itself again: change the server's passwords.
-Never tried on a server; not security reviewed.
+Never tried on a server. After
+its review: an update leaves the approvers alone, the helper takes only the exact form of the change command, and any
+request that names the approvers file or command is warned about. The list shown comes through the login account.
 
 ## 4. In Notiq
 

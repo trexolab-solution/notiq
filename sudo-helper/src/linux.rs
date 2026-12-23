@@ -531,7 +531,8 @@ fn hex_key(line: &str) -> Option<VerifyingKey> {
 
 /// Adds or removes a computer's key, as root. The last one stays: without it nothing could be approved again.
 pub fn change_approvers(dir: &Path, add: bool, key: &str, name: &str) -> Result<(), String> {
-    if hex_key(key).is_none() {
+    // Exactly the form Notiq writes and recognises: no second spelling slips past its warning.
+    if !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) || hex_key(key).is_none() {
         return Err("not a key".into());
     }
     if name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
@@ -539,6 +540,18 @@ pub fn change_approvers(dir: &Path, add: bool, key: &str, name: &str) -> Result<
     }
     let path = dir.join("approvers");
     roots_own(&path)?;
+    // Two changes approved together must not undo one another.
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(dir.join("approvers.lock"))
+        .map_err(|e| format!("couldn't lock the list: {e}"))?;
+    // SAFETY: the file is open; the lock goes when it is closed.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        return Err("couldn't lock the list".into());
+    }
     let old = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines: Vec<String> = old.lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();
     let is_it = |l: &String| l.split_whitespace().next() == Some(key);

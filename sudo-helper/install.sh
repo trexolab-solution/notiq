@@ -91,7 +91,8 @@ put "$libexec/notiq-sudod" 0755 <"$here/notiq-sudod"
 put "$bin/notiq-run" 0755 <"$here/notiq-run"
 echo "$server_id" | put "$config/server_id" 0644
 # A line is a key and, for one added later, that computer's name.
-if ! grep -qE "^$approver( |\$)" "$config/approvers" 2>/dev/null; then
+# An update changes programs only: who may approve is changed by asking for exactly that.
+if [ -z "${NOTIQ_UPDATING:-}" ] && ! grep -qE "^$approver( |\$)" "$config/approvers" 2>/dev/null; then
     { cat "$config/approvers" 2>/dev/null || true; echo "$approver"; } | put "$config/approvers" 0644
 fi
 if [ -n "$watch" ]; then

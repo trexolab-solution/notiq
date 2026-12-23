@@ -161,6 +161,8 @@ fn asked_approved_and_run_as_root() {
     // Another computer's key approves only while it is in the file.
     let other = SigningKey::from_bytes(&[6; 32]);
     let other_hex: String = other.verifying_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    assert!(change_approvers(&helper.dir, true, &other_hex.to_uppercase(), "laptop").is_err());
+    assert!(change_approvers(&helper.dir, true, &format!("+{}", &other_hex[1..]), "laptop").is_err());
     change_approvers(&helper.dir, true, &other_hex, "laptop").unwrap();
     let run = ask(&helper, root, &["id", "-u"]);
     answer_with(&helper, true, &other);

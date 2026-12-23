@@ -46,7 +46,9 @@ export interface SudoAsk {
   /** True: the helper update Notiq asked for. False: something that only looks like it. Null: neither. */
   update: boolean | null;
   /** A change to which computers may approve. */
-  approver: { add: boolean; name: string; code: string } | null;
+  approver: { add: boolean; name: string; code: string; this: boolean } | null;
+  /** It may change who approves, though not in the words Notiq uses. */
+  touches: boolean;
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });
