@@ -111,17 +111,19 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   );
 
   /** Set up and uninstall are the same window: the button, and the way by hand folded under it. */
-  const onServer = (remove: boolean) => setup.download ? (
-    <>
+  const onServer = (remove: boolean) => {
+    const note = !remove && <p className={muted}>Experimental: try it on a test server first.</p>;
+    if (!setup.download) return <DialogBody>{byHand(remove ? null : setup.install, remove)}{note}</DialogBody>;
+    return (
       <SudoInstall remove={remove} path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
-                   onBusy={setWorking} onInstalled={() => { if (remove) read(); else void change(true); }} />
-      <div className="mt-3">
+                   onBusy={setWorking} onCancel={close} onInstalled={() => { if (remove) read(); else void change(true); }}>
         <SudoDisclosure title={remove ? "Uninstall by hand instead" : "Install by hand instead"}>
           {byHand(remove ? setup.removal : setup.download, remove)}
         </SudoDisclosure>
-      </div>
-    </>
-  ) : byHand(remove ? null : setup.install, remove);
+        {note}
+      </SudoInstall>
+    );
+  };
 
   return (
     <Section title="Approve root commands" aside={
@@ -188,12 +190,10 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       {popup && (
         <Dialog title={{ setup: "Set up the server", remove: "Uninstall the helper", history: "History", computers: "Computers that can approve" }[popup]}
                 size={popup === "history" ? "lg" : "md"} onClose={close} dismissable={!working} closeOnBackdrop={false}>
-          <DialogBody>
-            {popup === "setup" && <>{onServer(false)}<p className={`${muted} mt-2`}>Experimental: try it on a test server first.</p></>}
-            {popup === "remove" && onServer(true)}
-            {popup === "history" && <SudoHistory records={history} />}
-            {popup === "computers" && <SudoDevices path={path} code={setup.code} />}
-          </DialogBody>
+          {popup === "setup" && onServer(false)}
+          {popup === "remove" && onServer(true)}
+          {popup === "history" && <DialogBody><SudoHistory records={history} /></DialogBody>}
+          {popup === "computers" && <DialogBody><SudoDevices path={path} code={setup.code} /></DialogBody>}
         </Dialog>
       )}
     </Section>

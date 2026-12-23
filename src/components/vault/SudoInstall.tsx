@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { PasswordInput } from "../ui/PasswordInput";
+import { DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { sudoInstall, sudoRemove } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
 
 /** Puts the helper on the server from here, over the entry's own login, or takes it off again. Only where this build
  *  knows the helper's checksum. */
-export function SudoInstall({ path, login, passwordSaved, remove = false, onSavePassword, onInstalled, onBusy }: {
+export function SudoInstall({ path, login, passwordSaved, remove = false, onSavePassword, onInstalled, onBusy, onCancel, children }: {
   path: string; login: string; passwordSaved: boolean; remove?: boolean; onSavePassword: (password: string) => void; onInstalled: () => void; onBusy?: (busy: boolean) => void;
+  onCancel?: () => void; children?: React.ReactNode;
 }) {
   const [password, setPassword] = useState("");
   const [keep, setKeep] = useState(true);
@@ -45,7 +47,9 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
 
   const asks = !root && !passwordSaved;
   return (
-    <div className="flex flex-col gap-2 text-xs">
+    <>
+    <DialogBody>
+    <div className="flex flex-col gap-3 text-xs">
       {remove ? (
         <p className="m-0 text-[var(--color-text-muted)]">
           Takes the helper and its list of computers off this server. No computer can approve its root commands after this, and this entry's history is cleared.
@@ -74,22 +78,25 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
           <PasswordInput autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)} />
         </label>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={!ready} onClick={() => void install()}
-                className={`cursor-pointer rounded-md border-0 ${remove ? "bg-[var(--color-danger,#dc2626)]" : "bg-[var(--color-accent)]"} px-3 py-1.5 font-medium text-white disabled:cursor-default disabled:opacity-50`}>
-          {remove
-            ? busy ? "Removing…" : hello ? "Remove with Windows Hello" : "Remove from server"
-            : busy ? "Installing…" : hello ? "Install with Windows Hello" : "Install on server"}
-        </button>
-        {helloOn && (
-          <button type="button" onClick={() => { setTyping(!typing); setMaster(""); }}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[var(--color-accent)] underline">
-            {typing ? "Use Windows Hello" : "Use master password"}
-          </button>
-        )}
-      </div>
       {failed && <pre role="alert" className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-danger,#dc2626)]">{failed}</pre>}
       {result && <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap text-[var(--color-text-muted)]">{result}</pre>}
+      {children}
     </div>
+    </DialogBody>
+    <DialogFooter divided start={helloOn && (
+      <button type="button" onClick={() => { setTyping(!typing); setMaster(""); }}
+              className="cursor-pointer border-0 bg-transparent p-0 text-xs text-[var(--color-accent)] underline">
+        {typing ? "Use Windows Hello" : "Use master password"}
+      </button>
+    )}>
+      <DialogButton cancel disabled={busy} onClick={onCancel}>{result ? "Close" : "Cancel"}</DialogButton>
+      <DialogButton variant={remove ? "danger" : "primary"} disabled={!ready} loading={busy}
+                    loadingText={remove ? "Removing…" : "Installing…"} onClick={() => void install()}>
+        {remove
+          ? hello ? "Remove with Windows Hello" : "Remove from server"
+          : hello ? "Install with Windows Hello" : "Install on server"}
+      </DialogButton>
+    </DialogFooter>
+    </>
   );
 }
