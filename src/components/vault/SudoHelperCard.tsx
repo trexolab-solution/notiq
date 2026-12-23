@@ -163,7 +163,7 @@ export function SudoHelperCard({ path }: { path: string }) {
           )}
           </>
         )}
-        <p className="m-0 mt-1 text-[var(--color-text-muted)]">Not security reviewed yet: try it on a test server first.</p>
+        <p className="m-0 mt-1 text-[var(--color-text-muted)]">Experimental: try it on a test server first.</p>
       </details>
     </Section>
   );
