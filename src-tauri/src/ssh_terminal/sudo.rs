@@ -13,7 +13,7 @@ use hkdf::Hkdf;
 use notiq_sudo::protocol::{FromClient, ToClient};
 use notiq_sudo::{sign, Request};
 use serde::Serialize;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -88,7 +88,7 @@ fn listing(text: &str) -> String {
 fn runs_a_script(argv: &[String]) -> bool {
     argv.iter().any(|a| {
         let name = a.rsplit('/').next().unwrap_or(a).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-        matches!(name, "sh" | "bash" | "dash" | "zsh" | "fish" | "ksh" | "python" | "perl" | "ruby" | "node" | "php" | "awk")
+        matches!(name, "sh" | "bash" | "dash" | "zsh" | "fish" | "ksh" | "python" | "perl" | "ruby" | "node" | "nodejs" | "php" | "awk" | "gawk" | "mawk" | "nawk" | "lua" | "tclsh" | "expect")
     })
 }
 
@@ -103,6 +103,7 @@ fn record(app: &AppHandle, entry: &str, request: &Request, decision: &str) {
         folder: shown(&request.cwd),
         user: shown(&request.requester),
         decision: decision.to_string(),
+        script: request.script.as_ref().map(|s| listing(&s.text)),
     };
     if let Err(e) = sudo_log::add(&dir, &derive(vault_key.as_ref(), b"command log"), &line) {
         eprintln!("[sudo] couldn't write the log: {e}");
@@ -204,7 +205,7 @@ impl Hub {
             if request.server_id != server || request.check().is_err() {
                 continue;
             }
-            let key = format!("{entry}:{}", hex(&request.nonce));
+            let key = key_of(entry, &request);
             keep.push(key.clone());
             if inner.answered.contains(&key) || inner.waiting.contains_key(&key) {
                 continue;
@@ -231,6 +232,12 @@ impl Hub {
         inner.answered.insert(key.to_string());
         Some((w.entry, w.request, w.answers))
     }
+}
+
+/// Names a request by everything that gets signed. Whoever relays requests can send another under the same nonce:
+/// it must be a new question, never take the place of the one being answered.
+fn key_of(entry: &str, request: &Request) -> String {
+    format!("{entry}:{}", hex(&Sha256::digest(request.signed_bytes())))
 }
 
 /// Reads what the helper says and writes the answers, until either side ends.
@@ -276,6 +283,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
                     Ok(ToClient::Answered { refused: Some(why), .. }) => {
                         return Err(format!("The server refused the approval: {why}"));
                     }
+                    Ok(ToClient::Refused { why }) => return Err(why),
                     Ok(_) => {}
                     Err(_) => return Err("The helper on the server is a different version from this Notiq. Copy the new one there and run install.sh again.".into()),
                 }
@@ -534,6 +542,7 @@ mod tests {
     impl System for Fake {
         fn now(&self) -> u64 { 1000 }
         fn nonce(&self) -> Result<[u8; 32], String> { Ok([3; 32]) }
+        fn may_watch(&self, _uid: u32) -> bool { true }
         fn prepare(&self, _uid: u32, _cwd: &str, argv: Vec<String>) -> Result<(Vec<String>, Option<notiq_sudo::request::Script>), String> { Ok((argv, None)) }
         fn run(&self, request: &Request, _output: &mut dyn FnMut(ToClient) -> bool) -> Result<i32, String> {
             self.ran.lock().unwrap().push(request.argv.clone());
@@ -679,5 +688,17 @@ mod tests {
         hub.grant("entry", asked(0, "a"));
         hub.inner().grants[0].until = Instant::now() - Duration::from_secs(1);
         assert!(hub.set("entry", "s", vec![asked(21, "a")], &answers).0, "out of time");
+    }
+
+    #[test]
+    fn another_request_under_the_same_nonce_is_another_question() {
+        let mut request = Request {
+            version: notiq_sudo::request::VERSION, server_id: "s".into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            requester: "a".into(), reason: "why".into(), run_as: "root".into(), cwd: "/".into(),
+            argv: vec!["/bin/true".into()], stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
+        };
+        let harmless = key_of("e", &request);
+        request.argv = vec!["/bin/rm".into()];
+        assert_ne!(harmless, key_of("e", &request));
     }
 }

@@ -50,6 +50,7 @@ export interface SudoRecord {
   folder: string;
   user: string;
   decision: "approved" | "denied" | "automatic";
+  script: string | null;
 }
 
 export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history", { path });

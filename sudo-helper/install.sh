@@ -1,8 +1,11 @@
 #!/bin/sh
 # Installs (or removes) the Notiq root helper on a Linux server with systemd.
 #
-#   sudo sh install.sh --server-id ID --approver KEY --allow USER [--allow USER…]
+#   sudo sh install.sh --server-id ID --approver KEY --allow USER [--allow USER…] [--watch USER]
 #   sudo sh install.sh --remove
+#
+# --allow lets a user ask. --watch names the one user that may see what is asked and pass the answers on: the account
+# Notiq logs in as. Without it that is the first --allow of the first install.
 #
 # Notiq shows the line with ID and KEY filled in. Run it from the provider's web console or a root login, not from the
 # account an AI agent uses: whoever controls that account could watch the password or swap the programs.
@@ -16,7 +19,7 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 hex() { [ "${#1}" -eq "$2" ] && case "$1" in *[!0-9a-f]*) false ;; *) true ;; esac; }
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-root='' server_id='' approver='' allow='' remove=''
+root='' server_id='' approver='' allow='' watch='' remove=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --server-id) server_id=${2:?}; shift 2 ;;
@@ -24,6 +27,9 @@ while [ $# -gt 0 ]; do
         --allow)
             case "${2:?}" in -* | *[!a-z0-9_-]*) die "not a user name: $2" ;; esac
             allow="$allow $2"; shift 2 ;;
+        --watch)
+            case "${2:?}" in -* | *[!a-z0-9_-]*) die "not a user name: $2" ;; esac
+            watch=$2; shift 2 ;;
         --root) root=${2:?}; shift 2 ;;
         --remove) remove=yes; shift ;;
         *) die "unknown option $1" ;;
@@ -71,7 +77,7 @@ if real; then
             item=$(dirname -- "$item")
         done
     done
-    for user in $allow; do id "$user" >/dev/null 2>&1 || die "there is no user $user"; done
+    for user in $allow $watch; do id "$user" >/dev/null 2>&1 || die "there is no user $user"; done
 fi
 # One server has one id: another one means it was set up from another entry or vault.
 if [ -f "$config/server_id" ] && [ "$(cat "$config/server_id")" != "$server_id" ]; then
@@ -83,8 +89,14 @@ install -m 0755 "$here/notiq-sudod" "$libexec/notiq-sudod"
 install -m 0755 "$here/notiq-run" "$bin/notiq-run"
 echo "$server_id" >"$config/server_id"
 grep -qx "$approver" "$config/approvers" 2>/dev/null || echo "$approver" >>"$config/approvers"
+if [ -n "$watch" ]; then
+    echo "$watch" >"$config/watchers"
+elif [ ! -s "$config/watchers" ]; then
+    set -- $allow
+    echo "$1" >"$config/watchers"
+fi
 chmod 0755 "$config"
-chmod 0644 "$config/server_id" "$config/approvers"
+chmod 0644 "$config/server_id" "$config/approvers" "$config/watchers"
 
 cat >"$units/notiq-sudod.socket" <<'UNIT'
 [Unit]
@@ -118,7 +130,7 @@ if ! real; then
 fi
 
 groupadd -f --system notiq
-for user in $allow; do
+for user in $allow $watch; do
     usermod -aG notiq "$user"
     # The approvals protect nothing if the user can become root without them.
     for group in $(id -nG "$user"); do

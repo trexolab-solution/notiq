@@ -26,7 +26,13 @@ pub struct Record {
     pub user: String,
     /// "approved", "denied" or "automatic".
     pub decision: String,
+    /// The script that was shown, when there was one.
+    #[serde(default)]
+    pub script: Option<String>,
 }
+
+/// Two decisions at once must not lose a line.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn seal(key: &[u8; 32], record: &Record) -> Option<String> {
     let mut nonce = [0u8; NONCE];
@@ -50,6 +56,7 @@ fn open(key: &[u8; 32], line: &str) -> Option<Record> {
 }
 
 pub fn add(dir: &Path, key: &[u8; 32], record: &Record) -> Result<(), String> {
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join(FILE);
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let mut lines: Vec<&str> = old.lines().collect();
@@ -76,7 +83,7 @@ mod tests {
         let _ = std::fs::remove_file(dir.join(FILE));
         let record = |n: usize| Record {
             at: n as u64, entry: "e".into(), command: format!("/bin/secret-{n}"), folder: "/".into(),
-            user: "a".into(), decision: "approved".into(),
+            user: "a".into(), decision: "approved".into(), script: None,
         };
         for n in 0..KEEP + 2 {
             add(&dir, &[1; 32], &record(n)).unwrap();

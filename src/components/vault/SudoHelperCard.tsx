@@ -74,6 +74,12 @@ export function SudoHelperCard({ path }: { path: string }) {
             {history.map((r, i) => (
               <li key={`${r.at}-${i}`} className="border-t border-[var(--color-border)] py-1 first:border-t-0">
                 <code className="break-all font-mono">{r.command}</code>
+                {r.script && (
+                  <details>
+                    <summary className="cursor-pointer text-[var(--color-text-muted)]">Script</summary>
+                    <pre className="m-0 mt-1 overflow-auto whitespace-pre-wrap break-all font-mono [direction:ltr] [unicode-bidi:bidi-override]">{r.script}</pre>
+                  </details>
+                )}
                 <div className="text-[var(--color-text-muted)]">
                   <span className={r.decision === "denied" ? "text-[var(--color-danger,#dc2626)]" : ""}>{r.decision}</span>
                   {" · "}{r.user} in {r.folder} · {new Date(r.at * 1000).toLocaleString()}

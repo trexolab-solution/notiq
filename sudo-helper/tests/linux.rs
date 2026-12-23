@@ -170,6 +170,24 @@ fn asked_approved_and_run_as_root() {
         assert_eq!((done.status.code(), text(&done).0.as_str()), (Some(0), "shown a\n"), "{argv:?} {}", text(&done).1);
     }
 
+    // Text that would be read otherwise than shown, and #! lines that bring in a second file.
+    for text in [
+        "#!/bin/sh /tmp/other.sh\necho\n",
+        "#!/usr/bin/env /tmp/other\necho\n",
+        "#!/usr/bin/cat\necho\n",
+        "#!/usr/bin/python3\n# coding: raw_unicode_escape\nprint()\n",
+        "#!/bin/sh\necho a\recho b\n",
+    ] {
+        write(text, 0o777);
+        let done = ask(&helper, root, &[mine.to_str().unwrap()]).wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(126), "{text:?}");
+        assert!(!self::text(&done).1.contains("nobody answered"), "{text:?} was asked about");
+    }
+
+    // A terminal is not a file to read commands from.
+    let done = ask(&helper, root, &["sh", "/dev/tty"]).wait_with_output().unwrap();
+    assert!(done.status.code() == Some(126) && !text(&done).1.contains("nobody answered"));
+
     // Someone else's script is never asked about, nor one that is only a link to it.
     let shadow = helper.dir.join("link.sh");
     std::os::unix::fs::symlink("/etc/shadow", &shadow).unwrap();

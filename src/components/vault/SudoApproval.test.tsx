@@ -34,8 +34,15 @@ describe("SudoApproval", () => {
     expect(document.body.textContent).toContain("There is more below");
     expect(button("Run as root").disabled).toBe(true);
     const pre = document.querySelector("pre") as HTMLElement;
-    pre.scrollTop = 900;
-    await act(async () => { pre.dispatchEvent(new Event("scroll", { bubbles: true })); });
+    Object.defineProperty(pre, "clientHeight", { value: 300 });
+    const scroll = async (to: number) => {
+      pre.scrollTop = to;
+      await act(async () => { pre.dispatchEvent(new Event("scroll", { bubbles: true })); });
+    };
+    // Jumping to the end skips the middle.
+    await scroll(600);
+    expect(button("Run as root").disabled).toBe(true);
+    for (const to of [0, 300, 600]) await scroll(to);
     expect(button("Run as root").disabled).toBe(false);
     height.mockRestore();
     await act(async () => { root.unmount(); });

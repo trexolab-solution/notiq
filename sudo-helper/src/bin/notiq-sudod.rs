@@ -111,8 +111,8 @@ mod linux {
     }
 
     fn serve(socket: Option<&str>, config: &Path) -> Result<(), String> {
-        let (server_id, approvers) = load_config(config)?;
-        let daemon = Arc::new(Daemon::new(Machine, server_id, approvers));
+        let (server_id, approvers, watchers) = load_config(config)?;
+        let daemon = Arc::new(Daemon::new(Machine { watchers }, server_id, approvers));
         let (listener, leaves_when_idle) = match socket {
             Some(path) => {
                 let _ = std::fs::remove_file(path);

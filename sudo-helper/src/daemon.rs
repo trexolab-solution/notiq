@@ -34,6 +34,8 @@ pub trait System: Send + Sync {
         request: &Request,
         output: &mut dyn FnMut(ToClient) -> bool,
     ) -> Result<i32, String>;
+    /// Whether this user may see what waits, scripts and all, and answer it.
+    fn may_watch(&self, uid: u32) -> bool;
     /// The name a user id has here, if any.
     fn user_name(&self, _uid: u32) -> String {
         String::new()
@@ -93,7 +95,11 @@ impl<S: System> Daemon<S> {
     pub fn serve(&self, uid: u32, mut input: impl BufRead + Send, mut output: impl Write + Send) {
         match receive(&mut input) {
             Some(FromClient::Run { cwd, argv, reason }) => self.submit(uid, cwd, argv, reason, &mut output),
-            Some(FromClient::Watch) => self.watch(input, output),
+            Some(FromClient::Watch) if self.system.may_watch(uid) => self.watch(input, output),
+            Some(FromClient::Watch) => {
+                let why = "This account may not approve here. Run install.sh again with --watch and the user Notiq logs in as.".to_string();
+                send(&mut output, &ToClient::Refused { why });
+            }
             _ => {
                 let why = "not understood".to_string();
                 send(&mut output, &ToClient::Refused { why });
@@ -285,6 +291,9 @@ mod tests {
     }
 
     impl System for Fake {
+        fn may_watch(&self, uid: u32) -> bool {
+            uid != 7
+        }
         fn now(&self) -> u64 {
             1000
         }
@@ -455,6 +464,9 @@ mod tests {
         assert!(refused(line(&bad)).contains("others can change"));
         assert!(refused(b"{\"op\":\"run\"}\n".to_vec()).contains("not understood"));
         assert!(refused(vec![b'a'; MAX_LINE as usize + 10]).contains("not understood"));
+        let mut out = Vec::new();
+        daemon.serve(7, Cursor::new(line(&FromClient::Watch)), &mut out);
+        assert!(String::from_utf8(out).unwrap().contains("may not approve"));
         // A requester can't hand in its own answer.
         let own = FromClient::Approve {
             id: 1,

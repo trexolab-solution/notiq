@@ -120,10 +120,13 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
     .replace(/ {40,}/g, (run) => ` [${run.length} spaces] `);
   const lines = text.split("\n").length;
   const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
+  // How far it has been read through without a gap: a jump to the end skips the middle.
+  const reached = useRef(0);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     setMore(el.scrollHeight - el.clientHeight > 2);
+    reached.current = el.scrollTop + el.clientHeight;
     onSeen?.(atEnd(el));
     // A smaller window can hide an end that was in view.
     const resized = () => { setMore(el.scrollHeight - el.clientHeight > 2); if (!atEnd(el)) onSeen?.(false); };
@@ -134,11 +137,16 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
     <div>
       <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `${label} (${lines} lines)` : label}</div>
       <pre ref={box} tabIndex={0} aria-label={label} data-testid="ssh-run-command"
-           onScroll={(e) => { if (atEnd(e.currentTarget)) onSeen?.(true); }}
-           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text">{text}</pre>
+           onScroll={(e) => {
+             const el = e.currentTarget;
+             if (el.scrollTop > reached.current + 2) return;
+             reached.current = Math.max(reached.current, el.scrollTop + el.clientHeight);
+             if (el.scrollHeight - reached.current <= 2) onSeen?.(true);
+           }}
+           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text [direction:ltr] [unicode-bidi:bidi-override]">{text}</pre>
       {more && (
         <p data-testid="ssh-run-more" className="m-0 mt-1 text-xs font-medium text-[var(--color-warning)]">
-          There is more below. Scroll to the end of the {label.toLowerCase()} to run it.
+          There is more below. Scroll through to the end of the {label.toLowerCase()} to run it.
         </p>
       )}
       {/[^\t\n -~]/.test(command) && (

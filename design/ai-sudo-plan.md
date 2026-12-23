@@ -132,7 +132,13 @@ Built (phase 3, part 1), narrower than above: only the script being run is copie
 the first argument of a shell or interpreter, is owned by the requester, is text and at most 16 KB. Its text travels
 in the signed request (protocol version 3), so Notiq signs what it showed, and the helper runs that text from a
 folder only root can enter. `$0` names the copy. Other user-owned files are still refused: a command such as `chown`
-would otherwise act on a copy and report success. No security review of this part yet.
+would otherwise act on a copy and report success.
+
+Its security review found, and these now hold: a request is named in Notiq by all its signed bytes; a `#!` line may
+only name an interpreter, `env` and an interpreter, or a shell with `-e`/`-u`/`-x`; scripts naming another encoding are
+refused; of the devices only null, zero, random and urandom pass; only root and the user in `/etc/notiq/watchers`
+(`--watch`, by default the first `--allow`) see or answer requests; a long text has to be scrolled through, not
+jumped. These fixes have not been reviewed again.
 
 ## 4. In Notiq
 

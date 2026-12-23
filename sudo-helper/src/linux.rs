@@ -137,8 +137,8 @@ fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
     let path = cwd.join(value);
     match path.metadata() {
         Ok(m) if m.is_dir() => stays_put(&path),
-        // /dev/null and its like.
-        Ok(m) if m.file_type().is_char_device() && path.starts_with("/dev") => stays_put(&path),
+        // Only these: a terminal under /dev is a character device too, and its owner types what is read from it.
+        Ok(m) if m.file_type().is_char_device() && HARMLESS.iter().any(|d| path.canonicalize().is_ok_and(|p| p == Path::new(d))) => stays_put(&path),
         // Files, and also pipes and the rest: what comes out of them must be root's choice.
         Ok(_) => roots_own(&path),
         // A link to nothing: whoever can create its target decides what it means.
@@ -158,6 +158,28 @@ fn check_path(cwd: &Path, value: &str) -> Result<(), String> {
         }
         Err(_) => Ok(()),
     }
+}
+
+const HARMLESS: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
+
+/// Refuses text an interpreter could read differently from how it is shown: Python (and others) decode a file by the
+/// encoding its first lines name, and a lone carriage return ends a line for some of them.
+fn reads_as_shown(text: &str) -> Result<(), &'static str> {
+    if text.replace("\r\n", "\n").contains('\r') {
+        return Err("has a carriage return inside a line");
+    }
+    for line in text.trim_start_matches('\u{feff}').split('\n').take(2) {
+        let line = line.trim_start();
+        let Some(at) = line.find("coding").filter(|_| line.starts_with('#')) else { continue };
+        for (at, _) in line[at..].match_indices("coding").map(|(i, w)| (i + at, w)) {
+            let Some(value) = line[at + 6..].strip_prefix([':', '=']) else { continue };
+            let name: String = value.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+            if !matches!(name.to_ascii_lowercase().as_str(), "utf-8" | "utf8") {
+                return Err("names an encoding other than UTF-8");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Where the copies of scripts live while they run. Each in a folder of its own that only root can enter.
@@ -188,7 +210,9 @@ fn read_script(path: &Path, uid: u32) -> Result<String, String> {
     if bytes.len() > MAX_SCRIPT {
         return Err(why("is too long to be shown (16 KB at most)"));
     }
-    String::from_utf8(bytes).ok().filter(|t| !t.contains('\0')).ok_or_else(|| why("isn't text"))
+    let text = String::from_utf8(bytes).ok().filter(|t| !t.contains('\0')).ok_or_else(|| why("isn't text"))?;
+    reads_as_shown(&text).map_err(why)?;
+    Ok(text)
 }
 
 /// The interpreter a script's first line names, and the one argument it may give it, as the kernel reads them.
@@ -198,8 +222,22 @@ fn shebang(text: &str) -> Result<(&str, Option<&str>), String> {
     if !program.starts_with('/') {
         return Err("the #! line needs a full path".into());
     }
+    let option = Some(rest.trim()).filter(|r| !r.is_empty());
+    // Anything else on the line could name a second file that runs and was never shown.
+    let name = Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let fine = match option {
+        None => is_interpreter(Path::new(program)),
+        Some(o) if name == "env" => !o.contains(['/', ' ', '\t', '=']) && !o.starts_with('-') && is_interpreter(Path::new(o)),
+        Some(o) => {
+            matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh")
+                && o.strip_prefix('-').is_some_and(|f| !f.is_empty() && f.chars().all(|c| "eux".contains(c)))
+        }
+    };
+    if !fine {
+        return Err("the #! line may name an interpreter, env and an interpreter, or a shell with -e, -u or -x".into());
+    }
     roots_own(Path::new(program))?;
-    Ok((program, Some(rest.trim()).filter(|r| !r.is_empty())))
+    Ok((program, option))
 }
 
 /// Everything but the script's own file, which is read, not trusted.
@@ -250,9 +288,16 @@ impl Drop for Copy {
     }
 }
 
-pub struct Machine;
+pub struct Machine {
+    /// Who, besides root, may see what is waiting and answer it.
+    pub watchers: Vec<String>,
+}
 
 impl System for Machine {
+    fn may_watch(&self, uid: u32) -> bool {
+        uid == 0 || self.watchers.contains(&self.user_name(uid))
+    }
+
     fn now(&self) -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -438,7 +483,7 @@ fn hex_key(line: &str) -> Option<VerifyingKey> {
 }
 
 /// The server's id and who may approve, from files only root can write.
-pub fn load_config(dir: &Path) -> Result<(String, Vec<VerifyingKey>), String> {
+pub fn load_config(dir: &Path) -> Result<(String, Vec<VerifyingKey>, Vec<String>), String> {
     let read = |name: &str| {
         let path = dir.join(name);
         roots_own(&path)?;
@@ -454,5 +499,8 @@ pub fn load_config(dir: &Path) -> Result<(String, Vec<VerifyingKey>), String> {
     if server_id.is_empty() || approvers.is_empty() {
         return Err("no server id or no approver".into());
     }
-    Ok((server_id, approvers))
+    // Without the file only root may watch.
+    let watchers = if dir.join("watchers").exists() { read("watchers")? } else { String::new() };
+    let watchers = watchers.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+    Ok((server_id, approvers, watchers))
 }
