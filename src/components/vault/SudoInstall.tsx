@@ -25,8 +25,8 @@ export function SudoInstall({ path, login, passwordSaved, onSavePassword, onInst
     setResult("");
     try {
       setResult(await sudoInstall(path, password, master, hello));
-      // Only now: sudo took it.
-      if (keep && password && !root) onSavePassword(password);
+      // Only into an entry that has none: a saved one (perhaps the login's) is never replaced by what was typed here.
+      if (keep && password && !root && !passwordSaved) onSavePassword(password);
       setPassword("");
       setMaster("");
       onInstalled();

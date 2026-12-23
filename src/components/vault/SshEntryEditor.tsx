@@ -176,6 +176,13 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
   };
   const setField = (key: string, value: string) => patch({ [key]: value });
   const setFiles = (next: KeyFile[]) => setField("keyFiles", serializeKeyFiles(next));
+  /** Written to the vault at once, unless that would also save edits the person hasn't saved yet. */
+  const keepSudoPassword = (password: string) => {
+    const dirty = useAppStore.getState().tabs.find((t) => t.id === tab.id)?.isDirty;
+    setField("password", password);
+    if (dirty) toast.success("Password added to the entry. Save it with Ctrl+S.");
+    else void useAppStore.getState().saveTabToFile(tab.id);
+  };
 
   const key = analyzeKey(f.privateKey ?? "");
   const priv = useKeyFacts(f.privateKey ?? "");
@@ -446,7 +453,7 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
 
         </Section>
         <SshTerminalCard key={tab.filePath} tab={tab} />
-        {tab.filePath && <SudoHelperCard key={`sudo-${tab.filePath}`} path={tab.filePath} onSavePassword={(p) => setField("password", p)} />}
+        {tab.filePath && <SudoHelperCard key={`sudo-${tab.filePath}`} path={tab.filePath} onSavePassword={keepSudoPassword} />}
           </>) },
           { id: "signin", label: "Sign in", content: (<>
         <Section title="Sign in"

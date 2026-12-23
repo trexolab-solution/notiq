@@ -39,6 +39,16 @@ describe("SudoInstall", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("never replaces a saved password with a typed one", async () => {
+    const saved = vi.fn();
+    const root = await render(true, saved);
+    await type("another-made-up", "off");
+    await type("master-made-up", "current-password");
+    await act(async () => { button().click(); });
+    expect(saved).not.toHaveBeenCalled();
+    await act(async () => { root.unmount(); });
+  });
+
   it("asks for a missing password and keeps it in the entry unless unticked", async () => {
     for (const keep of [true, false]) {
       const saved = vi.fn();

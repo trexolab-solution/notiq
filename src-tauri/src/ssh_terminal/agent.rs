@@ -2,6 +2,8 @@
 //! Every command is asked about, unless the person ticked "run without asking" for that server (until the vault
 //! locks or Notiq quits).
 
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use russh::ChannelMsg;
@@ -21,13 +23,23 @@ const OFF: &str = "AI agents are turned off in Notiq (Settings, terminal access)
 
 const ROOT_FOR: u64 = 300;
 
-/// One word for the server's shell, whatever it holds.
+/// One word for the server's shell, whatever it holds. Quotes and backslashes stand outside the quotes: fish reads
+/// a backslash inside them as an escape, sh doesn't, and both read this the same.
 fn quoted(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
+    let mut out = String::from("'");
+    for c in word.chars() {
+        match c {
+            '\'' => out.push_str(r"'\''"),
+            '\\' => out.push_str(r"'\\'"),
+            _ => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// The line that asks the helper. Everything the agent gave is quoted, so the login itself runs nothing but this.
-fn root_line(argv: &[String], reason: &str) -> Result<String, String> {
+fn root_line(argv: &[String], reason: &str, seconds: u64) -> Result<String, String> {
     if argv.first().is_none_or(|p| p.trim().is_empty() || p.starts_with('-')) {
         return Err("The program is missing.".into());
     }
@@ -35,7 +47,9 @@ fn root_line(argv: &[String], reason: &str) -> Result<String, String> {
     // Checked as one text: an empty argument is fine, hidden characters and great length are not.
     check_command(&argv.join(" "))?;
     let words: Vec<String> = argv.iter().map(|a| quoted(a)).collect();
-    Ok(format!("cd / && notiq-run --reason {} -- {}", quoted(reason), words.join(" ")))
+    // Full paths, not the login's PATH. `timeout` ends only the asking: a request nobody answered in time is taken
+    // back, so nobody approves what the agent was told had stopped.
+    Ok(format!("cd / && /usr/bin/timeout {seconds} /usr/local/bin/notiq-run --reason {} -- {}", quoted(reason), words.join(" ")))
 }
 
 /// What the person reads must be what runs: nothing invisible, nothing that reorders the text.
@@ -123,19 +137,39 @@ async fn run(app: &AppHandle, server: &str, command: &str, reason: &str, timeout
     let on = || entry(app, server).as_deref() == Some(id.as_str());
     let ended = app.state::<SshTerminalState>().end.subscribe();
     let upstream = super::allow_and_sign_in(app, Kind::Run, server, &id, Some((command, reason)), program, &on).await?;
-    execute(upstream, command, timeout.unwrap_or(RUN_FOR), ended).await
+    execute(upstream, command, timeout.unwrap_or(RUN_FOR).clamp(1, RUN_AT_MOST), ended).await
+}
+
+/// Servers with a root request from an agent in flight: one question at a time for each.
+static ASKING_ROOT: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+struct OneAtATime(String);
+
+impl OneAtATime {
+    fn take(id: &str) -> Result<Self, String> {
+        let new = ASKING_ROOT.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+        new.then(|| OneAtATime(id.to_string())).ok_or_else(|| "A root request for this server is still open. Wait for its answer.".into())
+    }
+}
+
+impl Drop for OneAtATime {
+    fn drop(&mut self) {
+        ASKING_ROOT.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
 }
 
 /// Asked about once, by the helper's own question, which shows the program and takes the master password or Windows
 /// Hello. So only where Notiq is watching for that question; the sign-in itself runs nothing else.
 async fn run_as_root(app: &AppHandle, server: &str, argv: &[String], reason: &str, timeout: Option<u64>) -> Result<String, String> {
-    let command = root_line(argv, reason)?;
+    let seconds = timeout.unwrap_or(ROOT_FOR).clamp(1, RUN_AT_MOST);
+    let command = root_line(argv, reason, seconds)?;
     open_settings(app)?;
     let id = entry(app, server).ok_or_else(|| format!("No server called \"{server}\". Use a name from list_servers."))?;
     let state = app.state::<SshTerminalState>();
     if !state.sudo.watching(&id) {
         return Err("Notiq isn't watching this server for root commands. Ask the user to open its entry, Connection, \"Approve root commands\", and turn it on (installing the helper first if needed).".into());
     }
+    let _one = OneAtATime::take(&id)?;
     let ended = state.end.subscribe();
     let vault = app.state::<VaultState>();
     let known = super::KnownHosts::new(super::data_dir(app)?.join("ssh_known_hosts.json"));
@@ -147,11 +181,12 @@ async fn run_as_root(app: &AppHandle, server: &str, argv: &[String], reason: &st
         Ok(connect)
     };
     let upstream = super::sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
-    execute(upstream, &command, timeout.unwrap_or(ROOT_FOR), ended).await
+    // A little longer than the server's own limit, so that one speaks first.
+    execute(upstream, &command, seconds + 10, ended).await
 }
 
 async fn execute(upstream: super::relay::Upstream, command: &str, seconds: u64, mut ended: tokio::sync::watch::Receiver<u64>) -> Result<String, String> {
-    let limit = Duration::from_secs(seconds.clamp(1, RUN_AT_MOST));
+    let limit = Duration::from_secs(seconds);
     let (mut out, mut err, mut code) = (Captured::default(), Captured::default(), None);
     let ran = async {
         let mut channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
@@ -200,12 +235,18 @@ mod tests {
     #[test]
     fn a_root_request_hands_the_login_nothing_but_quoted_words() {
         let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(root_line(&argv(&["/bin/echo", "a'; id #", ""]), "it's $(x)").unwrap(),
-                   r#"cd / && notiq-run --reason 'it'\''s $(x)' -- '/bin/echo' 'a'\''; id #' ''"#);
+        assert_eq!(root_line(&argv(&["/bin/echo", "a'; id #", ""]), "it's $(x)", 60).unwrap(),
+                   r#"cd / && /usr/bin/timeout 60 /usr/local/bin/notiq-run --reason 'it'\''s $(x)' -- '/bin/echo' 'a'\''; id #' ''"#);
+        // In fish a backslash before the closing quote would otherwise open the next word up.
+        assert!(root_line(&argv(&["x", "\\", "; id"]), "why", 60).unwrap().ends_with(r#"-- 'x' ''\\'' '; id'"#));
+        let one = OneAtATime::take("e").unwrap();
+        assert!(OneAtATime::take("e").is_err() && OneAtATime::take("f").is_ok());
+        drop(one);
+        assert!(OneAtATime::take("e").is_ok());
         for bad in [argv(&[]), argv(&[" "]), argv(&["-x"]), argv(&["ls", "a\u{202E}b"])] {
-            assert!(root_line(&bad, "why").is_err(), "{bad:?}");
+            assert!(root_line(&bad, "why", 60).is_err(), "{bad:?}");
         }
-        assert!(root_line(&argv(&["ls"]), " ").is_err());
+        assert!(root_line(&argv(&["ls"]), " ", 60).is_err());
     }
 
     #[test]
