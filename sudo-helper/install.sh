@@ -70,10 +70,21 @@ if [ "$2" = add ]; then
         echo "$begin"
         cat <<'NOTE'
 ## Root commands (Notiq)
-Do not use sudo here and never ask for a password. For anything that needs root, run:
-    cd / && notiq-run --reason "why, in simple words" -- /full/path/program arguments
-For pipes or several commands: cd / && notiq-run --reason "..." -- /bin/sh -c '...'
-The user approves or denies it on their own computer; wait up to 2 minutes. Exit code 126 means refused: do not retry.
+
+`sudo` is not for you here. Never ask for, type or look for a password.
+To run something as root, ask the user through `notiq-run`:
+
+```bash
+cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/apt-get install -y nginx
+```
+
+- Ask only when root is really needed. One task per request.
+- Run from `/`, with full paths. Files you name must be changeable by root only, not files in a home folder.
+- The command gets no input: use non-interactive flags such as `-y`.
+- Call the program directly. Use `/bin/sh -c '...'` only for pipes or several steps.
+- Wait for the answer (up to 2 minutes).
+- Exit code 126: not approved. Do not retry or find another way; tell the user.
+- Exit code 125: Notiq's helper can't be reached. Tell the user.
 NOTE
         echo "$end"
     } >>"$new"
