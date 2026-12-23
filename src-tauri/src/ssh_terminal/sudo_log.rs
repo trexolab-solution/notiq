@@ -73,6 +73,15 @@ pub fn add(dir: &Path, key: &[u8; 32], record: &Record) -> Result<(), String> {
     crate::vault::atomic_write(&path, format!("{}\n", lines[from..].join("\n")).as_bytes()).map_err(|e| e.to_string())
 }
 
+/// Drops one entry's records. Lines this vault can't read are another's and stay.
+pub fn forget(dir: &Path, key: &[u8; 32], entry: &str) -> Result<(), String> {
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join(FILE);
+    let Ok(old) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let kept: String = old.lines().filter(|l| open(key, l).is_none_or(|r| r.entry != entry)).map(|l| format!("{l}\n")).collect();
+    crate::vault::atomic_write(&path, kept.as_bytes()).map_err(|e| e.to_string())
+}
+
 /// One entry's records, newest first. Lines this vault can't read are passed over.
 pub fn read(dir: &Path, key: &[u8; 32], entry: &str, most: usize) -> Vec<Record> {
     let text = std::fs::read_to_string(dir.join(FILE)).unwrap_or_default();
@@ -106,6 +115,10 @@ mod tests {
             add(&dir, &[1; 32], &long).unwrap();
         }
         assert!(std::fs::metadata(dir.join(FILE)).unwrap().len() <= MOST_BYTES as u64);
+        add(&dir, &[1; 32], &Record { entry: "f".into(), ..record(1) }).unwrap();
+        forget(&dir, &[1; 32], "e").unwrap();
+        assert!(read(&dir, &[1; 32], "e", 10).is_empty());
+        assert_eq!(read(&dir, &[1; 32], "f", 10).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -677,7 +677,12 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, password:
     let done = run_once(&upstream, &command, secret.as_ref().map(|s| s.as_bytes())).await;
     super::relay::disconnect(&upstream).await;
     if done.is_ok() {
-        note_installed(&data_dir(&app)?, &entry, !remove);
+        let dir = data_dir(&app)?;
+        note_installed(&dir, &entry, !remove);
+        if remove {
+            // The helper is gone: what was decided for it goes too.
+            sudo_log::forget(&dir, &derive(key.as_ref(), b"command log"), &entry)?;
+        }
     }
     changed(&app);
     done

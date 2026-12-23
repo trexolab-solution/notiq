@@ -48,7 +48,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
     <div className="flex flex-col gap-2 text-xs">
       {remove ? (
         <p className="m-0 text-[var(--color-text-muted)]">
-          Takes the helper and its list of computers off this server. No computer can approve its root commands after this.
+          Takes the helper and its list of computers off this server. No computer can approve its root commands after this, and this entry's history is cleared.
         </p>
       ) : (
       <p className="m-0 text-[var(--color-text-muted)]">
