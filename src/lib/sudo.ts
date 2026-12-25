@@ -76,7 +76,9 @@ export const sudoHistory = (path: string) => invoke<SudoRecord[]>("sudo_history"
 export const sudoPrompt = (step: "ready" | "show" | "hide") => invoke<void>(`sudo_prompt_${step}`);
 export const sudoPromptFit = (height: number) => invoke<void>("sudo_prompt_fit", { height });
 /** What the installer writes for AI agents when asked to; a test holds it to install.sh. */
-export const AGENT_NOTE = `## Root commands (Notiq)
+export const AGENT_NOTE = `========== NOTIQ: ROOT COMMANDS (added by Notiq) ==========
+
+## Root commands (Notiq)
 
 \`sudo\` is not for you here. Never ask for, type or look for a password.
 To run something as root, ask the user through \`notiq-run\`:
@@ -85,16 +87,23 @@ To run something as root, ask the user through \`notiq-run\`:
 cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/apt-get install -y nginx
 \`\`\`
 
-- Ask only when root is really needed. One task per request.
-- Run from \`/\`, with full paths. Files you name, also inside \`sh -c\` text, must be changeable by root only.
-- To name a file or folder in a home folder, say in a config you write, put the steps and the new content in a
-  script file of your own and run \`-- /bin/sh /path/to/script.sh\`. The user sees that script only, so don't have
-  it copy, include or run a file that others can change.
-- The command gets no input: use non-interactive flags such as \`-y\`.
+- Ask only when root is really needed. One task per request, and one request at a time.
+- The user has 2 minutes to answer, then the command runs. Give your shell a timeout of at least 10 minutes. If
+  your wait is cut off, an approved command keeps running: check what it did before asking again.
+- Run from \`/\`, with full paths. Every path you name, also inside \`sh -c\` text, must be changeable by root only,
+  so no paths in a home folder or \`/tmp\`.
+- The command gets no input and a clean environment, with \`HOME=/root\`: use flags such as \`-y\`, not \`~\`, \`$HOME\`
+  or your own variables.
 - Call the program directly. Use \`/bin/sh -c '...'\` only for pipes or several steps.
-- Wait for the answer (up to 2 minutes).
-- Exit code 126: not approved. Do not retry or find another way; tell the user.
-- Exit code 125: Notiq's helper can't be reached. Tell the user.`;
+- If you must name a path in a home folder, say in a config you write, put the steps and the new content in a
+  script of your own (16 KB at most) and ask for \`/bin/sh /full/path/script.sh\`, with no option before the path.
+  It runs from a copy, and the user sees only that script: don't have it copy, include or run a file others can
+  change.
+- Exit code 126 with a message from \`notiq-run\`: if it says \`denied\` or \`nobody answered\`, stop and tell the user.
+  If it names a mistake in the request, such as a path, fix that and ask once more. Never find another way to root.
+- Exit code 125: Notiq's helper can't be reached. Tell the user.
+
+======================== END NOTIQ ========================`;
 export const sudoInstall = (path: string, password: string, master: string, hello: boolean, tell: boolean) =>
   invoke<string>("sudo_install", { path, password: password || null, master: master || null, hello, tell });
 export const sudoRemove = (path: string, password: string, master: string, hello: boolean, forget: boolean) =>
