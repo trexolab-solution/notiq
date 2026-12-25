@@ -85,8 +85,9 @@ cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/a
 
 - Ask only when root is really needed. One task per request.
 - Run from `/`, with full paths. Files you name, also inside `sh -c` text, must be changeable by root only.
-- To name a file or folder in a home folder, say in a config you write, put the steps in a script file of your
-  own and run `-- /bin/sh /path/to/script.sh`. The user sees the whole script.
+- To name a file or folder in a home folder, say in a config you write, put the steps and the new content in a
+  script file of your own and run `-- /bin/sh /path/to/script.sh`. The user sees that script only, so don't have
+  it copy, include or run a file that others can change.
 - The command gets no input: use non-interactive flags such as `-y`.
 - Call the program directly. Use `/bin/sh -c '...'` only for pipes or several steps.
 - Wait for the answer (up to 2 minutes).
@@ -166,7 +167,7 @@ put "$bin/notiq-run" 0755 <"$here/notiq-run"
 echo "$server_id" | put "$config/server_id" 0644
 # Another computer joining a server that is already set up: the first one's login must keep watching.
 joining=''
-if grep -vE "^$approver( |\$)" "$config/approvers" 2>/dev/null | grep -q .; then joining=1; fi
+if grep -q . "$config/approvers" 2>/dev/null && ! grep -qE "^$approver( |\$)" "$config/approvers"; then joining=1; fi
 # A line is a key and, for one added later, that computer's name.
 # An update changes programs only: who may approve is changed by asking for exactly that.
 if [ -z "${NOTIQ_UPDATING:-}" ] && ! grep -qE "^$approver( |\$)" "$config/approvers" 2>/dev/null; then

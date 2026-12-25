@@ -294,7 +294,7 @@ fn check_command(cwd: &Path, argv: &[String], script: Option<&Script>) -> Result
     for (_, arg) in argv.iter().enumerate().skip(1).filter(|(i, _)| Some(*i) != copied) {
         for value in paths_in(arg) {
             check_path(cwd, value).map_err(|why| format!(
-                "{value}: {why}. Every path in a command counts, also inside sh -c text. To use this one, put the steps in a script file of your own and ask for: /bin/sh /path/to/it.sh (the whole script is shown)."
+                "{value}: {why}. Every path in a command counts, also inside sh -c text. To name it in what you write, put the steps and the new content in a script of your own and ask for: /bin/sh /path/to/it.sh. Only that script is shown, so don't have it copy or include a file others can change."
             ))?;
         }
     }

@@ -148,46 +148,82 @@ fn server_id(vault_key: &[u8], entry: &str) -> String {
 /// Servers another vault or entry set up, by entry: the id each one said is its own. Kept on this computer.
 const JOINED_FILE: &str = "ssh_sudo_joined.json";
 
-fn joined(dir: &std::path::Path) -> HashMap<String, String> {
-    std::fs::read(dir.join(JOINED_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+fn joined(dir: &std::path::Path) -> Result<HashMap<String, String>, String> {
+    let why = |e: String| format!("Couldn't read this computer's list of server ids: {e}");
+    match std::fs::read(dir.join(JOINED_FILE)) {
+        Ok(json) => serde_json::from_slice(&json).map_err(|e| why(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+        // Read as empty it would change which key signs, and lose the other records at the next write.
+        Err(e) => Err(why(e.to_string())),
+    }
+}
+
+fn is_server_id(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Takes in what a server's /etc/notiq/server_id holds (empty: no helper there). What isn't an id changes nothing.
-fn learn(dir: &std::path::Path, vault_key: &[u8], entry: &str, said: &str) -> Result<(), String> {
+/// True when what is remembered changed.
+fn learn(dir: &std::path::Path, vault_key: &[u8], entry: &str, said: &str) -> Result<bool, String> {
     let said = said.trim();
-    let id = said.len() == 32 && said.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let id = is_server_id(said);
     if !id && !said.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
-    let mut all = joined(dir);
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = joined(dir)?;
     let changed = if id && said != server_id(vault_key, entry) {
         all.insert(entry.to_string(), said.to_string()).as_deref() != Some(said)
     } else {
         all.remove(entry).is_some()
     };
-    if !changed {
-        return Ok(());
+    if changed {
+        let json = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
+        crate::vault::atomic_write(&dir.join(JOINED_FILE), &json).map_err(|e| format!("Couldn't remember this server's id: {e}"))?;
     }
-    let json = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
-    crate::vault::atomic_write(&dir.join(JOINED_FILE), &json).map_err(|e| format!("Couldn't remember this server's id: {e}"))
+    Ok(changed)
 }
 
-/// The id of this entry's server, and the key this computer approves it with.
+/// The id of this entry's server, and the key this computer approves it with. `at` is where the entry leads now.
 ///
 /// A server set up elsewhere chose its id itself, so it could claim another server's and pass on that one's
-/// requests. Its key is therefore this entry's alone: what is signed for it counts nowhere else.
-fn identity(dir: &std::path::Path, vault_key: &[u8], entry: &str) -> Result<(String, SigningKey), String> {
+/// requests. Its key is therefore this entry's at this address alone: what is signed for it counts nowhere else.
+fn identity(dir: &std::path::Path, vault_key: &[u8], entry: &str, at: &str) -> Result<(String, SigningKey), String> {
     let device = device_key(dir, vault_key)?;
-    Ok(match joined(dir).remove(entry) {
-        Some(id) => (id, SigningKey::from_bytes(&derive(device.as_bytes(), format!("entry {entry}").as_bytes()))),
+    Ok(match joined(dir)?.remove(entry).filter(|id| is_server_id(id)) {
+        Some(id) => (id, SigningKey::from_bytes(&derive(device.as_bytes(), format!("entry {entry} at {at}").as_bytes()))),
         None => (server_id(vault_key, entry), device),
     })
 }
 
+/// The key that may sign this request. It is picked again for every signature, and only for the server the request
+/// names: what is remembered about the entry can change while its requests wait.
+fn signer(dir: &std::path::Path, vault_key: &[u8], entry: &str, at: &str, request: &Request) -> Result<SigningKey, String> {
+    let (id, key) = identity(dir, vault_key, entry, at)?;
+    if id != request.server_id {
+        return Err("This request names another server than the entry now leads to. Turn watching off and on again.".into());
+    }
+    Ok(key)
+}
+
+/// Where the entry leads now; empty when it can't be read.
+fn leads_to(vault: &VaultState, entry: &str) -> String {
+    let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
+    session.and_then(|s| Connect::from_session(s).ok()).map(|c| server_of(&c)).unwrap_or_default()
+}
+
+/// Prints the server's id behind a mark: a login may print things of its own around it.
+const READ_ID: &str = "/bin/sh -c 'echo \"notiq-id:$(cat /etc/notiq/server_id 2>/dev/null):\"'";
+
+fn learn_answer(dir: &std::path::Path, vault_key: &[u8], entry: &str, output: &str) -> Result<bool, String> {
+    let said = output.lines().find_map(|line| line.split_once("notiq-id:")?.1.split_once(':').map(|(id, _)| id));
+    learn(dir, vault_key, entry, said.ok_or("Couldn't read the server's id. Try again.")?)
+}
+
 /// Asks the server which id it was set up with.
-async fn learn_from(upstream: &super::relay::Upstream, dir: &std::path::Path, vault_key: &[u8], entry: &str) -> Result<(), String> {
-    let said = run_once(upstream, "cat /etc/notiq/server_id 2>/dev/null || true", None).await?;
-    learn(dir, vault_key, entry, &said)
+async fn learn_from(upstream: &super::relay::Upstream, dir: &std::path::Path, vault_key: &[u8], entry: &str) -> Result<bool, String> {
+    learn_answer(dir, vault_key, entry, &run_once(upstream, READ_ID, None).await?)
 }
 
 /// Characters that show as nothing, or move what is around them.
@@ -529,13 +565,13 @@ fn install_line(server_id: &str, approver: &str, user: &str) -> Option<String> {
 
 fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, String> {
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
-    let (id, device) = identity(&data_dir(app)?, key.as_ref(), entry)?;
-    let approver = public_hex(&device);
     let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
     let connect = session.and_then(|s| Connect::from_session(s).ok());
     let password_saved = crate::ssh_connect::saved_password(vault, entry).is_some();
     let user = connect.map(|c| c.user);
     let login = user.clone().unwrap_or_default();
+    let (id, device) = identity(&data_dir(app)?, key.as_ref(), entry, &leads_to(vault, entry))?;
+    let approver = public_hex(&device);
     let install = user.and_then(|u| install_line(&id, &approver, &u));
     let state = hub(app);
     let inner = state.sudo.inner();
@@ -724,7 +760,7 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: boo
         } else {
             // A helper set up elsewhere keeps its id, and this computer joins the ones that approve.
             learn_from(&upstream, &dir, key.as_ref(), &entry).await?;
-            let (id, device) = identity(&dir, key.as_ref(), &entry)?;
+            let (id, device) = identity(&dir, key.as_ref(), &entry, &server_of(&connect))?;
             let user = &connect.user;
             let line = install_line(&id, &public_hex(&device), user).ok_or_else(|| format!("\"{user}\" isn't a user name that can be used here."))?;
             format!("{line} --watch {user}{}", if tell { " --tell-agents" } else { "" })
@@ -808,7 +844,7 @@ pub async fn sudo_devices(path: String, window: WebviewWindow, app: AppHandle) -
     let vault = app.state::<VaultState>();
     let entry = crate::ssh_connect::entry_id(&vault, &path)?;
     let (key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
-    let own = public_hex(&identity(&data_dir(&app)?, key.as_ref(), &entry)?.1);
+    let own = public_hex(&identity(&data_dir(&app)?, key.as_ref(), &entry, &leads_to(&vault, &entry))?.1);
     let file = run_on(&app, &vault, &entry, "cat /etc/notiq/approvers").await.map_err(|e| {
         if e.contains("No such file") { "The Notiq helper isn't installed on this server yet.".to_string() } else { e }
     })?;
@@ -826,8 +862,12 @@ pub async fn sudo_device_change(path: String, remove: Option<String>, window: We
     let command = match remove {
         None => {
             let dir = data_dir(&app)?;
-            learn(&dir, key.as_ref(), &entry, &run_on(&app, &vault, &entry, "cat /etc/notiq/server_id 2>/dev/null || true").await?)?;
-            let own = public_hex(&identity(&dir, key.as_ref(), &entry)?.1);
+            // A watch already running follows the old id.
+            if learn_answer(&dir, key.as_ref(), &entry, &run_on(&app, &vault, &entry, READ_ID).await?)? {
+                hub(&app).sudo.stop(&entry);
+                changed(&app);
+            }
+            let own = public_hex(&identity(&dir, key.as_ref(), &entry, &leads_to(&vault, &entry))?.1);
             format!("cd / && notiq-run --reason 'Add a computer that approves' -- {HELPER} approvers add {own} {}", device_name())
         }
         Some(other) if other.len() == 64 && other.bytes().all(|b| b.is_ascii_hexdigit()) => {
@@ -856,7 +896,7 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
             let key = vault.key_copy().ok_or(ERR_LOCKED)?.0;
             let dir = data_dir(&app)?;
             learn_from(&upstream, &dir, key.as_ref(), &entry).await?;
-            identity(&dir, key.as_ref(), &entry)?.0
+            identity(&dir, key.as_ref(), &entry, &leads_to(&vault, &entry))?.0
         };
         let channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
         channel.exec(true, BRIDGE).await.map_err(|e| format!("Couldn't start the helper's bridge: {e}"))?;
@@ -869,7 +909,8 @@ pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppH
             let state = app2.state::<SshTerminalState>();
             let approve = |request: &Request| {
                 let (key, _) = app2.state::<VaultState>().key_copy()?;
-                let device = identity(&data_dir(&app2).ok()?, key.as_ref(), &entry2).ok()?.1;
+                let vault = app2.state::<VaultState>();
+                let device = signer(&data_dir(&app2).ok()?, key.as_ref(), &entry2, &leads_to(&vault, &entry2), request).ok()?;
                 record(&app2, &entry2, request, "automatic");
                 Some(FromClient::Approve { id: request.request_id, signature: sign(request, &device).to_vec() })
             };
@@ -945,7 +986,7 @@ pub fn sudo_pending(window: WebviewWindow, app: AppHandle, vault: State<'_, Vaul
     // This computer's own request to be added is for another one to answer: its signature would not count.
     let dir = data_dir(&app)?;
     let vault_key = vault.key_copy().map(|(key, _)| key);
-    let own = |entry: &str| vault_key.as_ref().and_then(|key| identity(&dir, key.as_ref(), entry).ok()).map(|(_, device)| public_hex(&device));
+    let own = |entry: &str| vault_key.as_ref().and_then(|key| identity(&dir, key.as_ref(), entry, &leads_to(&vault, entry)).ok()).map(|(_, device)| public_hex(&device));
     let is_own = |entry: &str, request: &Request| own(entry).is_some_and(|own| request.argv.get(3) == Some(&own));
     waiting.retain(|(_, entry, request, _)| !(approver_change(request).is_some_and(|c| c.add) && is_own(entry, request)));
     Ok(waiting.into_iter().filter_map(|(key, entry, request, seen)| {
@@ -997,7 +1038,7 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hel
     };
     let answer = if allow {
         let (vault_key, _) = vault.key_copy().ok_or(ERR_LOCKED)?;
-        FromClient::Approve { id: request.request_id, signature: sign(&request, &identity(&data_dir(&app)?, vault_key.as_ref(), &entry)?.1).to_vec() }
+        FromClient::Approve { id: request.request_id, signature: sign(&request, &signer(&data_dir(&app)?, vault_key.as_ref(), &entry, &leads_to(&vault, &entry), &request)?).to_vec() }
     } else {
         FromClient::Deny { id: request.request_id }
     };
@@ -1156,22 +1197,37 @@ mod tests {
         let device = public_hex(&device_key(dir, &key).unwrap());
         let theirs = "0123456789abcdef0123456789abcdef";
 
-        learn(dir, &key, "one", &format!("{theirs}\n")).unwrap();
-        let (id, joined_key) = identity(dir, &key, "one").unwrap();
+        assert!(learn_answer(dir, &key, "one", &format!("Welcome: 1\nnotiq-id:{theirs}:\nbye\n")).unwrap());
+        let (id, joined_key) = identity(dir, &key, "one", "h:22").unwrap();
         assert_eq!(id, theirs);
         assert_ne!(public_hex(&joined_key), device);
-        // Another entry whose server claims the same id can't use what was approved for the first.
+        // Neither another entry nor this one at another address can use what was approved here.
         learn(dir, &key, "two", theirs).unwrap();
-        assert_ne!(public_hex(&identity(dir, &key, "two").unwrap().1), public_hex(&joined_key));
+        assert_ne!(public_hex(&identity(dir, &key, "two", "h:22").unwrap().1), public_hex(&joined_key));
+        assert_ne!(public_hex(&identity(dir, &key, "one", "other:22").unwrap().1), public_hex(&joined_key));
 
-        learn(dir, &key, "one", "cat: something else").unwrap();
-        assert_eq!(identity(dir, &key, "one").unwrap().0, theirs);
+        // Nothing is signed for a server the entry no longer stands for, whatever changed in between.
+        let request = Request {
+            version: notiq_sudo::request::VERSION, server_id: theirs.into(), request_id: 1, nonce: [1; 32], requester_uid: 1,
+            requester: "a".into(), reason: "why".into(), run_as: "root".into(), cwd: "/".into(), argv: vec!["/usr/bin/id".into()],
+            stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
+        };
+        assert_eq!(public_hex(&signer(dir, &key, "one", "h:22", &request).unwrap()), public_hex(&joined_key));
+        learn(dir, &key, "one", "").unwrap();
+        assert!(signer(dir, &key, "one", "h:22", &request).is_err());
+
+        learn(dir, &key, "one", theirs).unwrap();
+        assert!(!learn(dir, &key, "one", "cat: something else").unwrap());
+        assert!(learn_answer(dir, &key, "one", "no mark").is_err());
+        assert_eq!(identity(dir, &key, "one", "h:22").unwrap().0, theirs);
         for ours in [server_id(&key, "one"), String::new()] {
             learn(dir, &key, "one", theirs).unwrap();
             learn(dir, &key, "one", &ours).unwrap();
-            let (id, own) = identity(dir, &key, "one").unwrap();
+            let (id, own) = identity(dir, &key, "one", "h:22").unwrap();
             assert_eq!((id, public_hex(&own)), (server_id(&key, "one"), device.clone()));
         }
+        std::fs::write(dir.join(JOINED_FILE), "not json").unwrap();
+        assert!(identity(dir, &key, "one", "h:22").is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

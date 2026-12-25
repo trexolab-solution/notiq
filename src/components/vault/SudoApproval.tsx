@@ -181,7 +181,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
               <strong>This runs a script.</strong>{" "}
               {ask.content !== null && "Its owner can change the file, so the server runs the copy shown above, from a folder of its own. "}
-              Files it reaches, for instance after <span className="font-mono">cd</span>, are not checked, and whoever owns them can
+              Files it reads or runs, for instance ones it copies or includes, are not shown or checked, and whoever owns them can
               change them.
             </p>
           ) : <OptionCheck checked={remember} onChange={setRemember} label="Don't ask again for this command"

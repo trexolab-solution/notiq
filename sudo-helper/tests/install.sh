@@ -39,6 +39,9 @@ sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bo
 sh dist/install.sh --root "$root" --server-id "$id" --approver "${key%a}b" --allow dave --watch dave
 [ "$(grep -c . "$root/etc/notiq/approvers")" = 2 ] || fail "approvers: a second computer"
 [ "$(tr '\n' ' ' <"$root/etc/notiq/watchers")" = "carol dave " ] || fail "watchers: a second computer"
+# A computer already listed that sets up again with another login replaces the old ones.
+sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow erin --watch erin
+[ "$(cat "$root/etc/notiq/watchers")" = erin ] || fail "watchers: a login not replaced"
 if sh dist/install.sh --root "$root" --server-id "${id%f}e" --approver "$key" --allow alice 2>/dev/null; then fail "another id"; fi
 if sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow 'a;id' 2>/dev/null; then fail "bad user"; fi
 if ldd dist/notiq-sudod 2>/dev/null | grep -q '=>'; then fail "not static"; fi
