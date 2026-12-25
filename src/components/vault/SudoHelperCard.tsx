@@ -163,7 +163,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {!updating && !setup.watching && (!there || !!problem) && (
           <button type="button" onClick={() => open("setup")}
-                  className="cursor-pointer rounded-md border-0 bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white">
+                  className="cursor-pointer rounded-md border-0 bg-[var(--color-primary)] px-3 py-1 text-xs font-semibold text-[var(--color-bg)] hover:bg-[var(--color-primary-hover)]">
             Set up server
           </button>
         )}
@@ -176,7 +176,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
           <div className="ml-auto flex items-center gap-1.5">
             <Tooltip content="Uninstall the helper">
               <button type="button" aria-label="Uninstall the helper" onClick={() => open("remove")}
-                      className={`${icon} hover:!border-[var(--color-danger,#dc2626)] hover:!text-[var(--color-danger,#dc2626)]`}>
+                      className={`${icon} !border-[var(--color-danger,#dc2626)] !text-[var(--color-danger,#dc2626)] hover:!bg-[var(--color-danger,#dc2626)] hover:!text-[var(--color-bg)]`}>
                 <Trash2 size={14} aria-hidden />
               </button>
             </Tooltip>
