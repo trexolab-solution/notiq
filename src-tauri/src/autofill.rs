@@ -665,15 +665,19 @@ fn handle(app: &AppHandle, req: Value) -> Value {
         touch_extension();
         let (reply, event) = crate::autofill_scan::scan(&req);
         let Some(event) = event else { return reply };
-        // Where the code goes depends on the site: with a saved login the main window asks which one; without,
-        // it stays in the extension (sealed by the vault key). Both need the vault open to tell.
+        // Where the code goes: a site without a saved login keeps it in the extension (sealed by the vault key). With
+        // one, the person chooses (`where`); an extension that sends none gets the main window, as before.
         let vault = app.state::<crate::vault::VaultState>();
         if !vault.is_unlocked() {
             return json!({ "error": "locked" });
         }
         let host = event.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let taken = vault.with_db_quiet(|db, _, _, _| Ok((crate::ext_authenticator::site_has_login(db.entries.values(), &host), false)));
-        if taken == Ok(false) {
+        let choice = req.get("where").and_then(|v| v.as_str()).unwrap_or("");
+        if taken == Ok(true) && choice == "ask" {
+            return json!({ "ok": true, "mode": "choose" });
+        }
+        if taken == Ok(false) || choice == "here" {
             let mut local = req.clone();
             local["uri"] = event["uri"].clone();
             local.as_object_mut().map(|o| o.remove("image"));

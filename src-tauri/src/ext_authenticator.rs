@@ -1,4 +1,4 @@
-//! The extension's own authenticator: 2-step codes for sites that have no saved login in the vault.
+//! The extension's own authenticator: 2-step codes the person keeps apart from the vault, for any site.
 //!
 //! Unlike the Codes of a vault login, these are not in the vault and never sync. The extension keeps each one only as
 //! a sealed blob in its own storage; the app is the only one that can open it, and only while the vault is unlocked:
@@ -6,8 +6,7 @@
 //! useless. The extension never holds a seed in the clear. Nothing is stored here in the app.
 //!
 //! * `{op:"ext_totp_add", host, uri?|seed?, name?, digits?, period?, algo?}` → `{ok:true, sealed, title, issuer, account}`
-//!   | `{error}`: checks the input, refuses a site whose login is already in the vault (`login_exists`: add the code
-//!   to that login instead), and returns the sealed blob for the extension to keep.
+//!   | `{error}`: checks the input and returns the sealed blob for the extension to keep.
 //! * `{op:"ext_totp_codes", items:[sealed…]}` → `{ok:true, codes:[{i, title, account, code, remaining, period, digits}],
 //!   bad:[i…]}` | `{error}`: the current code of each blob that opens; `bad` lists those that don't.
 //! * `{op:"ext_totp_seed", sealed}` → `{ok:true, seed, uri}` | `{error}`: the seed of one blob, to take it elsewhere.
@@ -266,10 +265,6 @@ pub fn add(vault: &VaultState, req: &Value, now_ms: u64) -> Value {
                 account: String::new(),
             }
         };
-        let taken = vault.with_db_quiet(|db, _, _, _| Ok((site_has_login(db.entries.values(), &host), false))).map_err(|_| "locked")?;
-        if taken {
-            return Err("login_exists");
-        }
         s.title = title_for(name, &s, &host);
         let sealed = seal(&key, &vid, &s)?;
         Ok(json!({ "ok": true, "sealed": sealed, "title": s.title, "issuer": s.issuer, "account": s.account }))
