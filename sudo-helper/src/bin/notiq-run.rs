@@ -53,7 +53,15 @@ mod linux {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let cwd = cwd.to_str().ok_or("this folder's name isn't text")?.into();
 
-        let mut there = UnixStream::connect(&socket).map_err(|e| format!("{socket}: {e}"))?;
+        let mut there = match UnixStream::connect(&socket) {
+            Ok(there) => there,
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    again_with_the_group()?;
+                }
+                return Err(format!("{socket}: {e}"));
+            }
+        };
         let mut ask =
             serde_json::to_vec(&FromClient::Run { cwd, argv, reason }).map_err(|e| e.to_string())?;
         ask.push(b'\n');
@@ -79,5 +87,51 @@ mod linux {
             }
         }
         Err("the helper closed the connection".into())
+    }
+
+    /// Set on the second try, so there is never a third.
+    const AGAIN: &str = "NOTIQ_RUN_AGAIN";
+
+    /// Linux gives a new group to new logins only: a shell from before the install, such as one under a tmux that
+    /// was already running, is refused. `sg` adds the group to this one command. Returns only if it couldn't.
+    fn again_with_the_group() -> Result<(), String> {
+        use std::os::unix::process::CommandExt;
+
+        // Only for a member: `sg` would ask anyone else for a password.
+        if std::env::var_os(AGAIN).is_some() || !member() {
+            return Ok(());
+        }
+        let program = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut line = format!("exec {}", quoted(program.to_str().ok_or("this program's path isn't text")?));
+        for arg in std::env::args().skip(1) {
+            line.push(' ');
+            line.push_str(&quoted(&arg));
+        }
+        let why = std::process::Command::new("/usr/bin/sg").args(["notiq", "-c", &line]).env(AGAIN, "1").exec();
+        Err(format!("this login is older than the helper, and sg didn't start ({why}). Log in again (under tmux: tmux kill-server)."))
+    }
+
+    /// One word for `sh`, whatever it holds.
+    fn quoted(word: &str) -> String {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+
+    /// Whether the user database lists this user in the helper's group, whatever this process was started with.
+    fn member() -> bool {
+        // SAFETY: one thread; what these return is read before anything else asks the user database.
+        unsafe {
+            let group = libc::getgrnam(c"notiq".as_ptr());
+            if group.is_null() {
+                return false;
+            }
+            let mut names = Vec::new();
+            let mut at = (*group).gr_mem;
+            while !(*at).is_null() {
+                names.push(std::ffi::CStr::from_ptr(*at).to_owned());
+                at = at.add(1);
+            }
+            let user = libc::getpwuid(libc::getuid());
+            !user.is_null() && names.iter().any(|n| n.as_c_str() == std::ffi::CStr::from_ptr((*user).pw_name))
+        }
     }
 }

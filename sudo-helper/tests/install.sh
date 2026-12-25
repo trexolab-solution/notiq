@@ -35,6 +35,10 @@ NOTIQ_UPDATING=1 sh dist/install.sh --root "$root" --server-id "$id" --approver 
 sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow bot --watch carol
 [ "$(cat "$root/etc/notiq/watchers")" = carol ] || fail "watchers: --watch"
 [ "$(stat -c %a "$root/usr/local/libexec/notiq-sudod")" = 755 ] || fail "mode"
+# Another computer joins with its own login: both may approve, and the first one's login still watches.
+sh dist/install.sh --root "$root" --server-id "$id" --approver "${key%a}b" --allow dave --watch dave
+[ "$(grep -c . "$root/etc/notiq/approvers")" = 2 ] || fail "approvers: a second computer"
+[ "$(tr '\n' ' ' <"$root/etc/notiq/watchers")" = "carol dave " ] || fail "watchers: a second computer"
 if sh dist/install.sh --root "$root" --server-id "${id%f}e" --approver "$key" --allow alice 2>/dev/null; then fail "another id"; fi
 if sh dist/install.sh --root "$root" --server-id "$id" --approver "$key" --allow 'a;id' 2>/dev/null; then fail "bad user"; fi
 if ldd dist/notiq-sudod 2>/dev/null | grep -q '=>'; then fail "not static"; fi

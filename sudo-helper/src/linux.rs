@@ -293,7 +293,9 @@ fn check_command(cwd: &Path, argv: &[String], script: Option<&Script>) -> Result
     }
     for (_, arg) in argv.iter().enumerate().skip(1).filter(|(i, _)| Some(*i) != copied) {
         for value in paths_in(arg) {
-            check_path(cwd, value)?;
+            check_path(cwd, value).map_err(|why| format!(
+                "{value}: {why}. Every path in a command counts, also inside sh -c text. To use this one, put the steps in a script file of your own and ask for: /bin/sh /path/to/it.sh (the whole script is shown)."
+            ))?;
         }
     }
     Ok(())

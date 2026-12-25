@@ -84,7 +84,9 @@ cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/a
 ```
 
 - Ask only when root is really needed. One task per request.
-- Run from `/`, with full paths. Files you name must be changeable by root only, not files in a home folder.
+- Run from `/`, with full paths. Files you name, also inside `sh -c` text, must be changeable by root only.
+- To name a file or folder in a home folder, say in a config you write, put the steps in a script file of your
+  own and run `-- /bin/sh /path/to/script.sh`. The user sees the whole script.
 - The command gets no input: use non-interactive flags such as `-y`.
 - Call the program directly. Use `/bin/sh -c '...'` only for pipes or several steps.
 - Wait for the answer (up to 2 minutes).
@@ -162,13 +164,16 @@ put() { cat >"$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"; }
 put "$libexec/notiq-sudod" 0755 <"$here/notiq-sudod"
 put "$bin/notiq-run" 0755 <"$here/notiq-run"
 echo "$server_id" | put "$config/server_id" 0644
+# Another computer joining a server that is already set up: the first one's login must keep watching.
+joining=''
+if grep -vE "^$approver( |\$)" "$config/approvers" 2>/dev/null | grep -q .; then joining=1; fi
 # A line is a key and, for one added later, that computer's name.
 # An update changes programs only: who may approve is changed by asking for exactly that.
 if [ -z "${NOTIQ_UPDATING:-}" ] && ! grep -qE "^$approver( |\$)" "$config/approvers" 2>/dev/null; then
     { cat "$config/approvers" 2>/dev/null || true; echo "$approver"; } | put "$config/approvers" 0644
 fi
 if [ -n "$watch" ]; then
-    echo "$watch" | put "$config/watchers" 0644
+    { [ -z "$joining" ] || cat "$config/watchers" 2>/dev/null || true; echo "$watch"; } | sort -u | put "$config/watchers" 0644
 elif [ ! -s "$config/watchers" ]; then
     set -- $allow
     echo "$1" | put "$config/watchers" 0644
@@ -232,4 +237,5 @@ if [ -n "$tell" ]; then
     tell_agents add "$(printf '%s\n' $allow $watch | sort -u)" || echo "Warning: couldn't write the note for AI agents." >&2
     echo "AI agents on this server are told to ask through notiq-run."
 fi
+[ -z "$joining" ] || [ -n "${NOTIQ_UPDATING:-}" ] || echo "This server was already set up: this computer was added to the ones that approve."
 echo "Installed. Users added to the notiq group must log in again:$allow"
