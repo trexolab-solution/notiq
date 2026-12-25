@@ -781,7 +781,7 @@ async function popupPrivate() {
   return { ok: true, blocked: await blockedTab(tab) };
 }
 
-// The Codes tab: this extension's own 2-step codes, for sites with no saved login. Each is kept here only as a sealed
+// The Codes tab: this extension's own 2-step codes, apart from the vault. Each is kept here only as a sealed
 // blob (chrome.storage.local `extTotp`): the app seals and opens it with a key from the vault, so it never leaves the
 // browser's storage, never goes into the vault or the sync, and only opens while the vault is unlocked. The codes of the
 // vault's logins are not listed here (autofill still fills them). Only while the user has turned the tab on; a private
@@ -882,7 +882,7 @@ async function scanPicture(dataUrl) {
     return null;
   } finally { bitmap.close(); }
 }
-async function popupScan() {
+async function popupScan(msg) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return { error: "capture" };
   if (await blockedTab(tab)) return { ...INCOGNITO_OFF };
@@ -891,9 +891,12 @@ async function popupScan() {
   try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch { return { error: "capture" }; }
   const image = await scanPicture(shot).catch(() => null);
   if (!image) return { error: "too_big" };
-  const res = await ask({ op: "totp_scan", host: page && !page.error ? page.host : "", image, ...inc(tab) });
+  // Where a site with a saved login keeps the code is the person's choice: "ask", then "here" or "vault".
+  const where = msg && (msg.where === "here" || msg.where === "vault") ? msg.where : "ask";
+  const res = await ask({ op: "totp_scan", host: page && !page.error ? page.host : "", image, where, ...inc(tab) });
   if (!res || res.error || res.ok !== true) return { error: errorOf(res) };
-  // No saved login for this site: the app sealed the code for this extension to keep (see popupCodes).
+  if (res.mode === "choose") return { ok: true, mode: "choose" };
+  // The app sealed the code for this extension to keep (see popupCodes).
   if (res.mode === "local") {
     if (typeof res.sealed !== "string" || res.sealed.length > 2048 || !(await extStore(res.sealed))) return { error: "too_many" };
     return { ok: true, mode: "local", issuer: typeof res.issuer === "string" ? res.issuer.slice(0, 100) : "", account: typeof res.account === "string" ? res.account.slice(0, 100) : "" };

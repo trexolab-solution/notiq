@@ -490,6 +490,11 @@
       <div class="view-head"><h1 id="codesTitle" tabindex="-1">2-step codes</h1><span class="n" id="codesCount"></span>
         <button type="button" class="scan-btn" id="codeScan" title="Add a 2-step code from a QR code shown on this page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg><span>Scan QR</span></button>
         <button type="button" class="scan-btn" id="codeAdd" title="Add a 2-step code by typing its key" aria-expanded="false" aria-controls="codeForm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add key</span></button></div>
+      <div class="code-box" id="whereBox" role="region" aria-labelledby="whereTitle" hidden>
+        <h2 id="whereTitle">This site has a saved login</h2>
+        <p>Where should its 2-step code go? Kept here, it stays in this extension and is not synced.</p>
+        <div class="acts"><button type="button" class="btn" id="whereVault"><span>Add to the login</span></button><button type="button" class="btn" id="whereHere"><span>Keep here</span></button></div>
+      </div>
       <form class="code-box" id="codeForm" autocomplete="off" hidden>
         <h2>Add a code with its key</h2>
         <label>Name<input type="text" id="codeName" maxlength="100" placeholder="For example, Acme" spellcheck="false"></label>
@@ -512,8 +517,8 @@
       </div>
       <div class="codes-on" id="codesOff" hidden>
         <div class="codes-on-head"><div class="e-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg></div>
-        <h2>2-step codes for sites without a saved login</h2></div>
-        <p>Scan a QR code or type a key, and the code shows here. Logins you saved in Notiq keep their codes in the vault.</p>
+        <h2>2-step codes kept in this extension</h2></div>
+        <p>Scan a QR code or type a key, and the code shows here, apart from your vault.</p>
         <ul>
           <li>Sealed with your vault key; they open only while it is unlocked</li>
           <li>Not in your vault and never synced to Google Drive</li>
@@ -597,7 +602,7 @@
       <section aria-labelledby="gCodes">
         <h2 class="group" id="gCodes">2-step codes</h2>
         <div class="card">
-          <label class="row"><span class="txt"><span class="ttl">2-step codes in the extension</span><span class="sub">Keep codes here for sites with no saved login</span></span><input type="checkbox" role="switch" id="codesOn"></label>
+          <label class="row"><span class="txt"><span class="ttl">2-step codes in the extension</span><span class="sub">Keep codes here, apart from your vault</span></span><input type="checkbox" role="switch" id="codesOn"></label>
           <label class="row"><span class="txt"><span class="ttl">Open the popup on</span><span class="sub">Pick Codes if you mostly use it for 2-step codes</span></span>
             <select id="startTab" aria-label="Open the popup on"><option value="main">Logins</option><option value="codes">Codes</option></select></label>
         </div>

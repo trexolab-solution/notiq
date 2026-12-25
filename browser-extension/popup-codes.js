@@ -1,4 +1,4 @@
-// Notiq Autofill popup — the Codes tab: this extension's own 2-step codes, for sites with no saved login (popupkit.js
+// Notiq Autofill popup — the Codes tab: this extension's own 2-step codes, kept apart from the vault (popupkit.js
 // has the pure part). Off until the user turns it on ("codesOn" in chrome.storage.local). Each code is kept only as a
 // blob sealed by the app (never in the vault, never synced); the app opens them while the vault is unlocked and sends
 // only the codes with the seconds left. The list lives only in this popup's memory. A code is fetched again when it
@@ -15,7 +15,7 @@
     off: $("codesOff"), enable: $("codesEnable"), filter: $("codeFilter"), list: $("codeList"), count: $("codesCount"),
     empty: $("codesEmpty"), state: $("codesState"), action: $("codesAction"), actionText: $("codesActionText"), msg: $("codesMsg"),
     on: $("codesOn"), start: $("startTab"), scan: $("codeScan"),
-    add: $("codeAdd"), form: $("codeForm"), name: $("codeName"), key: $("codeKey"), digits: $("codeDigits"), period: $("codePeriod"), algo: $("codeAlgo"),
+    add: $("codeAdd"), where: $("whereBox"), whereHere: $("whereHere"), whereVault: $("whereVault"), form: $("codeForm"), name: $("codeName"), key: $("codeKey"), digits: $("codeDigits"), period: $("codePeriod"), algo: $("codeAlgo"),
     formCancel: $("codeFormCancel"), formSave: $("codeFormSave"),
     seedBox: $("seedBox"), seedText: $("seedText"), seedCopy: $("seedCopy"), seedClose: $("seedClose"), seedTitle: $("seedTitle"),
   };
@@ -226,21 +226,34 @@
   el.enable.addEventListener("click", () => { chrome.storage.local.set({ codesOn: true }); setEnabled(true); });
   el.on.addEventListener("change", () => { chrome.storage.local.set({ codesOn: el.on.checked }); setEnabled(el.on.checked); });
   el.start.addEventListener("change", () => chrome.storage.local.set({ startTab: el.start.value === "codes" ? "codes" : "main" }));
-  // "Scan QR": the app reads a 2-step QR code on the visible page and asks in Notiq where to save it.
-  if (el.scan) el.scan.addEventListener("click", () => {
+  // "Scan QR": the app reads a 2-step QR code on the visible page. For a site with a saved login it is asked here
+  // where the code goes, and the page is read again.
+  const scan = (where) => {
+    closeBoxes();
     el.scan.disabled = true;
     say("Looking for a QR code on this page…");
-    chrome.runtime.sendMessage({ type: "scan" }, (res) => {
+    chrome.runtime.sendMessage({ type: "scan", where }, (res) => {
       el.scan.disabled = false;
-      const r = NP.scanText(chrome.runtime.lastError ? null : res);
+      const answer = chrome.runtime.lastError ? null : res;
+      if (answer && answer.ok === true && answer.mode === "choose") {
+        say("");
+        el.where.hidden = false;
+        el.whereHere.focus();
+        return;
+      }
+      const r = NP.scanText(answer);
       if (r.ok) { say(r.text, "ok"); if (r.local) load(true); return; }
       say(r.text || TEXT[r.error] || TEXT.app_not_running, "err");
     });
-  });
+  };
+  if (el.scan) el.scan.addEventListener("click", () => scan("ask"));
+  el.whereHere.addEventListener("click", () => scan("here"));
+  el.whereVault.addEventListener("click", () => scan("vault"));
 
   // ---- add with a key, show a key, remove ----
   function closeBoxes() {
     el.form.hidden = true;
+    el.where.hidden = true;
     el.add.setAttribute("aria-expanded", "false");
     el.seedBox.hidden = true;
     el.seedText.textContent = "";

@@ -162,7 +162,7 @@
     }
   }
 
-  // ---------- the Codes tab: the extension's own 2-step codes (sites with no saved login) ----------
+  // ---------- the Codes tab: the extension's own 2-step codes, apart from the vault ----------
   // Each is kept in the extension only as a sealed blob; the app opens it, makes the code and sends only that (with how
   // long it has left). The tab is off until the user turns it on. The vault's own logins are not listed here.
   const MAX_CODES = 100;
