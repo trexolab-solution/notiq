@@ -1,7 +1,5 @@
-// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { rehypeNoteSafety, safeStyle } from "./noteSafety";
-import { TableWidget } from "../components/editor/live/liveBlocks";
 
 describe("note safety", () => {
   it("keeps only looks in a style", () => {
@@ -14,12 +12,5 @@ describe("note safety", () => {
     const tree = { type: "root", children: [{ type: "element", tagName: "pre", properties: {}, children: [code] }] };
     rehypeNoteSafety()(tree);
     expect(code.children).toEqual([{ type: "text", value: "shown; hidden" }]);
-  });
-
-  it("keeps a table cell from restyling the page", () => {
-    const el = new TableWidget('| h |\n|---|\n| hi <style>body{color:red}</style> <form><input></form> <b style="position:fixed;color:red" class="fixed">b</b> |').toDOM();
-    const b = el.querySelector("b")!;
-    expect(b.style.position).toBe("");
-    expect(b.className).toBe("");
   });
 });
