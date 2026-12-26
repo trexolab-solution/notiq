@@ -5,8 +5,8 @@
 <h1 align="center">Notiq</h1>
 
 <p align="center">
-  <b>Free, open-source Markdown editor, offline password manager and SSH client for Windows and Linux.</b><br/>
-  Encrypted vault, SFTP file manager, server dashboard and whiteboard. No account, no telemetry.
+  <b>Your servers, SSH keys and passwords in one place, on your own PC, with no account.</b><br/>
+  Free, open-source SSH client, server dashboard and encrypted vault for Windows and Linux, with a Markdown editor built in.
 </p>
 
 <p align="center">
@@ -28,27 +28,36 @@
 
 ## What it is
 
-Notiq is a desktop app for notes, secrets and servers that you want to keep on your own machine. Write Markdown in the editor engine behind VS Code, keep passwords, SSH keys and private notes in one encrypted vault, and open your servers in a built-in terminal and file manager. It works offline.
+Notiq is for developers who look after their own VPS and servers. Save a server once, then open it in a terminal or a file manager, watch it on a dashboard, or use `ssh name` from your own shell. The key or password stays in an encrypted vault on your PC. Your notes live beside them, in a Markdown editor built on the engine behind VS Code. It works offline.
 
 ## Highlights
 
 | | |
 |---|---|
-| **Markdown editor** | Live (write and read in one pane), Source (Monaco) and Preview. Tables, task lists, Mermaid, LaTeX and `[[wiki links]]`. Tabs, 18 themes, plain `.md` files on your disk. `Ctrl+K` finds anything, and each note lists the notes that link to it. Edits protected files such as `hosts` after you allow administrator access. |
-| **Secure Vault** | Passwords, SSH keys, cards, Wi-Fi, identities, 2-step codes and private notes in one encrypted file, behind a master password and a recovery key. Reminders before cards, licenses and certificates expire. |
-| **Vault Sync** | Optional. Use one vault on all your PCs, end-to-end encrypted through your own Google Drive. Off until you turn it on. |
-| **Browser autofill** | A browser extension fills logins and passkeys, and shows 2-step codes; every fill is approved in Notiq. |
 | **SSH terminal and file manager** | Built-in SSH client, nothing to install. Open a saved server in a terminal, or in a file manager over SFTP: browse, edit files, drag and drop, folders, Trash, reconnect, and your own PC's folders beside the server's. |
 | **Server dashboard** | Every saved Linux server in one grid with live CPU, memory, fullest disk and uptime. |
 | **SSH from your own terminal** | Windows. `ssh name` in PowerShell or VS Code Remote-SSH uses a saved server; Notiq signs in after you allow it, so the key stays in the vault. Off until you turn it on, and off again when Notiq quits. |
 | **Root commands you approve** | Linux servers, experimental. An AI agent asks for a root command; it runs only after you approve it in Notiq with your master password or Windows Hello. The sudo password never goes to the agent. |
 | **SSH tunnels** | Open ports on your PC that lead to ports on a saved server, from its SSH entry: several at once, closed together or one by one. Saved for next time; they keep running when the vault locks unless you choose otherwise. |
+| **Secure Vault** | Passwords, SSH keys, cards, Wi-Fi, identities, 2-step codes and private notes in one encrypted file, behind a master password and a recovery key. Reminders before cards, licenses and certificates expire. |
+| **Markdown editor** | Live (write and read in one pane), Source (Monaco) and Preview. Tables, task lists, Mermaid, LaTeX and `[[wiki links]]`. Tabs, 18 themes, plain `.md` files on your disk. `Ctrl+K` finds anything, and each note lists the notes that link to it. Edits protected files such as `hosts` after you allow administrator access. |
+| **Vault Sync** | Optional. Use one vault on all your PCs, end-to-end encrypted through your own Google Drive. Off until you turn it on. |
+| **Browser autofill** | A browser extension fills logins and passkeys, and shows 2-step codes; every fill is approved in Notiq. |
 | **Android app** | View and copy your vault logins and 2-step codes on your phone, through your synced vault. [Download the APK](https://github.com/trexolab-solution/notiq/releases/download/android/Notiq-android.apk) (64-bit). |
 | **Whiteboard** | An Excalidraw canvas beside your notes. |
 | **Terminal, sticky notes, command palette** | A shell under your notes, sticky notes that float above other windows, and `Ctrl+Shift+P` for everything. |
 | **AI, only if you want it** | Off by default. Run it locally with Ollama, or use Ollama Cloud, OpenRouter, NVIDIA NIM or any OpenAI-compatible service with your own key. |
 
 See all of it, with demos, on the [website](https://trexolab-solution.github.io/notiq/).
+
+## Is it safe to keep my keys in it?
+
+- **On disk:** everything in the vault is one encrypted file, names and folders included. Your master password goes through Argon2id (64 MiB, 3 passes), and the data is sealed with XChaCha20-Poly1305.
+- **What leaves your PC:** the vault goes nowhere unless you turn on sync, and then only encrypted, to your own Google Drive. Connecting to your servers, update checks and the opt-in features under [Privacy](#privacy) are the other network traffic. There is no Notiq server and no telemetry.
+- **Audit:** Notiq has **not** had an independent security audit. The code is open, so you can check it.
+- **The limits:** a short password can be guessed by someone who copies the file, and malware on your PC can read an unlocked vault.
+
+More in [how the vault is protected](VAULT.md#security-model).
 
 ## Get started
 

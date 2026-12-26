@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Notiq: Free Markdown Editor, Password Manager &amp; SSH Client</title>
-<meta name="description" content="Free, open-source Markdown notes app with an offline encrypted password manager, SSH client, SFTP file manager and server dashboard for Windows and Linux.">
+<title>Notiq: Open-Source SSH Client, Server Dashboard &amp; Password Manager</title>
+<meta name="description" content="Free, open-source SSH client, SFTP file manager, server dashboard and offline password manager for Windows and Linux, with a Markdown editor.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <meta name="author" content="TrexoLab">
 <meta name="keywords" content="markdown editor, markdown notes app, offline password manager, open source password manager, encrypted vault, SSH client, SSH key manager, SFTP file manager, SSH tunnel, server monitor, TOTP authenticator, local-first notes, Windows, Linux">
@@ -15,8 +15,8 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Notiq">
 <meta property="og:url" content="https://trexolab-solution.github.io/notiq/">
-<meta property="og:title" content="Notiq: Free Markdown Editor, Password Manager &amp; SSH Client">
-<meta property="og:description" content="Markdown notes, an encrypted password vault and an SSH client in one free, open-source desktop app. No account, no telemetry.">
+<meta property="og:title" content="Notiq: Open-Source SSH Client, Server Dashboard &amp; Password Manager">
+<meta property="og:description" content="Your servers, SSH keys and passwords in one free, open-source desktop app. On your own PC, no account, no telemetry.">
 <meta property="og:image" content="https://trexolab-solution.github.io/notiq/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -24,8 +24,8 @@
 <meta property="og:image:alt" content="Notiq desktop Markdown editor with its encrypted Secure Vault">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Notiq: Free Markdown Editor, Password Manager &amp; SSH Client">
-<meta name="twitter:description" content="Markdown notes, an encrypted password vault and an SSH client in one free, open-source desktop app. No account, no telemetry.">
+<meta name="twitter:title" content="Notiq: Open-Source SSH Client, Server Dashboard &amp; Password Manager">
+<meta name="twitter:description" content="Your servers, SSH keys and passwords in one free, open-source desktop app. On your own PC, no account, no telemetry.">
 <meta name="twitter:image" content="https://trexolab-solution.github.io/notiq/og.png">
 <meta name="twitter:image:alt" content="Notiq desktop Markdown editor with its encrypted Secure Vault">
 <meta name="color-scheme" content="dark light">
@@ -38,7 +38,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://trexolab-solution.github.io/notiq/#app",
       "name": "Notiq",
-      "description": "Free, open-source Markdown notes app with an offline encrypted password manager, SSH client, SFTP file manager and server dashboard for Windows and Linux.",
+      "description": "Free, open-source SSH client, SFTP file manager, server dashboard and offline password manager for Windows and Linux, with a Markdown editor.",
       "url": "https://trexolab-solution.github.io/notiq/",
       "image": "https://trexolab-solution.github.io/notiq/og.png",
       "screenshot": "https://trexolab-solution.github.io/notiq/og.png",
@@ -306,9 +306,9 @@
   <div class="head-in">
     <a class="brand" href="./" aria-label="Notiq home"><img src="logo.png" alt="" width="28" height="28"><span>Notiq</span></a>
     <nav class="nav" aria-label="Primary">
-      <a href="#features">Features</a>
-      <a href="#vault">Vault</a>
       <a href="#servers">Servers</a>
+      <a href="#vault">Vault</a>
+      <a href="#features">Editor</a>
       <a href="#webdav">WebDAV</a>
       <a href="#sync">Sync</a>
       <a href="#autofill">Autofill</a>
@@ -333,9 +333,9 @@
 <section class="hero sealed-field" aria-labelledby="hero-title">
   <div class="container hero-grid">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open-source Markdown editor, password manager and SSH client</p>
-      <h1 id="hero-title">Your notes and secrets, kept on your own machine.</h1>
-      <p class="lead">Notiq is a fast desktop Markdown editor and whiteboard. Passwords, SSH keys and private notes go into a Secure Vault: one encrypted file on your computer. It leaves your PC only if you turn on sync, and then only encrypted.</p>
+      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open-source SSH client, server dashboard and password manager</p>
+      <h1 id="hero-title">Your servers and keys, kept on your own machine.</h1>
+      <p class="lead">Save a server once, then open its terminal or files in one click. SSH keys and passwords stay in one encrypted file on your computer, and Markdown notes sit beside them. No account needed.</p>
       <div class="cta">
         <a class="btn btn-gold btn-lg" id="heroDownload" href="https://github.com/trexolab-solution/notiq/releases/latest"><svg class="i"><use href="#i-download"/></svg><span id="heroDownloadLabel">Download Notiq</span></a>
         <a class="btn btn-line btn-lg" href="https://github.com/trexolab-solution/notiq"><svg class="i"><use href="#i-github"/></svg>View source</a>
@@ -390,6 +390,73 @@ Deploy with <span class="md-b">**zero downtime**</span>.
             <div class="statusbar"><span id="heroStatus">Markdown</span><span>UTF-8</span><span class="sb-right" id="heroWords">17 words</span></div>
           </div>
         </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ SERVERS ═════════════ -->
+<section class="band band-alt" id="servers" aria-labelledby="servers-title">
+  <div class="container split-grid flip">
+    <div class="copy">
+      <h2 id="servers-title">Open, browse and watch your saved servers</h2>
+      <p>Notiq has its own SSH client, so there is nothing to install. Pick a server from the vault and it signs in with the key or password you saved: in the terminal, or in a file manager over SFTP.</p>
+      <ul class="ticks">
+        <li>Browse, edit and save files on the server without leaving Notiq</li>
+        <li>Select with a click-and-drag band, see Properties (size of a folder, owner, permissions), and compress to zip or extract an archive on the server</li>
+        <li>Drag files and folders in and out, or paste files you copied in Explorer</li>
+        <li>Deleted items go to the server’s Trash first, so you can restore them</li>
+        <li>Replace or keep both when a name is taken; it reconnects by itself if the link drops</li>
+        <li>Host keys are confirmed once and remembered, and a changed key is refused</li>
+        <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on, and off again when Notiq quits</li>
+        <li><b>Root commands you approve (Linux servers, experimental):</b> an AI agent asks, a small window shows the command and why, and it runs only after your master password or Windows Hello. The sudo password never goes to the agent. <a href="guide.html#root-commands">How to set it up</a></li>
+        <li><b>Server dashboard:</b> every saved SSH server in one grid with live CPU, memory, fullest disk and uptime. A new server’s key is never trusted without you</li>
+        <li><b>This PC beside the server:</b> drag files across, or Sync to upload only what is new or changed. Nothing is deleted on the server</li>
+        <li>Save command snippets per server, open a server from an <code>ssh://Name</code> link in a note, and run shell code blocks with a Run button</li>
+        <li><b>SSH tunnels:</b> open ports on this PC that lead to ports on the server, several at once, saved for next time. By default they keep running when the vault locks; a switch closes them with the lock instead. Anything on this PC can use that port, so forward only services that ask for a login</li>
+        <li><b>Server monitor for Linux servers:</b> a saved SSH entry shows CPU and load, memory, swap and disks with live graphs, plus host name, system, kernel, uptime and processor. While in view it signs in by itself and runs one fixed read-only command; after a failed sign-in or <b>Disconnect</b> it waits for you</li>
+      </ul>
+    </div>
+    <div>
+      <figure class="win" aria-label="The remote file manager showing a server’s home folder">
+        <div class="win-bar" aria-hidden="true">
+          <span class="win-brand"><img src="logo.png" alt="" width="14" height="14">Notiq</span>
+          <span class="win-title">Files · Oracle vps1</span>
+          <span class="win-ctl"><svg class="i"><use href="#i-minus"/></svg><svg class="i"><use href="#i-square"/></svg><svg class="i"><use href="#i-x"/></svg></span>
+        </div>
+        <div class="win-body col fm" aria-hidden="true">
+          <div class="fm-path">
+            <span class="fm-ib"><svg class="i" aria-hidden="true" style="transform:rotate(-90deg)"><use href="#i-arrow"/></svg></span>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></span>
+            <span class="fm-crumbs">/ home / <b>ubuntu</b></span>
+            <span class="fm-filter"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>Filter</span>
+          </div>
+          <div class="fm-tools">
+            <span class="fm-ib"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-download"/></svg></span>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></span>
+            <i class="sep"></i>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></span>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span>
+            <i class="sep"></i>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></span>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span>
+            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span>
+            <span class="fm-hint">Drag files here to upload</span>
+          </div>
+          <div class="fm-head"><span>Name</span><span>Size</span><span>Modified</span></div>
+          <div class="fm-row"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>app</span><span></span><span>13 Nov, 09:12</span></div>
+          <div class="fm-row is-sel"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>backups</span><span></span><span>12 Nov, 23:40</span></div>
+          <div class="fm-row"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>logs</span><span></span><span>13 Nov, 11:03</span></div>
+          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>deploy.sh</span><span>2.1 KB</span><span>10 Nov, 18:22</span></div>
+          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>nginx.conf</span><span>4.8 KB</span><span>8 Nov, 07:15</span></div>
+          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>notes.md</span><span>912 B</span><span>2 Nov, 14:50</span></div>
+          <div class="fm-xfer">
+            <div class="fm-xfer-h">Uploading 2 items</div>
+            <div class="fm-xfer-r"><span>site.zip</span><span class="fm-bar"><i style="width:68%"></i></span></div>
+            <div class="fm-xfer-r"><span>photos</span><span class="fm-ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></div>
+          </div>
+        </div>
+        <div class="statusbar" aria-hidden="true"><span>6 items</span><span class="sb-right">Connected</span></div>
       </figure>
     </div>
   </div>
@@ -656,73 +723,6 @@ Build a **reading tracker** that works offline.
       <li><svg class="i" aria-hidden="true"><use href="#i-timer"/></svg><div><h3>Your limits</h3><p>Set how many times it can be imported and how long it works. The file can be deleted after its last import.</p></div></li>
       <li><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><div><h3>Items that remove themselves</h3><p>Imported items can be removed after a set time or on a date. Notiq applies this rule; it can’t take back what the receiver already copied.</p></div></li>
     </ul>
-  </div>
-</section>
-
-<!-- ═════════════ SERVERS ═════════════ -->
-<section class="band band-alt" id="servers" aria-labelledby="servers-title">
-  <div class="container split-grid flip">
-    <div class="copy">
-      <h2 id="servers-title">Open, browse and watch your saved servers</h2>
-      <p>Notiq has its own SSH client, so there is nothing to install. Pick a server from the vault and it signs in with the key or password you saved: in the terminal, or in a file manager over SFTP.</p>
-      <ul class="ticks">
-        <li>Browse, edit and save files on the server without leaving Notiq</li>
-        <li>Select with a click-and-drag band, see Properties (size of a folder, owner, permissions), and compress to zip or extract an archive on the server</li>
-        <li>Drag files and folders in and out, or paste files you copied in Explorer</li>
-        <li>Deleted items go to the server’s Trash first, so you can restore them</li>
-        <li>Replace or keep both when a name is taken; it reconnects by itself if the link drops</li>
-        <li>Host keys are confirmed once and remembered, and a changed key is refused</li>
-        <li><b>Your own terminal and VS Code (Windows):</b> run <code>ssh name</code> and Notiq signs in with the saved key or password after you allow it. The key never leaves the vault. Off until you turn it on, and off again when Notiq quits</li>
-        <li><b>Root commands you approve (Linux servers, experimental):</b> an AI agent asks, a small window shows the command and why, and it runs only after your master password or Windows Hello. The sudo password never goes to the agent. <a href="guide.html#root-commands">How to set it up</a></li>
-        <li><b>Server dashboard:</b> every saved SSH server in one grid with live CPU, memory, fullest disk and uptime. A new server’s key is never trusted without you</li>
-        <li><b>This PC beside the server:</b> drag files across, or Sync to upload only what is new or changed. Nothing is deleted on the server</li>
-        <li>Save command snippets per server, open a server from an <code>ssh://Name</code> link in a note, and run shell code blocks with a Run button</li>
-        <li><b>SSH tunnels:</b> open ports on this PC that lead to ports on the server, several at once, saved for next time. By default they keep running when the vault locks; a switch closes them with the lock instead. Anything on this PC can use that port, so forward only services that ask for a login</li>
-        <li><b>Server monitor for Linux servers:</b> a saved SSH entry shows CPU and load, memory, swap and disks with live graphs, plus host name, system, kernel, uptime and processor. While in view it signs in by itself and runs one fixed read-only command; after a failed sign-in or <b>Disconnect</b> it waits for you</li>
-      </ul>
-    </div>
-    <div>
-      <figure class="win" aria-label="The remote file manager showing a server’s home folder">
-        <div class="win-bar" aria-hidden="true">
-          <span class="win-brand"><img src="logo.png" alt="" width="14" height="14">Notiq</span>
-          <span class="win-title">Files · Oracle vps1</span>
-          <span class="win-ctl"><svg class="i"><use href="#i-minus"/></svg><svg class="i"><use href="#i-square"/></svg><svg class="i"><use href="#i-x"/></svg></span>
-        </div>
-        <div class="win-body col fm" aria-hidden="true">
-          <div class="fm-path">
-            <span class="fm-ib"><svg class="i" aria-hidden="true" style="transform:rotate(-90deg)"><use href="#i-arrow"/></svg></span>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></span>
-            <span class="fm-crumbs">/ home / <b>ubuntu</b></span>
-            <span class="fm-filter"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>Filter</span>
-          </div>
-          <div class="fm-tools">
-            <span class="fm-ib"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-download"/></svg></span>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></span>
-            <i class="sep"></i>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></span>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span>
-            <i class="sep"></i>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></span>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span>
-            <span class="fm-ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span>
-            <span class="fm-hint">Drag files here to upload</span>
-          </div>
-          <div class="fm-head"><span>Name</span><span>Size</span><span>Modified</span></div>
-          <div class="fm-row"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>app</span><span></span><span>13 Nov, 09:12</span></div>
-          <div class="fm-row is-sel"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>backups</span><span></span><span>12 Nov, 23:40</span></div>
-          <div class="fm-row"><span><svg class="i k-folder" aria-hidden="true"><use href="#i-folder"/></svg>logs</span><span></span><span>13 Nov, 11:03</span></div>
-          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>deploy.sh</span><span>2.1 KB</span><span>10 Nov, 18:22</span></div>
-          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>nginx.conf</span><span>4.8 KB</span><span>8 Nov, 07:15</span></div>
-          <div class="fm-row"><span><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>notes.md</span><span>912 B</span><span>2 Nov, 14:50</span></div>
-          <div class="fm-xfer">
-            <div class="fm-xfer-h">Uploading 2 items</div>
-            <div class="fm-xfer-r"><span>site.zip</span><span class="fm-bar"><i style="width:68%"></i></span></div>
-            <div class="fm-xfer-r"><span>photos</span><span class="fm-ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></div>
-          </div>
-        </div>
-        <div class="statusbar" aria-hidden="true"><span>6 items</span><span class="sb-right">Connected</span></div>
-      </figure>
-    </div>
   </div>
 </section>
 
