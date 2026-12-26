@@ -5,6 +5,8 @@ import { Facet, type EditorState, type Range } from "@codemirror/state";
 import katex from "katex";
 import { frontmatterEnd } from "./liveBlocks";
 import { copyButton } from "./liveCopy";
+import { safeStyle } from "../../../lib/noteSafety";
+export { SAFE_STYLE, safeStyle } from "../../../lib/noteSafety";
 
 /**
  * Live preview in one pane: the markdown stays the text of the document, and these decorations only change how it is
@@ -158,18 +160,6 @@ export function definitions(state: EditorState) {
     if (a) abbrs.set(a[1], a[2].trim());
   }
   return { refs, abbrs };
-}
-
-/** The style properties a note's HTML may set: looks only, nothing that moves or covers the page. */
-export const SAFE_STYLE = ["color", "background-color", "text-align", "font-weight", "font-style", "text-decoration"];
-export function safeStyle(css: string): string {
-  const out: string[] = [];
-  for (const part of css.split(";")) {
-    const i = part.indexOf(":");
-    const prop = part.slice(0, i).trim().toLowerCase(), value = part.slice(i + 1).trim();
-    if (i > 0 && SAFE_STYLE.includes(prop) && /^[#\w\s.,%()-]+$/.test(value) && !/url|expression/i.test(value)) out.push(`${prop}: ${value}`);
-  }
-  return out.join("; ");
 }
 
 /** The first line of a code block while the cursor is elsewhere: the language and a copy button, not ```. */

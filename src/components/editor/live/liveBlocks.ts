@@ -25,7 +25,19 @@ export function splitRow(row: string): string[] {
   return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 }
 
-const cellHtml = (md: string) => DOMPurify.sanitize(marked.parseInline(md, { async: false }) as string);
+/** Puts a note's HTML into an element: no style sheets or form controls, and styles that only change the look. */
+function drawHtml(el: HTMLElement, html: string) {
+  el.innerHTML = DOMPurify.sanitize(html, {
+    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
+    FORBID_ATTR: ["class", "id"],
+  });
+  // Set through the DOM (a style attribute may be refused by the CSP).
+  for (const styled of el.querySelectorAll<HTMLElement>("[style]")) {
+    const css = safeStyle(styled.getAttribute("style") ?? "");
+    styled.removeAttribute("style");
+    for (const rule of css.split("; ").filter(Boolean)) styled.style.setProperty(rule.slice(0, rule.indexOf(":")), rule.slice(rule.indexOf(":") + 2));
+  }
+}
 
 /** A markdown table drawn as a table. */
 export class TableWidget extends WidgetType {
@@ -42,7 +54,7 @@ export class TableWidget extends WidgetType {
       const tr = document.createElement("tr");
       cells.forEach((c, i) => {
         const cell = document.createElement(tag);
-        cell.innerHTML = cellHtml(c);
+        drawHtml(cell, marked.parseInline(c, { async: false }) as string);
         if (align[i]) cell.style.textAlign = align[i];
         tr.appendChild(cell);
       });
@@ -82,16 +94,7 @@ export class HtmlWidget extends WidgetType {
   toDOM() {
     const d = document.createElement("div");
     d.className = "cm-live-html-block";
-    d.innerHTML = DOMPurify.sanitize(marked.parse(this.source, { async: false }) as string, {
-      FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
-      FORBID_ATTR: ["class", "id"],
-    });
-    // Only styles that change the look are kept, set through the DOM (a style attribute may be refused by the CSP).
-    for (const el of d.querySelectorAll<HTMLElement>("[style]")) {
-      const css = safeStyle(el.getAttribute("style") ?? "");
-      el.removeAttribute("style");
-      for (const rule of css.split("; ").filter(Boolean)) el.style.setProperty(rule.slice(0, rule.indexOf(":")), rule.slice(rule.indexOf(":") + 2));
-    }
+    drawHtml(d, marked.parse(this.source, { async: false }) as string);
     for (const img of d.querySelectorAll("img")) {
       const src = this.resolve(img.getAttribute("src") ?? "");
       if (src) img.setAttribute("src", src); else img.removeAttribute("src");
