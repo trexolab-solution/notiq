@@ -84,9 +84,16 @@ export const AGENT_NOTE = `========== NOTIQ: ROOT COMMANDS (added by Notiq) ====
 To run something as root, ask the user through \`notiq-run\`:
 
 \`\`\`bash
-cd / && notiq-run --reason "What it does and why, in one sentence" -- /usr/bin/apt-get install -y nginx
+cd / && notiq-run --reason "What: install the nginx web server
+Why: the site needs it to answer requests
+Changes: installs the nginx package and starts its service
+Undo: apt-get remove nginx" -- /usr/bin/apt-get install -y nginx
 \`\`\`
 
+- \`--reason\` is what the user reads before approving. Write it as those four lines, starting with exactly \`What:\`,
+  \`Why:\`, \`Changes:\` and \`Undo:\`, the rest in the user's language. One plain sentence each, at most 500 characters
+  in all. Under \`Changes:\` name the files, services or users touched; under \`Undo:\` your backup or how to revert, or
+  "nothing changes". Don't repeat the command.
 - Ask only when root is really needed. One task per request, and one request at a time.
 - The user has 2 minutes to answer, then the command runs. Give your shell a timeout of at least 10 minutes. If
   your wait is cut off, an approved command keeps running: check what it did before asking again.
