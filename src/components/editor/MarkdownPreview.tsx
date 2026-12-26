@@ -17,6 +17,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useAppStore } from "../../store";
 import { remarkWikiLinks } from "../../lib/remarkWikiLinks";
 import { remarkAlerts } from "../../lib/remarkAlerts";
+import { rehypeNoteSafety } from "../../lib/noteSafety";
 import { escapeStrayMath } from "../../lib/strayMath";
 import { resolveNoteHref } from "../../lib/resolveNote";
 import { Backlinks } from "./Backlinks";
@@ -59,13 +60,14 @@ const sanitizeSchema: typeof defaultSchema = {
     ...defaultSchema.attributes,
     "*": [
       ...(defaultSchema.attributes?.["*"] ?? []),
-      "className", "dataAlert", "dataAlertTitle",
+      // Only the classes the preview's own plugins write: any other could borrow the app's styles (a full-screen overlay).
+      ["className", /^markdown-alert/, "math", "math-inline", "math-display"], "dataAlert", "dataAlertTitle",
     ],
     div: [
       ...(defaultSchema.attributes?.["div"] ?? []),
-      "className", "style",
+      "style",
     ],
-    span: ["className", "style", "ariaHidden"],
+    span: ["style", "ariaHidden"],
     p: [...(defaultSchema.attributes?.["p"] ?? []), "style"],
     mark: [],
     abbr: ["title"],
@@ -82,10 +84,7 @@ const sanitizeSchema: typeof defaultSchema = {
       ...(defaultSchema.attributes?.["a"] ?? []),
       "target", "rel",
     ],
-    code: [
-      ...(defaultSchema.attributes?.["code"] ?? []),
-      "className",
-    ],
+    code: [["className", /^language-./, "math-inline", "math-display"]],
     // KaTeX annotation
     annotation: ["encoding"],
     math: ["xmlns"],
@@ -288,6 +287,7 @@ export const MarkdownPreview = React.memo(
           rehypeRaw,
           makeRehypeLocalImages(activeTab),
           [rehypeSanitize, sanitizeSchema] as [typeof rehypeSanitize, typeof sanitizeSchema],
+          rehypeNoteSafety,
           rehypeHighlight,
           rehypeSlug,
           rehypeKatex,

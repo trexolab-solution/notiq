@@ -40,9 +40,9 @@ const MANAGE_KEY = "notiq.webdavManage";
 const getShareManage = (): boolean => { try { return localStorage.getItem(MANAGE_KEY) === "1"; } catch { return false; } };
 const setShareManage = (on: boolean) => { try { localStorage.setItem(MANAGE_KEY, on ? "1" : "0"); } catch { /* not remembered */ } };
 
-/** Whether sharing uses HTTPS with a self-signed certificate. Off by default: some WebDAV apps refuse such certificates. */
+/** Whether sharing uses HTTPS with a self-signed certificate. On unless turned off (some WebDAV apps refuse such certificates). */
 const HTTPS_KEY = "notiq.webdavHttps";
-const getShareHttps = (): boolean => { try { return localStorage.getItem(HTTPS_KEY) === "1"; } catch { return false; } };
+const getShareHttps = (): boolean => { try { return localStorage.getItem(HTTPS_KEY) !== "0"; } catch { return true; } };
 const setShareHttps = (on: boolean) => { try { localStorage.setItem(HTTPS_KEY, on ? "1" : "0"); } catch { /* not remembered */ } };
 
 /** What a phone may do, in words (managing includes uploading). */
