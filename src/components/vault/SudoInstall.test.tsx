@@ -78,7 +78,7 @@ describe("SudoInstall", () => {
     await type("master-made-up", "current-password");
     const go = [...document.querySelectorAll("button")].find((b) => b.textContent === "Remove from server") as HTMLButtonElement;
     await act(async () => { go.click(); });
-    expect(invoke).toHaveBeenCalledWith("sudo_remove", { path: "a.ssh", password: null, master: "master-made-up", hello: false, forget: false });
+    expect(invoke).toHaveBeenCalledWith("sudo_remove", { path: "a.ssh", password: null, master: "master-made-up", hello: false, forget: true });
     await act(async () => { root.unmount(); });
   });
 

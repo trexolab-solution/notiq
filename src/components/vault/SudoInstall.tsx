@@ -21,7 +21,7 @@ export function SudoInstall({ path, login, passwordSaved, remove = false, onSave
   const [helloOn, setHelloOn] = useState(false);
   const [typing, setTyping] = useState(false);
   const [tell, setTell] = useState(true);
-  const [forget, setForget] = useState(false);
+  const [forget, setForget] = useState(true);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   const hello = helloOn && !typing;
   const root = login === "root";
