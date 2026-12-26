@@ -191,7 +191,10 @@ export function ReasonNote({ reason }: { reason: string }) {
   if (parts) {
     const [what, ...rest] = parts;
     return (
-      <div data-testid="ssh-run-reason" className="max-h-56 overflow-auto break-words">
+      <div data-testid="ssh-run-reason"
+           className="rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)] px-3 py-2.5">
+        <div className="mb-1.5 text-xs font-medium text-[var(--color-primary)]">The AI says (not checked by Notiq)</div>
+        <div className="max-h-48 overflow-auto break-words">
         <p className="m-0 text-[15px] font-semibold leading-snug text-[var(--color-text)]">{what[1]}</p>
         {rest.length > 0 && (
           <dl className="m-0 mt-2.5 grid grid-cols-[72px_minmax(0,1fr)] text-[13px] leading-snug">
@@ -203,7 +206,7 @@ export function ReasonNote({ reason }: { reason: string }) {
             ))}
           </dl>
         )}
-        <p className="m-0 mt-1 text-[11px] text-[var(--color-text-muted)]">Written by the AI. Notiq has not checked it.</p>
+        </div>
       </div>
     );
   }

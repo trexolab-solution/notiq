@@ -18,7 +18,8 @@ const lined = (command: string) =>
   command.replace(/(?<!\\)((?:\\\\)*)\\([nt])/g, (_, typed: string, c: string) => typed + (c === "n" ? "\n" : "\t"));
 /** The shown command as a shell takes it, for copying. */
 const runnable = (command: string) =>
-  command.replace(/\\([\\nt])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : "\\"));
+  command.replace(/\\(\\|n|t|r|u\{([0-9a-f]+)\})/g, (_, c: string, code?: string) =>
+    code ? String.fromCodePoint(parseInt(code, 16)) : c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : "\\");
 
 /**
  * Asks about a command a server wants to run as root. In its own small window (`SudoPromptApp`), and mounted in the
@@ -96,7 +97,15 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     // In a window still hidden nothing has a size yet: looked again once it is on screen.
     const later = setTimeout(look, ARM_MS);
     window.addEventListener("focus", look);
+    // A line that appears above the end moves it after it was looked at.
+    const content = body.firstElementChild;
+    let tall = content?.scrollHeight;
+    const grown = content && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => { if (content.scrollHeight !== tall) { tall = content.scrollHeight; again(); } })
+      : null;
+    if (content) grown?.observe(content);
     return () => {
+      grown?.disconnect();
       clearTimeout(later);
       body.removeEventListener("scroll", look);
       window.removeEventListener("resize", again);
@@ -135,7 +144,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
   return (
-    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]" title={<>Run as {ask.runAs}?<span className="block truncate text-xs font-normal text-[var(--color-text-muted)]">{ask.title} · {ask.target}</span></>}
+    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]" title={<>Run as {ask.runAs}?<span className="block whitespace-normal break-all text-xs font-normal text-[var(--color-text-muted)]">{ask.title} · {ask.target}</span></>}
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
@@ -192,7 +201,7 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
             </>
           )}
           <p className="m-0 text-xs leading-relaxed text-[var(--color-text-muted)]">
-            Folder <span className="font-mono text-[var(--color-text)]">{ask.folder}</span> · {ask.user || "a user with no name"} (user id {ask.uid}) · asked {askedAt(ask.askedAt)}
+            Folder <span className="break-all font-mono text-[var(--color-text)]">{ask.folder}</span> · {ask.user || "a user with no name"} (user id {ask.uid}) · asked {askedAt(ask.askedAt)}
             {!ours && <span className="block">Files the command opens by itself, or from a script in it, are not checked.</span>}
           </p>
         </div>

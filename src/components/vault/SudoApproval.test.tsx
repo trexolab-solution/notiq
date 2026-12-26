@@ -214,7 +214,7 @@ describe("SudoApproval", () => {
     };
     const laid = await show("What: restart nginx\nWhy: new config\nUndo: restart again");
     expect(laid).toContain("Whynew config");
-    expect(laid).toContain("Notiq has not checked it");
+    expect(laid.startsWith("The AI says (not checked by Notiq)")).toBe(true);
     for (const other of ["first\nWhat: restart nginx", "Why: x\nWhat: y", "What: a\nWhat: b"]) {
       expect(await show(other)).toContain("in the AI's words");
     }
