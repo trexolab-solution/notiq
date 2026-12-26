@@ -24,6 +24,12 @@
   <a href="https://tauri.app/"><img src="https://img.shields.io/badge/built%20with-Tauri%20v2-e68a00?style=flat-square" alt="Built with Tauri" /></a>
 </p>
 
+<p align="center">
+  <img src="docs/notiq-demo.gif" alt="Saving a server in Notiq, then opening its terminal, its files and the server dashboard" width="900" />
+  <br/>
+  <sub>Notiq's own interface, with sample servers.</sub>
+</p>
+
 ---
 
 ## What it is
