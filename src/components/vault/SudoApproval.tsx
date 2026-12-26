@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Clock } from "lucide-react";
-import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
+import { ChevronRight, Clock } from "lucide-react";
+import { Dialog, DialogBody, DialogButton } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
+import { CopyIconButton } from "./CopyIconButton";
 import { SudoDisclosure } from "./SudoDisclosure";
-import { ARM_MS, CommandBlock, Facts, OptionCheck, ReasonNote, type Row } from "./SshTerminalApproval";
+import { ARM_MS, CommandBlock, OptionCheck, ReasonNote } from "./SshTerminalApproval";
 import { onSudoChanged, sudoAnswer, sudoPending, type SudoAsk } from "../../lib/sudo";
 import { helloStatus } from "../../lib/hello";
 
 /** The moment in this computer's own time zone, with the zone named. */
 const askedAt = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" });
+
+/** A script's line breaks and tabs, shown as such. A typed backslash is doubled by the app, so it stays as written. */
+const lined = (command: string) =>
+  command.replace(/(?<!\\)((?:\\\\)*)\\([nt])/g, (_, typed: string, c: string) => typed + (c === "n" ? "\n" : "\t"));
+/** The shown command as a shell takes it, for copying. */
+const runnable = (command: string) =>
+  command.replace(/\\(\\|n|t|r|u\{([0-9a-f]+)\})/g, (_, c: string, code?: string) =>
+    code ? String.fromCodePoint(parseInt(code, 16)) : c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : "\\");
 
 /**
  * Asks about a command a server wants to run as root. In its own small window (`SudoPromptApp`), and mounted in the
@@ -56,6 +65,8 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
   useEffect(() => { const t = setTimeout(() => setArmed(true), ARM_MS); return () => clearTimeout(t); }, []);
   const [seen, setSeen] = useState(false);
   const [scriptSeen, setScriptSeen] = useState(false);
+  // A short command is open from the start; anything longer is opened by the person, and Run waits for that.
+  const [open, setOpen] = useState(() => ask.content === null && !ask.script && !ask.command.includes("\\n") && ask.command.length <= 120);
   const [helloOn, setHelloOn] = useState(false);
   useEffect(() => { void Promise.resolve().then(helloStatus).then((s) => setHelloOn(s.enabled)).catch(() => {}); }, []);
   // A typed password wins; with none, the button asks Windows Hello.
@@ -79,19 +90,28 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     };
     // What fitted before may not fit now.
     const again = () => { setInView(false); look(); };
-    look();
+    // Opening the command moves the end: looked at afresh.
+    again();
     body.addEventListener("scroll", look);
     window.addEventListener("resize", again);
     // In a window still hidden nothing has a size yet: looked again once it is on screen.
     const later = setTimeout(look, ARM_MS);
     window.addEventListener("focus", look);
+    // A line that appears above the end moves it after it was looked at.
+    const content = body.firstElementChild;
+    let tall = content?.scrollHeight;
+    const grown = content && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => { if (content.scrollHeight !== tall) { tall = content.scrollHeight; again(); } })
+      : null;
+    if (content) grown?.observe(content);
     return () => {
+      grown?.disconnect();
       clearTimeout(later);
       body.removeEventListener("scroll", look);
       window.removeEventListener("resize", again);
       window.removeEventListener("focus", look);
     };
-  }, []);
+  }, [open]);
 
   const answer = async (allow: boolean) => {
     setBusy(true);
@@ -109,12 +129,6 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     }
   };
 
-  // Who it runs as is in the title.
-  const rows: Row[] = [
-    ["Server", `${ask.title} (${ask.target})`], ["Folder", ask.folder],
-    ["Asked by", `${ask.user || "a user with no name"} (user id ${ask.uid})`],
-    ["Asked at", askedAt(ask.askedAt)],
-  ];
   // Alt+F4 on the small window.
   const deny = useRef(() => {});
   useEffect(() => { deny.current = () => { void answer(false); }; });
@@ -122,13 +136,15 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
     const off = Promise.resolve().then(() => listen("sudo:dismiss", () => deny.current())).catch(() => undefined);
     return () => { void off.then((un) => un?.()); };
   }, []);
+  const command = ask.script ? lined(ask.command) : ask.command;
+  const count = command.split("\n").length + (ask.content?.split("\n").length ?? 0);
   // The last half minute catches the eye, the last ten seconds more so.
   const urgency = ask.secondsLeft <= 10 ? "font-bold text-[var(--color-danger,#dc2626)] motion-safe:animate-pulse"
     : ask.secondsLeft <= 30 ? "font-semibold text-[var(--color-warning)]" : "text-[var(--color-text-muted)]";
   const left = `${Math.floor(ask.secondsLeft / 60)}:${String(ask.secondsLeft % 60).padStart(2, "0")}`;
 
   return (
-    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]" title={`Run as ${ask.runAs}?`}
+    <Dialog role="alertdialog" size="md" icon="shield" zClassName="z-[96000]" title={<>Run as {ask.runAs}?<span className="block whitespace-normal break-all text-xs font-normal text-[var(--color-text-muted)]">{ask.title} · {ask.target}</span></>}
             onClose={() => void answer(false)} closeOnBackdrop={false} defaultFocus="cancel">
       <DialogBody>
         <div className="flex flex-col gap-3">
@@ -159,27 +175,50 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
               <SudoDisclosure title="Show the command"><CommandBlock command={ask.command} /></SudoDisclosure>
             </>
           ) : (
-            <div ref={commands} className="flex flex-col gap-3">
-              <CommandBlock command={ask.command} onSeen={setSeen} />
-              {ask.content !== null && <CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} />}
-              <div ref={end} aria-hidden className="-mt-3 h-0" />
+            <>
               {ask.reason ? <ReasonNote reason={ask.reason} /> : <p className="m-0 text-xs text-[var(--color-text-muted)]">No reason was given.</p>}
-            </div>
+              <div ref={commands} className="overflow-hidden rounded-lg border border-[var(--color-border)]">
+                <div className="flex items-center gap-1 pr-1.5">
+                  <button type="button" aria-expanded={open} onClick={() => setOpen((was) => !was)}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left text-[13px] font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)]">
+                    <ChevronRight size={14} aria-hidden className={`shrink-0 text-[var(--color-text-muted)] transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
+                    {open ? "Command" : "View command"}
+                    {count > 1 && <span className="text-xs font-normal text-[var(--color-text-muted)]">{count} lines</span>}
+                  </button>
+                  <CopyIconButton value={runnable(ask.command)} label="command" />
+                </div>
+                {/* Mounted only while open: a hidden box has no size, and would count as read. */}
+                {open && (
+                  <div className="border-t border-[var(--color-border)]">
+                    <CommandBlock bare command={command} onSeen={setSeen} />
+                    {ask.content !== null && (
+                      <div className="border-t border-[var(--color-border)] p-3"><CommandBlock label="Script" command={ask.content} onSeen={setScriptSeen} /></div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div ref={end} aria-hidden className="-mt-3 h-0" />
+            </>
           )}
-          <Facts rows={rows} />
-          {!ours && <p className="m-0 text-xs text-[var(--color-text-muted)]">Files the command opens by itself, or from a script in it, are not checked.</p>}
+          <p className="m-0 text-xs leading-relaxed text-[var(--color-text-muted)]">
+            Folder <span className="break-all font-mono text-[var(--color-text)]">{ask.folder}</span> · {ask.user || "a user with no name"} (user id {ask.uid}) · asked {askedAt(ask.askedAt)}
+            {!ours && <span className="block">Files the command opens by itself, or from a script in it, are not checked.</span>}
+          </p>
         </div>
       </DialogBody>
       {/* Outside the scrolling part: what is needed to answer is never out of sight. */}
-      <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--color-border)] px-[var(--dlg-pad-x)] py-3">
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-[var(--color-border)] px-[var(--dlg-pad-x)] py-3">
           <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
-            Master password
+            <span className="flex items-baseline justify-between">
+              Master password
+              <span data-testid="sudo-countdown" aria-label={`Expires in ${left}`} className={`inline-flex items-center gap-1 text-xs font-normal tabular-nums ${urgency}`}><Clock size={12} aria-hidden />{left}</span>
+            </span>
             <PasswordInput autoFocus autoComplete="current-password" placeholder={helloOn ? "Or use Windows Hello below" : "Required to approve"} value={password} onChange={(e) => setPassword(e.target.value)}
                            onKeyDown={(e) => { if (e.key === "Enter" && password && ready) void answer(true); }} />
           </label>
           {ours || ask.approver || ask.touches ? null : ask.script ? (
-            <p role="alert" className="m-0 rounded-lg border border-[var(--color-warning)] px-3 py-2 text-xs text-[var(--color-text)]">
-              <strong>This runs a script.</strong>{" "}
+            <p role="alert" className="m-0 text-xs leading-relaxed text-[var(--color-text-muted)]">
+              <strong className="text-[var(--color-warning)]">This runs a script.</strong>{" "}
               {ask.content !== null && "Its owner can change the file, so the server runs the copy shown above, from a folder of its own. "}
               Files it reads or runs, for instance ones it copies or includes, are not shown or checked, and whoever owns them can
               change them.
@@ -189,17 +228,17 @@ function SudoDialog({ ask, onDone }: { ask: SudoAsk; onDone: () => Promise<void>
                        warning={`Those runs get ${ask.runAs} without you seeing them. Files the command opens by itself can change in between.`} />}
           {!read && (
             // Said beside the button: the note under a long command has scrolled out of sight by now.
-            <button type="button" onClick={() => (seen && !inView ? end : commands).current?.scrollIntoView({ block: seen && !inView ? "end" : "start" })}
+            <button type="button" onClick={() => { setOpen(true); (seen && !inView ? end : commands).current?.scrollIntoView({ block: seen && !inView ? "end" : "start" }); }}
                     className="cursor-pointer border-0 bg-transparent p-0 text-left text-xs font-medium text-[var(--color-warning)] underline">
-              To enable Run: scroll the {ask.content !== null && seen ? "script" : "command"} above to its end.
+              {open ? `To enable Run: scroll the ${ask.content !== null && seen ? "script" : "command"} above to its end.` : "View the command to enable Run."}
             </button>
           )}
           {error && <p role="alert" className="m-0 text-xs text-[var(--color-danger,#dc2626)]">{error}</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <DialogButton cancel className="justify-center" disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
+            <DialogButton variant="primary" className="justify-center" disabled={!ready} onClick={() => void answer(true)}>{hello ? "Run with Windows Hello" : `Run as ${ask.runAs}`}</DialogButton>
+          </div>
       </div>
-      <DialogFooter start={<span data-testid="sudo-countdown" className={`inline-flex items-center gap-1.5 text-xs tabular-nums ${urgency}`}><Clock size={13} aria-hidden />Expires in {left}</span>}>
-        <DialogButton cancel disabled={busy} onClick={() => void answer(false)}>Deny</DialogButton>
-        <DialogButton variant="primary" disabled={!ready} onClick={() => void answer(true)}>{hello ? "Run with Windows Hello" : `Run as ${ask.runAs}`}</DialogButton>
-      </DialogFooter>
     </Dialog>
   );
 }

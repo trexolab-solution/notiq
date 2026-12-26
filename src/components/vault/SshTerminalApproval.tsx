@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { Check, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
@@ -111,7 +111,7 @@ export function Facts({ rows }: { rows: Row[] }) {
  * An agent's command, whole and as it is (the app refuses one with characters that can't be seen). A long one can
  * end far below the box, so `onSeen` stays false until its end has been on screen.
  */
-export function CommandBlock({ command, onSeen, label = "Command" }: { command: string; onSeen?: (seen: boolean) => void; label?: string }) {
+export function CommandBlock({ command, onSeen, label = "Command", bare }: { command: string; onSeen?: (seen: boolean) => void; label?: string; bare?: boolean }) {
   const box = useRef<HTMLPreElement>(null);
   const [more, setMore] = useState(false);
   // Padding is named, not shown, so it can't push the rest out of sight.
@@ -146,7 +146,7 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
   }, [command, onSeen]);
   return (
     <div>
-      <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `${label} (${lines} lines)` : label}</div>
+      {!bare && <div className="mb-1 text-xs font-medium text-[var(--color-text-muted)]">{lines > 1 ? `${label} (${lines} lines)` : label}</div>}
       <pre ref={box} tabIndex={0} aria-label={label} data-testid="ssh-run-command"
            onScroll={(e) => {
              const el = e.currentTarget;
@@ -154,7 +154,7 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
              reached.current = Math.max(reached.current, el.scrollTop + el.clientHeight);
              if (el.scrollHeight - reached.current <= 2) onSeen?.(true);
            }}
-           className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-3 font-mono text-sm font-semibold leading-relaxed text-[var(--color-text)] select-text [direction:ltr] [unicode-bidi:bidi-override]">{text}</pre>
+           className={`m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all bg-[var(--color-bg)] px-3 py-3 font-mono text-sm leading-relaxed text-[var(--color-text)] select-text [direction:ltr] [unicode-bidi:bidi-override] ${bare ? "" : "rounded-lg border border-[var(--color-border)] font-semibold"}`}>{text}</pre>
       {more && (
         <p data-testid="ssh-run-more" className="m-0 mt-1 text-xs font-medium text-[var(--color-warning)]">
           There is more below. Scroll through to the end of the {label.toLowerCase()} to run it.
@@ -167,8 +167,49 @@ export function CommandBlock({ command, onSeen, label = "Command" }: { command: 
   );
 }
 
+/**
+ * The four lines agents are asked to write, "What:" first. Null for anything else, which is then shown as it came:
+ * nothing of the agent's text may be dropped or moved.
+ */
+function reasonParts(reason: string): [string, string][] | null {
+  const parts: [string, string][] = [];
+  const names = ["What", "Why", "Changes", "Undo"];
+  for (const line of reason.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const found = /^(What|Why|Changes|Undo):\s*(.*)$/.exec(line);
+    if (!found) {
+      if (!parts.length) return null;
+      parts[parts.length - 1][1] += ` ${line}`;
+    } else if (names.indexOf(found[1]) <= names.indexOf(parts[parts.length - 1]?.[0] ?? "")) return null;
+    else parts.push([found[1], found[2]]);
+  }
+  return parts[0]?.[0] === "What" && parts.every((p) => p[1]) ? parts : null;
+}
+
 /** Why the agent says it wants this, set apart to be read. Its own words, and said to be: the command is what runs. */
 export function ReasonNote({ reason }: { reason: string }) {
+  const parts = reasonParts(reason);
+  if (parts) {
+    const [what, ...rest] = parts;
+    return (
+      <div data-testid="ssh-run-reason"
+           className="rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)] px-3 py-2.5">
+        <div className="mb-1.5 text-xs font-medium text-[var(--color-primary)]">The AI says (not checked by Notiq)</div>
+        <div className="max-h-48 overflow-auto break-words">
+        <p className="m-0 text-[15px] font-semibold leading-snug text-[var(--color-text)]">{what[1]}</p>
+        {rest.length > 0 && (
+          <dl className="m-0 mt-2.5 grid grid-cols-[72px_minmax(0,1fr)] text-[13px] leading-snug">
+            {rest.map(([name, value]) => (
+              <Fragment key={name}>
+                <dt className="border-t border-[var(--color-border)] py-1.5 text-xs text-[var(--color-text-muted)]">{name}</dt>
+                <dd className="m-0 border-t border-[var(--color-border)] py-1.5 text-[var(--color-text)]">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div data-testid="ssh-run-reason"
          className="rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-3 py-2.5">

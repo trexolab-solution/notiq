@@ -155,6 +155,8 @@ describe("SudoApproval", () => {
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => { root.render(<SudoApproval />); });
     await flush();
+    expect(document.body.textContent).not.toContain("echo deploy");
+    await act(async () => { button("View command4 lines")?.click(); });
     expect(document.body.textContent).toContain("echo deploy");
     expect(document.body.textContent).toContain("runs the copy shown above");
     expect(document.body.textContent).not.toContain("Don't ask again");
@@ -177,5 +179,44 @@ describe("SudoApproval", () => {
     await flush();
     expect(invoke).toHaveBeenCalledWith("sudo_answer", { key: "e:01", allow: true, password: null, remember: false, hello: true });
     await act(async () => { root.unmount(); });
+  });
+
+  it("keeps a script closed, and Run off, until it is opened; its line breaks are shown as lines", async () => {
+    const command = "/bin/sh -c 'set -e\\necho \\\\n done'";
+    invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, script: true, command }] : undefined));
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { root.render(<SudoApproval />); });
+    await flush();
+    await act(() => new Promise<void>((r) => setTimeout(r, ARM_MS + 20)));
+    const input = document.querySelector("input[type=password]") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "made-up");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.querySelector("pre")).toBeNull();
+    expect(button("Run as root").disabled).toBe(true);
+    await act(async () => { button("View the command to enable Run.").click(); });
+    // A real break becomes a line; a typed backslash-n stays as written.
+    expect(document.querySelector("pre")?.textContent).toBe("/bin/sh -c 'set -e\necho \\\\n done'");
+    expect(button("Run as root").disabled).toBe(false);
+    await act(async () => { root.unmount(); });
+  });
+
+  it("lays out a reason written in the four lines, and shows any other as it came", async () => {
+    const show = async (reason: string) => {
+      invoke.mockImplementation(async (cmd: string) => (cmd === "sudo_pending" ? [{ ...ASK, reason }] : undefined));
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      await act(async () => { root.render(<SudoApproval />); });
+      await flush();
+      const note = document.querySelector("[data-testid=ssh-run-reason]")!.textContent!;
+      await act(async () => { root.unmount(); });
+      return note;
+    };
+    const laid = await show("What: restart nginx\nWhy: new config\nUndo: restart again");
+    expect(laid).toContain("Whynew config");
+    expect(laid.startsWith("The AI says (not checked by Notiq)")).toBe(true);
+    for (const other of ["first\nWhat: restart nginx", "Why: x\nWhat: y", "What: a\nWhat: b"]) {
+      expect(await show(other)).toContain("in the AI's words");
+    }
   });
 });

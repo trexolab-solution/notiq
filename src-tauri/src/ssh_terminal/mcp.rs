@@ -49,7 +49,7 @@ fn tools() -> Value {
                 "properties": {
                     "server": { "type": "string", "description": "A name from list_servers." },
                     "command": { "type": "string", "description": "The command, at most 4000 characters." },
-                    "reason": { "type": "string", "description": "Shown to the user before they allow it, in the user's language and at most 500 characters: why you want to run this, what it does, and what it changes on the server (or that it only reads)." },
+                    "reason": { "type": "string", "description": "Shown to the user before they allow it, in at most 500 characters, as four lines starting with exactly \"What:\", \"Why:\", \"Changes:\" and \"Undo:\" (the rest in the user's language), one plain sentence each: what you are doing, the problem it solves, the files, services or users it touches, and how to revert it (or that nothing changes). Don't repeat the command." },
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Default 120." }
                 },
                 "required": ["server", "command", "reason"],
@@ -64,7 +64,7 @@ fn tools() -> Value {
                 "properties": {
                     "server": { "type": "string", "description": "A name from list_servers." },
                     "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The program and its arguments, one per item, e.g. [\"/usr/bin/apt-get\", \"update\"]." },
-                    "reason": { "type": "string", "description": "Shown to the user before they approve, in the user's language and at most 500 characters: why, and what it changes on the server." },
+                    "reason": { "type": "string", "description": "Shown to the user before they approve, in at most 500 characters, as four lines starting with exactly \"What:\", \"Why:\", \"Changes:\" and \"Undo:\" (the rest in the user's language), one plain sentence each: what you are doing, the problem it solves, the files, services or users it touches, and how to revert it (or that nothing changes). Don't repeat the command." },
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Includes the wait for the user. Default 300." }
                 },
                 "required": ["server", "argv", "reason"],
