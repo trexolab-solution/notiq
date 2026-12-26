@@ -579,8 +579,9 @@ function RootApproveDemo() {
     <div className="wn-center">
       <div className="wn-card wn-card--big" data-on="">
         <p className="wn-card-title"><ShieldCheck size={14} aria-hidden /> Run as root?</p>
-        <p><code>apt-get install -y nginx</code></p>
-        <p className="wn-dim">demo-server · web server for the demo app</p>
+        <p>Install the nginx web server</p>
+        <p className="wn-dim">Why: the demo app needs it · Undo: remove nginx</p>
+        <p><code>› View command</code></p>
         <p className="wn-dim">Master password <span className="wn-typed" data-on={on(s >= 1)}>••••••••</span><span className="wn-caret" data-on={on(s < 3)} /></p>
         <div className="wn-actions">
           <span className="wn-dim">1:{59 - s * 7}</span>
@@ -601,7 +602,7 @@ function RootAgentDemo() {
     <Window title="AI agent · demo-server">
       <div className="wn-term">
         <p><span className="wn-dim">&gt;</span> <span className="wn-typed" data-on={on(s >= 1)}>install nginx</span><span className="wn-caret" data-on={on(s < 2)} /></p>
-        <p className="wn-fade" data-on={on(s >= 2)}>notiq-run --reason "web server" -- apt-get install -y nginx</p>
+        <p className="wn-fade" data-on={on(s >= 2)}>notiq-run --reason "What: …" -- apt-get install -y nginx</p>
         <p className="wn-fade wn-dim" data-on={on(s >= 2)}>{s < 3 ? "waiting for approval in Notiq…" : "approved"}</p>
         <p className="wn-fade wn-ok" data-on={on(s >= 4)}>nginx is installed.</p>
       </div>

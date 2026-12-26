@@ -32,29 +32,36 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "rootsetup",
-    group: "new",
-    demo: "rootsetup",
-    title: "Set up root approvals in one click",
-    body: "On an SSH entry, Set up server installs a small helper with the password saved there. Then a root command runs only after you approve it. Experimental: try it on a test server first.",
-  },
-  {
     id: "rootapprove",
     group: "new",
     demo: "rootapprove",
-    title: "Approve root commands in a small window",
-    body: "You see the command, who asked and why, then type your master password or use Windows Hello. The sudo password never goes to the agent. Unanswered requests run out on their own.",
+    title: "A clearer window for root commands",
+    body: "What the agent wants to do comes first, then why, what changes and how to undo it. Open the command to read it, copy it with one click, and see a script line by line.",
   },
   {
     id: "rootagent",
     group: "new",
     demo: "rootagent",
-    title: "Your AI agent knows how to ask",
-    body: "An agent connected to Notiq can use run_as_root, and an agent on the server can be told how to ask when you set it up. History shows what you approved and denied.",
+    title: "Your AI agent explains itself in four lines",
+    body: "Agents are asked for What, Why, Changes and Undo. They are the agent's words, not checked by Notiq. For an agent on a server, use Set up again on its SSH entry to give it the new note.",
+  },
+  {
+    id: "qrscan",
+    group: "new",
+    demo: "qrscan",
+    title: "2-step codes for any site, in the extension",
+    body: "Scan the QR code or type the key in the extension. For a site with a saved login you choose: into the login in your vault, or kept in the extension only, where it is not synced.",
+  },
+  {
+    id: "rootsetup",
+    group: "new",
+    demo: "rootsetup",
+    title: "Root approvals: tmux and a second computer",
+    body: "notiq-run now works in tmux sessions started before the helper was installed, and a second computer can set up the same server. Experimental: try it on a test server first.",
   },
   {
     id: "accessend",
-    group: "new",
+    group: "also",
     demo: "accessend",
     title: "Access ends when you quit",
     body: "Use from your own terminal and AI agent access now switch off when Notiq quits. Switch an entry on again when you need it; its terminal name is remembered.",
@@ -108,13 +115,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     title: "Back online, back in sync",
     body: "If Notiq started without internet, it now notices when the connection returns, updates Settings and syncs your vault. No restart needed.",
     action: { label: "Vault settings", settings: "vault" },
-  },
-  {
-    id: "qrscan",
-    group: "also",
-    demo: "qrscan",
-    title: "Your own 2-step codes in the extension",
-    body: "The extension's Codes tab now keeps codes for sites with no saved login: scan the QR code or type the key. They are not in your vault and not synced, and show only while the vault is unlocked. A site that has a login still saves its code into that login.",
   },
   {
     id: "update",
