@@ -1,0 +1,100 @@
+<div class="sealed-field doc-head-wrap">
+    <div class="container doc-head">
+      <h1>Privacy policy</h1>
+      <p class="meta">Last updated: 11 December 2026 · App: Notiq · Developer: TrexoLab</p>
+    </div>
+  </div>
+  <div class="container doc-layout">
+    <nav class="toc" aria-label="On this page">
+      <p>On this page</p>
+      <ol>
+        <li><a href="#what-stays-on-your-device">What stays on your device</a></li>
+        <li><a href="#vault-sync-optional">Vault Sync (optional)</a></li>
+        <li><a href="#google-user-data">Google user data</a></li>
+        <li><a href="#optional-ai-features">Optional AI features</a></li>
+        <li><a href="#optional-breach-check">Breached-password check</a></li>
+        <li><a href="#ssh-and-server-monitor">SSH and server monitor</a></li>
+        <li><a href="#webdav-sharing">WebDAV sharing</a></li>
+        <li><a href="#passkeys-and-autofill">Autofill and passkeys</a></li>
+        <li><a href="#shared-items">Sharing vault items</a></li>
+        <li><a href="#what-we-can-see">What we can see</a></li>
+        <li><a href="#children">Children</a></li>
+        <li><a href="#changes-and-contact">Changes and contact</a></li>
+      </ol>
+    </nav>
+    <article class="doc">
+
+
+    <p>Notiq is a desktop app that runs on your computer. We do not run a server for it, and we do not receive your notes, files or account details.</p>
+
+    <h2 id="what-stays-on-your-device">What stays on your device</h2>
+    <ul>
+      <li>Your notes, whiteboards and settings are stored locally.</li>
+      <li>Vault notes are encrypted on your device with a key derived from your master password. The password and the decrypted key are never sent anywhere.</li>
+      <li>Notiq has no analytics, crash reporting or advertising, and the developers run no server that receives your data.</li>
+    </ul>
+
+    <h2 id="vault-sync-optional">Vault Sync (optional)</h2>
+    <p>Vault Sync is optional and off by default. It syncs your <strong>vault only</strong>. Your plain notes are never synced. The only storage option today is Google Drive.</p>
+    <p>You can turn it on in Settings → Vault → Sync. If you never connect it, Notiq sends nothing to Google.</p>
+
+    <h2 id="google-user-data">Google user data</h2>
+    <p>If you connect Google Drive, Notiq requests these scopes:</p>
+    <ul>
+      <li><code>https://www.googleapis.com/auth/drive.appdata</code>: access to Notiq's own hidden app folder in your Google Drive. Notiq cannot see or touch any other file in your Drive.</li>
+      <li><code>openid</code> and <code>email</code>: your Google account email address, used only to show "Connected as …".</li>
+    </ul>
+    <p><strong>What is stored in Drive.</strong> Only encrypted objects:</p>
+    <ul>
+      <li>vault metadata: your vault key wrapped by your master password and recovery key, and the key-derivation parameters;</li>
+      <li>one encrypted snapshot per device;</li>
+      <li>encrypted attachment blobs.</li>
+    </ul>
+    <p><strong>Encryption.</strong> Everything is encrypted end to end with your vault key, on your device, before it is uploaded. Google and the Notiq developer cannot read note names, contents or attachments. Only object sizes and timestamps are visible.</p>
+    <p><strong>Sign-in tokens.</strong> The Google refresh token is stored only in your operating system's keychain on your device. It is never sent anywhere except to Google. Your email address is kept only on your device (next to the token in the keychain and in Notiq's local settings).</p>
+    <p><strong>How we use and share it.</strong> Only to store and fetch your encrypted vault so your devices stay in step. Notiq has no server: it talks directly from your computer to Google, and the developer receives nothing. Google user data is not shared, sold or transferred, and is not used for advertising or to train AI or machine-learning models.</p>
+    <p><strong>Stop, revoke and delete.</strong></p>
+    <ul>
+      <li>In Notiq: Settings → Vault → Sync → Disconnect. This removes the token and email from your device.</li>
+      <li>Revoke Notiq's access at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+      <li>Delete the hidden app data: Google Drive on the web → Settings → Manage apps → Notiq → Delete hidden app data.</li>
+    </ul>
+    <p>If you lose both your master password and recovery key, nobody, including us, can recover your vault.</p>
+    <p>Notiq's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy#limited-use">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+    <h2 id="optional-ai-features">Optional AI features</h2>
+    <p>AI is off by default. When you turn it on, only the text needed for a request is sent to the AI service you choose: Ollama on your own machine, or Ollama Cloud, OpenRouter, NVIDIA NIM or a provider you add yourself, if you give it an API key. Nothing is sent while AI is off, and locked vault notes are never sent.</p>
+
+    <h2 id="optional-breach-check">Optional breached-password check</h2>
+    <p>Vault Health can check whether your saved passwords appear in known data breaches. It is off by default and is the only network request Vault Health ever makes. When you turn it on, Notiq computes a SHA-1 hash of each password on your device and sends only the first 5 characters of that hash to the Have I Been Pwned Pwned Passwords service (<code>api.pwnedpasswords.com</code>). The service returns a list of matching hash endings and Notiq compares them locally, so neither your passwords nor their full hashes ever leave your device. Nothing is sent while the check is off.</p>
+
+    <h2 id="site-icons">Optional website icons</h2>
+    <p>Notiq can show each login's website icon. It is off by default, on the desktop (Settings → Vault) and in the Android app (Settings → Appearance). When you turn it on, Notiq asks each login's own website for its icon, going where that site redirects or points, as a browser would. Those websites, the servers they name and your network can see your IP address and so can tell which sites you have logins for. This includes logins you imported from someone else's share (except ones with a time limit). No user name, password, cookie or other vault content is sent, and no icon service of ours or of a third party is used. Icons are kept encrypted on your device, are not part of Vault Sync, and are deleted when you turn the setting off.</p>
+
+    <h2 id="ssh-and-server-monitor">SSH terminal, file manager and server monitor</h2>
+    <p>Notiq connects to the servers you choose, directly from your computer (or through the jump host you set for a server), using the sign-in details saved in your vault. Server host keys that you confirm are remembered on your computer.</p>
+    <p>The server monitor on a saved SSH entry connects by itself while it is in view, using your preferred sign-in method, the one you used last, or the only one saved. It runs one fixed read-only command on the server every few seconds to show CPU, memory, disk and system details. After a failed sign-in or <strong>Disconnect</strong> it waits for you. It disconnects when it goes out of view, when you edit the entry or when the vault locks. The developers receive nothing.</p>
+    <p>On Windows you can also use a saved SSH entry from your own terminal or VS Code. This is off until you turn it on for an entry. While it is on, Notiq listens on your own computer only (127.0.0.1), asks you to allow each new connection, and signs in to the server itself, so your key and password are not given to the terminal program. Connections already open stay open when the vault locks; turning access off ends them. If you allow it for 10 minutes, any program on your computer can connect to that server in that time without asking. Notiq writes the entry's name and user name to a file in your SSH folder (<code>.ssh/notiq_config</code>) and adds one line to your SSH config, keeping a backup.</p>
+
+    <p>An SSH tunnel opens a port on 127.0.0.1 of your computer that leads to a host and port on the server you chose, through Notiq's own connection. Any program or web page on your computer can use that port without a login while the tunnel is open, so forward only services that ask for one. By default a tunnel keeps running when the vault locks and closes when you quit Notiq; you can set it to close with the lock instead. Its host and ports are saved in a file in the app's data folder on this computer.</p>
+
+    <h2 id="webdav-sharing">WebDAV sharing to your phone</h2>
+    <p>WebDAV sharing is off until you start it. It serves the one folder you pick on your local network, and every request needs the user name and password. It stops when you stop it or close Notiq. The password is not saved to disk. With <strong>Use HTTPS</strong> the connection is encrypted with a certificate Notiq makes; the certificate and its key are kept in the app's data folder. Without HTTPS the connection is plain HTTP, so use it only on a network you trust.</p>
+
+    <h2 id="passkeys-and-autofill">Browser autofill and passkeys</h2>
+    <p>Autofill in the Android app is off until you choose Notiq as the phone’s autofill service. Android then shows Notiq the fields of the screen being filled, so that it can find the login boxes. This stays on your phone, and a login is filled only after you unlock and pick it.</p>
+    <p>The browser extension talks to the Notiq app on the same computer. Passkeys (experimental) are saved on a login in your encrypted vault; the private key is never given to the extension or the website. Backups and Vault Sync include them as part of the encrypted vault. See the <a href="extension-privacy.html">extension privacy policy</a>.</p>
+
+    <h2 id="shared-items">Sharing vault items</h2>
+    <p>When you share chosen items, Notiq writes a separate encrypted file protected by a password you set for it. Notiq does not send the file anywhere; you decide how to give it to someone.</p>
+
+    <h2 id="what-we-can-see">What we can see</h2>
+    <p>Nothing. The developers have no access to your notes, your vault or your Google Drive.</p>
+
+    <h2 id="children">Children</h2>
+    <p>Notiq is not directed at children and does not knowingly collect data from anyone.</p>
+
+    <h2 id="changes-and-contact">Changes and contact</h2>
+    <p>If this policy changes, the new version will be posted on this page with an updated date. Questions or concerns: open an issue at <a href="https://github.com/trexolab-solution/notiq/issues">github.com/trexolab-solution/notiq/issues</a>.</p>
+    </article>
+  </div>

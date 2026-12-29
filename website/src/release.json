@@ -1,0 +1,10 @@
+{
+  "version": "0.36.2",
+  "downloads": {
+    "exe": "https://github.com/trexolab-solution/notiq/releases/download/v0.36.2/Notiq_0.36.2_x64-setup.exe",
+    "msi": "https://github.com/trexolab-solution/notiq/releases/download/v0.36.2/Notiq_0.36.2_x64_en-US.msi",
+    "appImage": "https://github.com/trexolab-solution/notiq/releases/download/v0.36.2/Notiq_0.36.2_amd64.AppImage",
+    "deb": "https://github.com/trexolab-solution/notiq/releases/download/v0.36.2/Notiq_0.36.2_amd64.deb",
+    "rpm": "https://github.com/trexolab-solution/notiq/releases/download/v0.36.2/Notiq-0.36.2-1.x86_64.rpm"
+  }
+}

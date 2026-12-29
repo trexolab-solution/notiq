@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#faf9f6">
+    <meta name="robots" content="index,follow,max-image-preview:large">
+    <meta name="author" content="TrexoLab">
+    <title>Notiq — SSH client, password manager &amp; Markdown notes</title>
+    <!--seo-->
+    <link rel="icon" href="./favicon.ico" sizes="any">
+    <link rel="icon" href="./favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+    <script>
+      try {
+        if(localStorage.getItem('notiq-site-theme') === 'dark') {
+          document.documentElement.dataset.theme='dark'
+          document.querySelector('meta[name="theme-color"]').content='#18181b'
+        }
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"><!--app--></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,323 @@
+.stack,
+.book {
+  aspect-ratio: 1;
+}
+.book {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.still-book {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .book {
+    display: none;
+  }
+  .still-book {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .index-tab {
+    transition: translate 0.42s cubic-bezier(0.2, 0.91, 0.32, 1.25);
+  }
+  .art:has(.lilac:is(:hover, :focus-visible)) .layer-1 .index-tab,
+  .art:has(.honey:is(:hover, :focus-visible)) .layer-2 .index-tab,
+  .art:has(.lime:is(:hover, :focus-visible)) .layer-3 .index-tab,
+  .index-tab:hover {
+    translate: -33px 6px;
+  }
+  .shine {
+    animation: sweep 8s ease-in-out 0.85s infinite;
+    pointer-events: none;
+  }
+  .cursor {
+    animation: blink 3.8s ease-in-out 1s infinite;
+  }
+  .key-symbol {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: wiggle 6s ease-in-out 2s infinite;
+  }
+  .lines-symbol {
+    stroke-dasharray: 65;
+    animation: note-lines 6s ease-in-out 3s infinite;
+  }
+  .art.out-of-view .book * {
+    animation-play-state: paused;
+  }
+  .pitch > .release,
+  .pitch > h1,
+  .pitch > .lead,
+  .pitch > .actions,
+  .pitch > .fineprint {
+    animation: entry 0.62s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  .pitch > h1 {
+    animation-delay: 60ms;
+  }
+  .pitch > .lead {
+    animation-delay: 115ms;
+  }
+  .pitch > .actions {
+    animation-delay: 165ms;
+  }
+  .pitch > .fineprint {
+    animation-delay: 200ms;
+  }
+  .stack {
+    animation: lift 0.95s cubic-bezier(0.15, 0.82, 0.3, 1) backwards;
+  }
+  .book {
+    animation: float-book 5.2s ease-in-out 1.35s infinite;
+    transition: scale 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .art::before {
+    animation: shadow-breathe 5.2s ease-in-out 1.35s infinite;
+  }
+  .art.out-of-view::before,
+  .art.out-of-view .book {
+    animation-play-state: paused;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .art:has(.written:hover) .book,
+    .book:hover {
+      scale: 1.025;
+    }
+    .book:hover .leaf {
+      translate: 0 var(--press);
+    }
+  }
+  .book .leaf {
+    transition: translate 0.55s cubic-bezier(0.23, 0.87, 0.28, 1);
+    animation: unfold 1.35s cubic-bezier(0.35, 0.04, 0.12, 1) backwards;
+  }
+  .ink path,
+  .written {
+    --when: 0.54s;
+  }
+  .ink path:nth-child(2),
+  .written.honey {
+    --when: 0.76s;
+  }
+  .ink path:nth-child(3),
+  .written.lime {
+    --when: 0.98s;
+  }
+  .ink path {
+    stroke-dasharray: 225;
+    animation: sketch 0.65s ease-out var(--when) backwards;
+    transition: stroke 0.3s;
+  }
+  .written {
+    animation: write 0.45s ease-out var(--when) backwards;
+  }
+  .written::before {
+    transform-origin: left;
+    animation: mark 0.5s cubic-bezier(0.18, 0.7, 0.22, 1) calc(var(--when) + 0.14s) backwards;
+  }
+  .art:has(.written.lilac:is(:hover, :focus-visible)) path:nth-child(1),
+  .art:has(.written.honey:is(:hover, :focus-visible)) path:nth-child(2),
+  .art:has(.written.lime:is(:hover, :focus-visible)) path:nth-child(3) {
+    stroke: var(--purple);
+    animation: retrace 0.5s ease-out;
+  }
+  .step:not([hidden]) .shot {
+    animation: screen-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .step:not([hidden]) .step-info {
+    animation: entry 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .tabs button[aria-selected='true'] svg {
+    animation: pop 0.4s ease-out;
+  }
+  .platforms article {
+    transition:
+      transform 0.3s,
+      box-shadow 0.3s,
+      border-color 0.3s;
+  }
+  .extras a > svg,
+  .play,
+  .brand img {
+    transition: transform 0.32s;
+  }
+  .demo:hover .play {
+    transform: scale(1.12);
+  }
+  .header-download:hover svg,
+  .files a:hover svg {
+    animation: download-bounce 0.45s ease;
+  }
+  .brand:hover img,
+  .extras a:hover > svg {
+    transform: translateY(-3px) rotate(-7deg);
+  }
+  .platforms article:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 12px 25px #211b380c;
+    border-color: var(--edge);
+  }
+  details[open] p {
+    animation: arrive 0.3s ease-out;
+  }
+  @supports selector(details::details-content) and (interpolate-size: allow-keywords) {
+    details {
+      interpolate-size: allow-keywords;
+    }
+    details::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 0.32s ease,
+        content-visibility 0.32s allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+    }
+  }
+  @supports (animation-timeline: scroll()) {
+    .top::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      transform-origin: left;
+      background: var(--purple);
+      animation: mark linear both;
+      animation-timeline: scroll(root);
+    }
+    .illustration {
+      view-timeline: --notebook block;
+    }
+    .art {
+      animation: drift linear both;
+      animation-timeline: --notebook;
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+@keyframes entry {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes screen-in {
+  from {
+    opacity: 0.2;
+    translate: 0 16px;
+    scale: 0.975;
+  }
+}
+@keyframes unfold {
+  from {
+    transform: translateY(var(--travel));
+  }
+}
+@keyframes float-book {
+  50% {
+    transform: translateY(-1.95%) rotate(-0.65deg);
+  }
+}
+@keyframes shadow-breathe {
+  50% {
+    scale: 0.89;
+    opacity: 0.67;
+  }
+}
+@keyframes write {
+  from {
+    opacity: 0;
+    translate: -6px 4px;
+  }
+}
+@keyframes mark {
+  from {
+    scale: 0 1;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+@keyframes sketch {
+  from {
+    stroke-dashoffset: 225;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes retrace {
+  from {
+    stroke-dashoffset: 225;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pop {
+  45% {
+    transform: scale(1.2) rotate(-8deg);
+  }
+}
+@keyframes download-bounce {
+  50% {
+    transform: translateY(3px);
+  }
+}
+@keyframes drift {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 13%;
+  }
+}
+@keyframes sweep {
+  0% {
+    transform: translateX(0);
+  }
+  22%,
+  100% {
+    transform: translateX(1500px);
+  }
+}
+@keyframes blink {
+  0%,
+  14%,
+  28%,
+  100% {
+    opacity: 1;
+  }
+  7%,
+  21% {
+    opacity: 0.08;
+  }
+}
+@keyframes wiggle {
+  0%,
+  19%,
+  100% {
+    transform: rotate(0);
+  }
+  6% {
+    transform: rotate(-16deg);
+  }
+  12% {
+    transform: rotate(8deg);
+  }
+}
+@keyframes note-lines {
+  0%,
+  22%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+  9% {
+    stroke-dashoffset: 57;
+  }
+}

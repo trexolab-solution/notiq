@@ -1,0 +1,29 @@
+{
+  "name": "notiq-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/prepare.mjs && vite",
+    "build": "node scripts/build.mjs",
+    "preview": "vite preview",
+    "test": "node --test scripts/release.test.mjs && node scripts/check.mjs",
+    "sync:release": "node scripts/sync-release.mjs",
+    "card": "node scripts/card.mjs",
+    "format": "prettier --write src/*.jsx src/*.js src/*.css scripts/*.mjs vite.config.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.2.8",
+    "@fontsource-variable/caveat": "^5.2.5",
+    "@fontsource-variable/lora": "^5.2.5",
+    "lucide-react": "0.577.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "5.1.4",
+    "vite": "7.3.5",
+    "playwright": "1.58.0",
+    "prettier": "3.6.2"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.ssr/
+.review/
+*.local
+notiq-site.zip
+public/
+src/docs/guide.html
