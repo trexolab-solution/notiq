@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
+import { isTourCompleted } from "../../lib/firstRun";
 
 import { isNewItem, NEW_ITEM_DIALOG } from "../../lib/newItem";
 import { ContextMenu } from "../ui/ContextMenu";
@@ -35,6 +36,12 @@ const AIOnboarding = lazy(() =>
   import("../ai/AIOnboarding").then((m) => ({ default: m.AIOnboarding }))
 );
 const Tour = lazy(() => import("../tour/Tour"));
+const WelcomeWizard = lazy(() => import("../tour/WelcomeWizard"));
+
+function TourHost({ onClose }: { onClose: () => void }) {
+  const [completed] = useState(isTourCompleted);
+  return completed ? <Tour onClose={onClose} /> : <WelcomeWizard onClose={onClose} />;
+}
 
 interface Props {
   ctxMenu:               CtxMenuState | null;
@@ -101,7 +108,7 @@ export function AppOverlays({
 
       {showTour && (
         <Suspense fallback={null}>
-          <Tour onClose={() => setShowTour(false)} />
+          <TourHost onClose={() => setShowTour(false)} />
         </Suspense>
       )}
 

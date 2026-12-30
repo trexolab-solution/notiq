@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ArchiveRestore, CircleCheck, FileArchive, FileUp, GitMerge, Lock, Replace, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArchiveRestore, CircleCheck, FileArchive, FileUp, GitMerge, Lock, Replace, TriangleAlert, Unlock } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { Input } from "../ui/Input";
 import { PasswordInput } from "../ui/PasswordInput";
@@ -320,7 +320,7 @@ export function RestoreBackupDialog({ onClose, initialPath }: { onClose: () => v
 
   const body = { file: fileStep, method: methodStep, confirm: confirmStep, done: doneStep }[w.step];
   const backButton = w.step !== "file" && w.step !== "done" && (
-    <DialogButton variant="ghost" onClick={back} disabled={busy}>Back</DialogButton>
+    <DialogButton variant="ghost" icon={<ArrowLeft size={14} />} onClick={back} disabled={busy}>Back</DialogButton>
   );
 
   return (
@@ -339,7 +339,7 @@ export function RestoreBackupDialog({ onClose, initialPath }: { onClose: () => v
               ) : (
                 <>
                   <DialogButton cancel data-step-focus="" onClick={onClose}>Close</DialogButton>
-                  <DialogButton variant="primary" onClick={() => { onClose(); void useVaultStore.getState().ensureUnlocked(); }}>
+                  <DialogButton variant="primary" icon={<Unlock size={14} />} onClick={() => { onClose(); void useVaultStore.getState().ensureUnlocked(); }}>
                     Unlock now
                   </DialogButton>
                 </>
@@ -349,12 +349,12 @@ export function RestoreBackupDialog({ onClose, initialPath }: { onClose: () => v
             <>
               <DialogButton cancel onClick={onClose} disabled={busy}>Cancel</DialogButton>
               {w.step === "confirm" ? (
-                <DialogButton variant={exists && w.mode === "replace" ? "danger" : "primary"} disabled={!submitState.canSubmit}
+                <DialogButton variant={exists && w.mode === "replace" ? "danger" : "primary"} icon={<ArchiveRestore size={14} />} disabled={!submitState.canSubmit}
                               loading={busy} loadingText={merging ? "Merging…" : "Restoring…"} onClick={() => void submit()}>
                   {submitState.label}
                 </DialogButton>
               ) : (
-                <DialogButton variant="primary" disabled={!canNext} onClick={next}>Next</DialogButton>
+                <DialogButton variant="primary" icon={<ArrowRight size={14} />} disabled={!canNext} onClick={next}>Next</DialogButton>
               )}
             </>
           )}

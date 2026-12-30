@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Search } from "lucide-react";
 
 export interface Command {
   id: string;
@@ -76,16 +77,19 @@ export function CommandPalette({ commands, queryCommands, onClose }: Props) {
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="cmdk" role="dialog" aria-label="Command palette">
-        <input
-          ref={inputRef}
-          aria-label="Search commands"
-          className="cmdk__input"
-          placeholder={queryCommands ? "Search notes, vault, servers, actions, settings…" : "Search tabs, actions, themes…"}
-          value={query}
-          spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
+        <div className="gsearch__inputrow">
+          <Search size={15} className="gsearch__icon" aria-hidden />
+          <input
+            ref={inputRef}
+            aria-label="Search commands"
+            className="cmdk__input gsearch__input"
+            placeholder={queryCommands ? "Search notes, vault, servers, actions, settings…" : "Search tabs, actions, themes…"}
+            value={query}
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+        </div>
         <div className="cmdk__list" ref={listRef}>
           {filtered.length === 0 ? (
             <div className="cmdk__empty">No matching commands</div>

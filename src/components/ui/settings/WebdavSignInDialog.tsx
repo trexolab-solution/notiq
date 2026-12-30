@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Dices, KeyRound } from "lucide-react";
+import { Dices, KeyRound, RotateCcw, Save } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../Dialog";
 import { Input } from "../Input";
 import { PasswordInput } from "../PasswordInput";
@@ -52,7 +52,8 @@ export function WebdavSignInDialog({ user: initialUser, pass: initialPass, runni
       </DialogBody>
       <DialogFooter start={<DialogButton variant="ghost" disabled={isDefault} onClick={() => { setUser(""); setPass(""); }}>Use default</DialogButton>}>
         <DialogButton cancel onClick={onClose}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" disabled={!!problem || (running && unchanged)}>{running ? "Update and restart" : "Save"}</DialogButton>
+        <DialogButton variant="primary" icon={running ? <RotateCcw size={14} /> : <Save size={14} />}
+                      type="submit" disabled={!!problem || (running && unchanged)}>{running ? "Update and restart" : "Save"}</DialogButton>
       </DialogFooter>
     </Dialog>
   );

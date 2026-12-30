@@ -81,7 +81,7 @@ export function useAppStartup({
   // re-trigger them. At most one greets the user per launch: a fresh install
   // gets the tour (and silently records the version); an update opens the note.
   useEffect(() => {
-    if (!isTourCompleted()) setShowTour(true);
+    if (!isTourCompleted()) void sessionLoaded.then(() => setShowTour(true));
     else if (wasUpdated(APP_VERSION)) void sessionLoaded.then(openWhatsNew); // after restore, or hydrate() would drop it
     recordSeenVersion(APP_VERSION);
   }, [openWhatsNew]); // effectively run-once (openWhatsNew is stable)

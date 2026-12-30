@@ -167,7 +167,7 @@ export function GenerateKeyDialog({ defaultComment, replacing, confirmWord = fal
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel onClick={onClose} disabled={busy}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" loading={busy} loadingText="Generating…">
+        <DialogButton variant="primary" icon={<KeyRound size={14} />} type="submit" loading={busy} loadingText="Generating…">
           {replacing ? "Regenerate key" : "Generate key"}
         </DialogButton>
       </DialogFooter>

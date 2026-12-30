@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Toggle } from "./Toggle";
+import { Bell, X } from "lucide-react";
 import * as N from "../../lib/notifications";
 import type { Notification } from "../../lib/notifications";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -88,18 +89,10 @@ export function NotificationCenter({ anchorRef }: { anchorRef: React.RefObject<H
       style={pos ? { right: pos.right, bottom: pos.bottom } : { visibility: "hidden" }}
     >
       <header className="notif-center__head">
-        <h2>Notifications</h2>
+        <h2><Bell size={15} color="var(--color-primary)" aria-hidden />Notifications</h2>
         <label className="notif-dnd">
           <span>Do not disturb</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={dnd}
-            className="notif-switch"
-            onClick={() => N.setDnd(!dnd)}
-          >
-            <span className="notif-switch__thumb" />
-          </button>
+          <Toggle size="sm" aria-label="Do not disturb" value={dnd} onChange={N.setDnd} />
         </label>
         <button type="button" className="notif-link" onClick={() => N.clear()} disabled={history.length === 0}>
           Clear all

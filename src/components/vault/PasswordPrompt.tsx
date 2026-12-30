@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { PasswordInput } from "../ui/PasswordInput";
-import { Button } from "../ui/Button";
+import { DialogBody, DialogButton, DialogFooter, DialogHeader } from "../ui/Dialog";
 import { vaultErrorMessage } from "../../lib/vault";
 import { vaultVerifyPassword } from "../../lib/vaultBackup";
 
@@ -31,19 +31,18 @@ export function PasswordPrompt({ reason, onCancel, onVerified }: { reason: strin
       <form
         onSubmit={submit}
         role="dialog" aria-modal="true" aria-label="Confirm master password"
-        className="w-[380px] max-w-[92vw] rounded-xl p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl text-[var(--color-text)]"
+        className="dlg-panel [--dlg-w:380px]"
       >
-        <div className="flex items-center gap-2 mb-1">
-          <ShieldCheck size={18} style={{ color: "var(--color-primary)" }} />
-          <h2 className="text-sm font-semibold">Confirm your master password</h2>
-        </div>
-        <p className="text-xs mb-3 text-[var(--color-text-muted)]">{reason}</p>
-        <PasswordInput autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-        {error && <p role="alert" className="text-xs mt-2 text-[var(--color-danger)]">{error}</p>}
-        <div className="flex justify-end gap-2 mt-4">
-          <Button className="settings-btn" type="button" onClick={onCancel}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} loadingText="Checking…">Continue</Button>
-        </div>
+        <DialogHeader title="Confirm your master password" icon="shield" />
+        <DialogBody>
+          <p className="text-xs mb-3 text-[var(--color-text-muted)]">{reason}</p>
+          <PasswordInput autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          {error && <p role="alert" className="text-xs mt-2 text-[var(--color-danger)]">{error}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <DialogButton cancel onClick={onCancel}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" icon={<ShieldCheck size={14} />} loading={busy} loadingText="Checking…">Continue</DialogButton>
+        </DialogFooter>
       </form>
     </Modal>
   );

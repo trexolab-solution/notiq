@@ -44,6 +44,46 @@ function Window({ title, children }: { title: string; children: React.ReactNode 
   );
 }
 
+function RemoteEditorDemo() {
+  const step = useLoop(3, 950);
+  return (
+    <Window title="Files · Demo server / site">
+      <div className="wn-term">
+        <p className="wn-card-title"><FileText size={14}/> server.ts</p>
+        <div className="wn-fade" data-on={on(step >= 1)}>
+          <p><span className="wn-dim">1  </span>const port = <span className="wn-ok">3000</span>;</p>
+          <p><span className="wn-dim">2  </span>app.listen(port);<span className="wn-caret" data-on=""/></p>
+        </div>
+        <p className="wn-fade wn-ok" data-on={on(step >= 2)}>✓ Opened with the built-in editor</p>
+      </div>
+    </Window>
+  );
+}
+
+function ApprovalConnectionDemo({ reconnect }: { reconnect: boolean }) {
+  const step = useLoop(3, 1100);
+  return (
+    <div className="wn-center">
+      <div className="wn-card wn-card--big" data-on="">
+        <p className="wn-card-title"><ShieldCheck size={15}/> Approve root commands</p>
+        <p className="wn-dim">Demo server</p>
+        <div className="wn-actions">
+          {reconnect ? <>
+            <span>SSH</span>
+            <span className="wn-primary" data-done={on(step === 2)}>
+              {step === 0 ? <X size={13}/> : step === 1 ? <RotateCw className="wn-spin" size={13}/> : <Wifi size={13}/>}
+              {["Disconnected", "Reconnecting…", "Listening for requests"][step]}
+            </span>
+          </> : <>
+            <span>{step ? <Check size={13} className="wn-ok"/> : <Square size={12}/>} Reconnect after unlock</span>
+            <span className="wn-primary" data-done={on(step === 2)}>{step === 2 ? "On" : "Turn on"}</span>
+          </>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TerminalDemo() {
   const s = useLoop(5);
   return (
@@ -627,7 +667,8 @@ function AccessEndDemo() {
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "rootsetup" ? <RootSetupDemo /> : id === "rootapprove" ? <RootApproveDemo /> : id === "rootagent" ? <RootAgentDemo /> : id === "accessend" ? <AccessEndDemo /> : id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
+      {id === "remoteEditor" ? <RemoteEditorDemo /> : id === "rememberApproval" || id === "reconnectApproval" ? <ApprovalConnectionDemo reconnect={id === "reconnectApproval"} />
+        : id === "rootsetup" ? <RootSetupDemo /> : id === "rootapprove" ? <RootApproveDemo /> : id === "rootagent" ? <RootAgentDemo /> : id === "accessend" ? <AccessEndDemo /> : id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />
         : id === "servers" ? <ServersDemo /> : id === "autofill" ? <AutofillDemo /> : id === "share" ? <ShareDemo /> : <UpdateDemo />}

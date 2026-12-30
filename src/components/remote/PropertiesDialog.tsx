@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, File, FileSymlink, Files, Folder, FolderSymlink, Loader2 } from "lucide-react";
+import { Check, Copy, File, FileSymlink, Files, Folder, FolderSymlink, Info, Loader2 } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatBytes } from "../../lib/vaultBackup";
@@ -111,7 +111,7 @@ export function PropertiesDialog({ sid, items, onPermissions, onClose }: {
     : { icon: <Files size={22} />, title: `${items.length} items` };
 
   return (
-    <Dialog title="Properties" size="md" onClose={onClose} zClassName="z-[60]">
+    <Dialog title="Properties" icon={<Info />} size="md" onClose={onClose} zClassName="z-[60]">
       <DialogBody>
         <div className="flex items-center gap-3 pb-3 mb-1 border-b border-[var(--color-border)]">
           <span className="text-[var(--color-primary)] shrink-0" aria-hidden>{header.icon}</span>

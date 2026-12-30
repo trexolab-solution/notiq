@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Folder, FolderPlus, Lock } from "lucide-react";
+import { DialogBody, DialogButton, DialogFooter, DialogHeader } from "../ui/Dialog";
 import { Modal } from "../ui/Modal";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";
@@ -71,59 +72,57 @@ function Inner({ req }: { req: NonNullable<ReturnType<typeof useVaultDestStore.g
   return (
     <Modal onClose={() => finish(null)} zClassName="z-[70]">
       <form
-        className="w-[420px] max-w-[92vw] rounded-xl p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl text-[var(--color-text)]"
+        className="dlg-panel [--dlg-w:420px]"
         role="dialog" aria-modal="true" aria-label="Choose vault folder"
         onSubmit={(e) => { e.preventDefault(); void confirm(); }}
       >
-        <div className="flex items-center gap-2 mb-1">
-          <Lock size={16} style={{ color: "var(--color-primary)" }} />
-          <h2 className="text-sm font-semibold">Where should this locked note go?</h2>
-        </div>
-        <p className="text-xs mb-3 text-[var(--color-text-muted)]">
-          Notes are kept inside your vault storage folder, organised in folders.
-        </p>
+        <DialogHeader title="Where should this locked note go?" icon={<Lock />} />
+        <DialogBody>
+          <p className="text-xs mb-3 text-[var(--color-text-muted)]">
+            Notes are kept inside your vault storage folder, organised in folders.
+          </p>
 
-        <div className="max-h-44 overflow-y-auto mb-2 flex flex-col gap-0.5">
-          <button type="button" className={row(sel === "")} onClick={() => setSel("")}>
-            <Folder size={13} className="shrink-0" /> <span>Vault (main folder)</span>
-          </button>
-          {folders.map((f) => (
-            <button type="button" key={f} className={row(sel === f)} onClick={() => setSel(f)}>
-              <Folder size={13} className="shrink-0" /> <span className="truncate">{f}</span>
+          <div className="max-h-44 overflow-y-auto mb-2 flex flex-col gap-0.5">
+            <button type="button" className={row(sel === "")} onClick={() => setSel("")}>
+              <Folder size={13} className="shrink-0" /> <span>Vault (main folder)</span>
             </button>
-          ))}
-        </div>
-
-        {folders.length === 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {SUGGESTIONS.map((s) => (
-              <button type="button" key={s} onClick={() => void addFolder(s)}
-                className="text-[11px] px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer">
-                + {s}
+            {folders.map((f) => (
+              <button type="button" key={f} className={row(sel === f)} onClick={() => setSel(f)}>
+                <Folder size={13} className="shrink-0" /> <span className="truncate">{f}</span>
               </button>
             ))}
           </div>
-        )}
 
-        <div className="flex items-center gap-2 mb-3">
-          <Input
-            placeholder="New folder (e.g. SSH, Logins)" value={newFolder}
-            onChange={(e) => setNewFolder(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (newFolder.trim()) void addFolder(newFolder); } }}
-          />
-          <Button type="button" size="sm" icon={<FolderPlus size={12} />} disabled={!newFolder.trim()}
-                  onClick={() => void addFolder(newFolder)}>Add</Button>
-        </div>
+          {folders.length === 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {SUGGESTIONS.map((s) => (
+                <button type="button" key={s} onClick={() => void addFolder(s)}
+                  className="text-[11px] px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer">
+                  + {s}
+                </button>
+              ))}
+            </div>
+          )}
 
-        <label className="block text-xs mb-1 text-[var(--color-text-muted)]" htmlFor="vault-dest-name">File name</label>
-        <Input id="vault-dest-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus spellCheck={false} />
+          <div className="flex items-center gap-2 mb-3">
+            <Input
+              placeholder="New folder (e.g. SSH, Logins)" value={newFolder}
+              onChange={(e) => setNewFolder(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (newFolder.trim()) void addFolder(newFolder); } }}
+            />
+            <Button type="button" size="sm" icon={<FolderPlus size={12} />} disabled={!newFolder.trim()}
+                    onClick={() => void addFolder(newFolder)}>Add</Button>
+          </div>
 
-        {err && <p role="alert" className="text-xs mt-2 text-[var(--color-danger)]">{err}</p>}
+          <label className="block text-xs mb-1 text-[var(--color-text-muted)]" htmlFor="vault-dest-name">File name</label>
+          <Input id="vault-dest-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus spellCheck={false} />
 
-        <div className="flex justify-end gap-2 mt-4">
-          <Button type="button" onClick={() => finish(null)}>Cancel</Button>
-          <Button type="submit" variant="primary">Lock here</Button>
-        </div>
+          {err && <p role="alert" className="text-xs mt-2 text-[var(--color-danger)]">{err}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <DialogButton cancel onClick={() => finish(null)}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" icon={<Lock size={14} />}>Lock here</DialogButton>
+        </DialogFooter>
       </form>
     </Modal>
   );

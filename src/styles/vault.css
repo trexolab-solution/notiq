@@ -256,11 +256,11 @@ button.vt-footer-row:focus-visible { outline: 2px solid color-mix(in srgb, var(-
 
 /* Password generator popup + options form */
 .pw-pop {
-  position: fixed; z-index: 60; padding: 12px; border-radius: 10px;
+  position: fixed; z-index: 60; padding: 14px; border-radius: var(--dlg-radius);
   border: 1px solid var(--color-border); background: var(--color-bg-secondary); color: var(--color-text);
-  box-shadow: 0 12px 40px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.2); animation: ctx-in 0.1s ease-out;
+  box-shadow: var(--dlg-shadow); animation: ctx-in 0.1s ease-out;
 }
-.pw-pop-title { font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+.pw-pop-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 .pw-form { display: flex; flex-direction: column; gap: 10px; }
 .pw-length { display: flex; align-items: center; gap: 10px; }
 .pw-label { font-size: 12px; color: var(--color-text-muted); }

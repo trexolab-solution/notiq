@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Dices, FolderOpen, Share2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Dices, FolderOpen, Share2, TriangleAlert } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -227,7 +227,7 @@ export function ShareItemsDialog({ onClose, initialPaths = [] }: { onClose: () =
           {body}
         </DialogBody>
         <DialogFooter start={step === "rules" || step === "confirm"
-          ? <DialogButton variant="ghost" onClick={back} disabled={busy}>Back</DialogButton>
+          ? <DialogButton variant="ghost" icon={<ArrowLeft size={14} />} onClick={back} disabled={busy}>Back</DialogButton>
           : step === "done" && done ? <DialogButton variant="ghost" onClick={() => void revealItemInDir(done.path).catch(() => {})}><FolderOpen size={13} /> Show in folder</DialogButton> : undefined}>
           {step === "done" ? (
             <DialogButton variant="primary" onClick={onClose}>Done</DialogButton>
@@ -235,8 +235,8 @@ export function ShareItemsDialog({ onClose, initialPaths = [] }: { onClose: () =
             <>
               <DialogButton cancel onClick={onClose} disabled={busy}>Cancel</DialogButton>
               {step === "confirm"
-                ? <DialogButton variant="primary" disabled={!!confirmBlock} loading={busy} loadingText="Saving…" onClick={() => void save()}>Save share file…</DialogButton>
-                : <DialogButton variant="primary" disabled={!canNext} onClick={next}>Next</DialogButton>}
+                ? <DialogButton variant="primary" icon={<Share2 size={14} />} disabled={!!confirmBlock} loading={busy} loadingText="Saving…" onClick={() => void save()}>Save share file…</DialogButton>
+                : <DialogButton variant="primary" icon={<ArrowRight size={14} />} disabled={!canNext} onClick={next}>Next</DialogButton>}
             </>
           )}
         </DialogFooter>

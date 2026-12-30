@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ArrowRight, Check, Copy, ExternalLink, Play, Plus, Settings2, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Check, Copy, Save, Trash2, ExternalLink, Play, Plus, Settings2, Square, TriangleAlert, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Spinner } from "../ui/Loading";
 import { Tooltip } from "../ui/Tooltip";
+import { StatusIcon } from "../ui/StatusIcon";
 import { Toggle } from "../ui/Toggle";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
-  onSshTerminalChanged, SSH_TUNNEL_EVENT, sshTunnelCloseOne, sshTunnelRemove, sshTunnelStart, sshTunnelStatus, sshTunnelStop, tunnelsProblem, MAX_TUNNELS_PER_ENTRY,
+  onSshTerminalChanged, SSH_TUNNEL_EVENT, sshTunnelCloseOne, sshTunnelRemove, sshTunnelSave, sshTunnelStart, sshTunnelStatus, sshTunnelStop, tunnelsProblem, MAX_TUNNELS_PER_ENTRY,
   type SshTunnelConfig, type SshTunnelStatus,
 } from "../../lib/sshTerminal";
 
@@ -20,6 +21,12 @@ const HOST_CHOICES = [
   { value: "localhost", label: "localhost" },
   { value: "127.0.0.1", label: "127.0.0.1" },
 ];
+const tunnelLabels = {
+  connected: "Connected",
+  offline: "Offline",
+  new: "New tunnel",
+  pending: "In use · Changes apply on the next connection",
+};
 const lead = "!p-0 h-8 w-8 justify-center shrink-0";
 
 /** The lists are always lists, whatever came back. */
@@ -87,7 +94,7 @@ export function TunnelButtons({ path, tunnel, blocked, why }: { path: string; tu
   };
 
   const dialog = editing && (
-    <TunnelDialog path={path} saved={saved} keepOnLock={status.keepOnLock !== false} running={on} onDone={(next) => { if (next) apply(next); setEditing(false); }} />
+    <TunnelDialog path={path} saved={saved} keepOnLock={status.keepOnLock !== false} running={on ? status.running : []} onDone={(next) => { if (next) apply(next); setEditing(false); }} />
   );
 
   const picker = choosing && (
@@ -168,7 +175,7 @@ function TunnelPicker({ saved, onCancel, onConnect }: { saved: SshTunnelConfig[]
         </button>
       )}>
         <DialogButton cancel onClick={onCancel}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" disabled={chosen.size === 0}>
+        <DialogButton variant="primary" icon={<Play size={13} />} type="submit" disabled={chosen.size === 0}>
           {chosen.size === 1 ? "Connect 1 tunnel" : `Connect ${chosen.size} tunnels`}
         </DialogButton>
       </DialogFooter>
@@ -257,23 +264,33 @@ export function TunnelLine({ path, tunnel }: { path: string; tunnel: Tunnel }) {
 }
 
 /** One tunnel as typed in the dialog (ports as text, so a half-typed number is fine). */
-type Row = { key: number; localPort: string; host: string; port: string; followed: boolean };
+type Row = { key: number; localPort: string; host: string; port: string; followed: boolean; selected: boolean; fresh: boolean };
 
 const okPort = (v: string) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 65535;
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 /** Element ids: the first tunnel keeps the plain ones. */
 const suffix = (i: number) => (i === 0 ? "" : `-${i + 1}`);
 
-/** Set up or change the tunnels (up to eight, all opened together). The settings are kept once they connect. */
+/** Selection belongs to the draft row, even when its port changes or another row is removed. */
 function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
-  path: string; saved: SshTunnelConfig[]; keepOnLock: boolean; running: boolean; onDone: (next: SshTunnelStatus | null) => void;
+  path: string; saved: SshTunnelConfig[]; keepOnLock: boolean; running: SshTunnelConfig[]; onDone: (next: SshTunnelStatus | null) => void;
 }) {
   const nextKey = useRef(0);
-  const blank = (): Row => ({ key: nextKey.current++, localPort: "", host: "localhost", port: "", followed: true });
+  const blank = (): Row => ({ key: nextKey.current++, localPort: "", host: "localhost", port: "", followed: true, selected: true, fresh: true });
   const [rows, setRows] = useState<Row[]>(() => (saved.length
-    ? saved.map((c) => ({ key: nextKey.current++, localPort: String(c.localPort), host: c.host, port: String(c.port), followed: false }))
+    ? saved.map((c) => ({ key: nextKey.current++, localPort: String(c.localPort), host: c.host, port: String(c.port), followed: false, selected: false, fresh: false }))
     : [blank()]));
-  const [working, setWorking] = useState<"save" | "remove" | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const addRow = () => {
+    const row = blank();
+    setRows(rs => [...rs, row]);
+    requestAnimationFrame(() => {
+      const last = list.current?.lastElementChild;
+      last?.querySelector<HTMLInputElement>('input[inputmode="numeric"]')?.focus();
+      last?.scrollIntoView?.({ block: "nearest" });
+    });
+  };
+  const [working, setWorking] = useState<"save" | "connect" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [keep, setKeep] = useState(keepOnLock);
   const { copied, copy } = useCopyToClipboard();
@@ -289,12 +306,23 @@ function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
   const clash = (r: Row, i: number) => !!r.localPort && rows.some((o, k) => k !== i && o.localPort === r.localPort);
   const marked = rows.some((r, i) => bad(r).local || bad(r).port || clash(r, i));
 
-  const save = async () => {
+  const active = (r: Row) => running.find(c => c.localPort === Number(r.localPort));
+  const available = rows.filter(r => !active(r));
+  const selected = available.filter(r => r.selected).map(r => Number(r.localPort));
+  const all = selected.length === available.length;
+  const pending = running.filter(c => !rows.some(r =>
+    Number(r.localPort) === c.localPort && r.host === c.host && Number(r.port) === c.port));
+
+  const save = async (connect: boolean) => {
     if (problem || working) return;
-    setWorking("save");
+    if (connect && !selected.length) return;
+    setWorking(connect ? "connect" : "save");
     setError(null);
     try {
-      const next = await sshTunnelStart(path, rows.map((r) => ({ localPort: Number(r.localPort), host: r.host.trim().replace(/^\[|\]$/g, ""), port: Number(r.port) })), keep);
+      const config = rows.map((r) => ({ localPort: Number(r.localPort), host: r.host.trim().replace(/^\[|\]$/g, ""), port: Number(r.port) }));
+      const next = connect
+        ? await sshTunnelStart(path, config, keep, selected.length === rows.length ? undefined : selected)
+        : await sshTunnelSave(path, config, keep);
       onDone(next);
     } catch (e) {
       setError(String(e));
@@ -314,46 +342,51 @@ function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
   };
 
   return (
-    <Dialog title={saved.length ? (saved.length > 1 ? "Edit tunnels" : "Edit tunnel") : "Set up a tunnel"} icon={<ArrowLeftRight size={16} />} size={540}
-            dismissable={!working} onClose={() => onDone(null)} onSubmit={(e) => { e.preventDefault(); void save(); }}
-            data-testid="ssh-tunnel-dialog">
-      <DialogBody message="Reach services on the server through ports on this PC. All open together.">
+    <Dialog title={saved.length ? (saved.length > 1 ? "Edit tunnels" : "Edit tunnel") : "Set up a tunnel"} icon={<ArrowLeftRight size={16} />} size={720}
+            dismissable={!working} onClose={() => onDone(null)} onSubmit={(e) => { e.preventDefault(); void save(selected.length > 0); }}
+            className="[&_.dlg-footer]:flex-wrap [&_.dlg-footer-start]:shrink-0" data-testid="ssh-tunnel-dialog">
+      <DialogBody message="Select the tunnels to connect now. Open tunnels stay connected.">
         <div className="mt-3 flex flex-col gap-2">
           {/* A list of lines: wide, each tunnel is one line under shared column titles; narrow, each stacks and carries its own titles. */}
           <div className="@container">
-            <div role="presentation" aria-hidden className="mb-1.5 hidden grid-cols-[minmax(0,5.5rem)_1rem_minmax(0,1fr)_0.5rem_minmax(0,5.5rem)_6rem] gap-x-2 text-[11px] font-medium text-[var(--color-text-muted)] @md:grid">
-              <span>This PC</span><span /><span>Server host</span><span /><span>Server port</span><span />
+            <div role="presentation" aria-hidden className="mb-1.5 hidden grid-cols-[5rem_1rem_minmax(0,1fr)_0.5rem_5rem_2.5rem_6rem_2.5rem] gap-x-2 text-[11px] font-medium text-[var(--color-text-muted)] @xl:grid">
+              <span>This PC</span><span /><span>Server host</span><span /><span>Server port</span><span className="text-center">Status</span><span /><span className="text-right">Select</span>
             </div>
             {/* The padding (and the matching negative margin) leaves room for the focus ring, which the scroll area would clip. */}
-            <ul className="-mx-1 -my-1 flex max-h-[min(22rem,55vh)] flex-col overflow-y-auto px-1 py-1" aria-label="Tunnels">
+            <ul ref={list} className="-mx-1 -my-1 flex max-h-[min(22rem,55vh)] flex-col overflow-y-auto px-1 py-1" aria-label="Tunnels">
               {rows.map((r, i) => {
                 const b = bad(r);
+                const live = active(r);
+                const state = live ? (pending.includes(live) ? "pending" : "connected") : r.fresh ? "new" : "offline";
                 const url = `http://localhost:${r.localPort}`;
                 const ready = okPort(r.localPort);
-                const label = "mb-1 block text-[11px] font-medium text-[var(--color-text-muted)] @md:sr-only";
+                const label = "mb-1 block text-[11px] font-medium text-[var(--color-text-muted)] @xl:sr-only";
                 return (
                   <li key={r.key} data-ssh-tunnel-form-row={i}
-                      className="grid grid-cols-2 items-end gap-x-3 gap-y-2 border-t border-[var(--color-border)]/60 py-3 first:border-t-0 first:pt-0 last:pb-0 @md:grid-cols-[minmax(0,5.5rem)_1rem_minmax(0,1fr)_0.5rem_minmax(0,5.5rem)_6rem] @md:items-center @md:gap-x-2 @md:border-t-0 @md:py-1 @md:first:pt-0">
-                    <div className="order-1 @md:order-none">
+                      className="grid grid-cols-2 items-end gap-x-3 gap-y-2 border-t border-[var(--color-border)]/60 py-3 first:border-t-0 first:pt-0 last:pb-0 @xl:grid-cols-[5rem_1rem_minmax(0,1fr)_0.5rem_5rem_2.5rem_6rem_2.5rem] @xl:items-center @xl:gap-x-2 @xl:border-t-0 @xl:py-1 @xl:first:pt-0">
+                    <div className="order-1 @xl:order-none">
                       <label htmlFor={`ssh-tunnel-port${suffix(i)}`} className={label}>This PC</label>
                       <Input id={`ssh-tunnel-port${suffix(i)}`} inputMode="numeric" autoComplete="off" spellCheck={false} className="font-mono" value={r.localPort}
                              placeholder="8080" autoFocus={i === 0} aria-invalid={b.local || clash(r, i) || undefined} title="A free port on this PC, 1 to 65535"
                              onChange={(e) => change(i, { localPort: digits(e.target.value), followed: false })} />
                     </div>
-                    <ArrowRight size={14} aria-hidden className="hidden justify-self-center text-[var(--color-text-muted)] @md:block" />
-                    <div className="order-3 col-span-2 @md:order-none @md:col-span-1">
+                    <ArrowRight size={14} aria-hidden className="hidden justify-self-center text-[var(--color-text-muted)] @xl:block" />
+                    <div className="order-3 col-span-2 @xl:order-none @xl:col-span-1">
                       <label htmlFor={`ssh-tunnel-host${suffix(i)}`} className={label}>Server host</label>
                       <Select aria-label={i === 0 ? "Server host" : `Server host ${i + 1}`} value={r.host} options={hostOptions(r.host)}
                               triggerStyle={{ minWidth: 0, width: "100%", height: 32, padding: "0 10px" }} onChange={(v) => change(i, { host: v })} />
                     </div>
-                    <span aria-hidden className="hidden justify-self-center text-[var(--color-text-muted)] @md:block">:</span>
-                    <div className="order-2 @md:order-none">
+                    <span aria-hidden className="hidden justify-self-center text-[var(--color-text-muted)] @xl:block">:</span>
+                    <div className="order-2 @xl:order-none">
                       <label htmlFor={`ssh-tunnel-server-port${suffix(i)}`} className={label}>Server port</label>
                       <Input id={`ssh-tunnel-server-port${suffix(i)}`} inputMode="numeric" autoComplete="off" spellCheck={false} className="font-mono" value={r.port}
                              placeholder="3000" aria-invalid={b.port || undefined} title="The port the service listens on, 1 to 65535"
                              onChange={(e) => setServerPort(i, digits(e.target.value))} />
                     </div>
-                    <div className="order-4 col-span-2 flex items-center justify-end gap-0.5 @md:order-none @md:col-span-1">
+                    <span className="inline-flex @xl:justify-center">
+                      <StatusIcon state={state} label={tunnelLabels[state]} />
+                    </span>
+                    <div className="order-4 col-span-2 flex items-center justify-end gap-0.5 @xl:order-none @xl:col-span-1">
                       <Tooltip content={copied ? "Copied" : "Copy URL"} description={ready ? url : "Fill in the port on this PC first."}>
                         <Button type="button" size="sm" aria-label={i === 0 ? (copied ? "URL copied" : "Copy URL") : `Copy URL ${i + 1}`} disabled={!ready}
                                 className="!p-0 h-7 w-7 justify-center shrink-0 !border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
@@ -371,18 +404,28 @@ function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
                                 icon={<X size={13} />} onClick={() => { setRows((rs) => rs.filter((_, k) => k !== i)); setError(null); }} />
                       </Tooltip>
                     </div>
+                    <Toggle size="sm" className="justify-self-end self-center" aria-label={`Connect tunnel ${i + 1}`}
+                            disabled={!!live || !!working} value={!live && r.selected}
+                            onChange={selected => change(i, { selected })} />
                   </li>
                 );
               })}
             </ul>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <button type="button" disabled={rows.length >= MAX_TUNNELS_PER_ENTRY} onClick={() => setRows((rs) => [...rs, blank()])}
+            <button type="button" disabled={!!working || rows.length >= MAX_TUNNELS_PER_ENTRY} onClick={addRow}
                     className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
               <Plus size={13} aria-hidden /> Add tunnel
             </button>
+            {available.length > 0 && (
+              <button type="button" className="ml-auto text-xs font-medium text-[var(--color-primary)] hover:underline" disabled={!!working}
+                      onClick={() => setRows(rs => rs.map(r => ({ ...r, selected: !active(r) && !all })))}>
+                {all ? "Select none" : "Select all"}
+              </button>
+            )}
             <span className={`${muted} tabular-nums`}>{rows.length} of {MAX_TUNNELS_PER_ENTRY}</span>
           </div>
+          {pending.length > 0 && <p className={muted}>Port {portsOf(pending)} will keep its current destination until you close it. Edits apply on the next connection.</p>}
           {error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
           {!error && marked && problem
             ? <p role="alert" className="text-xs text-[var(--color-danger)]" data-ssh-tunnel-problem="">{problem}</p>
@@ -390,7 +433,7 @@ function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
         </div>
       </DialogBody>
       <DialogFooter start={(
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <Tooltip content="Keep open when the vault locks"
                    description={keep ? "Stays connected after an idle timeout or lock, until you disconnect or quit Notiq." : "Closes as soon as the vault locks. Connect again after unlocking."}>
             <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--color-text)]">
@@ -398,12 +441,14 @@ function TunnelDialog({ path, saved, keepOnLock, running, onDone }: {
               Keep open on lock
             </label>
           </Tooltip>
-          {saved.length > 0 && <DialogButton variant="danger" loading={working === "remove"} disabled={!!working} onClick={() => { void remove(); }}>Remove</DialogButton>}
+          {saved.length > 0 && <DialogButton variant="danger" icon={<Trash2 size={14} />} loading={working === "remove"} disabled={!!working} onClick={() => { void remove(); }}>Remove</DialogButton>}
         </div>
       )}>
         <DialogButton cancel disabled={!!working} onClick={() => onDone(null)}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" loading={working === "save"} loadingText="Connecting…" disabled={!!problem || !!working}>
-          {saved.length && running ? "Save & reconnect" : "Save & connect"}
+        <DialogButton type="button" icon={<Save size={14} />} loading={working === "save"} loadingText="Saving…" disabled={!!problem || !!working}
+                      onClick={() => { void save(false); }}>Save only</DialogButton>
+        <DialogButton variant="primary" icon={<Play size={13} />} type="submit" loading={working === "connect"} loadingText="Connecting…" disabled={!selected.length || !!problem || !!working}>
+          Save &amp; connect ({selected.length})
         </DialogButton>
       </DialogFooter>
     </Dialog>

@@ -113,8 +113,8 @@ export function DateTimePicker({ value, onChange, min, max, label, disabled, bar
 
       {open && createPortal(
         <div ref={panelRef} role="dialog" aria-label={`${label}: calendar and time`} onKeyDown={onPanelKey}
-             style={{ position: "fixed", zIndex: 9999, width: WIDTH, left: pos.left, top: pos.flipUp ? undefined : pos.top, bottom: pos.flipUp ? window.innerHeight - pos.top : undefined, boxShadow: "0 8px 32px rgba(0,0,0,0.35)" }}
-             className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-3 text-[13px] text-[var(--color-text)]" data-datetime-panel="">
+             style={{ position: "fixed", zIndex: 9999, width: WIDTH, left: pos.left, top: pos.flipUp ? undefined : pos.top, bottom: pos.flipUp ? window.innerHeight - pos.top : undefined }}
+             className="dlg-popover p-3 text-[13px]" data-datetime-panel="">
           <div className="mb-2 flex items-center justify-between">
             <button type="button" aria-label="Previous month" disabled={!canPrev} onClick={() => setView((v) => shiftMonth(v.year, v.month, -1))}
                     className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--color-text-muted)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent">

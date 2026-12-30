@@ -213,7 +213,7 @@ function VaultDialogInner({ mode, onCreated }: { mode: SetupMode; onCreated?: ()
         ) : undefined}
       >
         <DialogButton cancel onClick={cancel}>Cancel</DialogButton>
-        <DialogButton type="submit" variant="primary" loading={busy}
+        <DialogButton type="submit" variant="primary" icon={mode === "setup" ? <ShieldPlus size={14} /> : <KeyRound size={14} />} loading={busy}
                       loadingText={mode === "setup" ? "Creating…" : "Resetting…"}>
           {mode === "setup" ? "Create vault" : "Reset & unlock"}
         </DialogButton>

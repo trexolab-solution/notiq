@@ -968,10 +968,10 @@
   position: fixed;
   z-index: 9990; /* above the app, below modals (10000) so the unlock / A-B-C dialogs cover it */
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--dlg-radius);
   background: var(--color-bg-secondary);
   color: var(--color-text);
-  box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.2);
+  box-shadow: var(--dlg-shadow);
   font-size: 12.5px;
   outline: none;
   animation: sync-pop-in 0.14s cubic-bezier(0.16, 1, 0.3, 1) both;

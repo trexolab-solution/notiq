@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Check, ShieldCheck } from "lucide-react";
 import type { FormEvent } from "react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -33,7 +34,7 @@ export function PermissionsDialog({ name, mode, onApply, onClose }: {
   const submit = (e: FormEvent) => { e.preventDefault(); if (!bad) onApply(special | bits); };
 
   return (
-    <Dialog title={`Permissions · ${name}`} size="sm" onClose={onClose} onSubmit={submit} zClassName="z-[60]">
+    <Dialog title={`Permissions · ${name}`} icon={<ShieldCheck />} size="sm" onClose={onClose} onSubmit={submit} zClassName="z-[60]">
       <DialogBody>
         <table className="w-full text-sm" aria-label="Permissions">
           <thead>
@@ -69,7 +70,7 @@ export function PermissionsDialog({ name, mode, onApply, onClose }: {
       </DialogBody>
       <DialogFooter>
         <DialogButton cancel onClick={onClose}>Cancel</DialogButton>
-        <DialogButton variant="primary" type="submit" disabled={bad || (special | bits) === original}>Apply</DialogButton>
+        <DialogButton variant="primary" icon={<Check size={14} />} type="submit" disabled={bad || (special | bits) === original}>Apply</DialogButton>
       </DialogFooter>
     </Dialog>
   );

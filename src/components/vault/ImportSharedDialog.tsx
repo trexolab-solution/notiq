@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleCheck, FileArchive, FileUp, Lock, PackageOpen, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, FileArchive, FileUp, Lock, PackageOpen, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { PasswordInput } from "../ui/PasswordInput";
 import { Button } from "../ui/Button";
@@ -223,15 +223,15 @@ export function ImportSharedDialog({ onClose, initialPath }: { onClose: () => vo
           <Stepper steps={STEPS} current={step} label="Import steps" />
           {body}
         </DialogBody>
-        <DialogFooter start={step === "password" || step === "review" ? <DialogButton variant="ghost" onClick={back} disabled={busy}>Back</DialogButton> : undefined}>
+        <DialogFooter start={step === "password" || step === "review" ? <DialogButton variant="ghost" icon={<ArrowLeft size={14} />} onClick={back} disabled={busy}>Back</DialogButton> : undefined}>
           {step === "done" ? (
             <DialogButton variant="primary" data-step-focus="" onClick={onClose}>Close</DialogButton>
           ) : (
             <>
               <DialogButton cancel onClick={onClose} disabled={busy}>Cancel</DialogButton>
               {step === "review"
-                ? <DialogButton variant="primary" disabled={!canImport} loading={busy} loadingText="Importing…" onClick={() => void doImport()}>Import</DialogButton>
-                : <DialogButton variant="primary" disabled={!canNext} loading={busy && step === "password"} loadingText="Opening…" onClick={next}>{step === "password" ? "Open" : "Next"}</DialogButton>}
+                ? <DialogButton variant="primary" icon={<FileUp size={14} />} disabled={!canImport} loading={busy} loadingText="Importing…" onClick={() => void doImport()}>Import</DialogButton>
+                : <DialogButton variant="primary" icon={step === "password" ? <PackageOpen size={14} /> : <ArrowRight size={14} />} disabled={!canNext} loading={busy && step === "password"} loadingText="Opening…" onClick={next}>{step === "password" ? "Open" : "Next"}</DialogButton>}
             </>
           )}
         </DialogFooter>

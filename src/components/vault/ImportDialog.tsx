@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readTextFile } from "@tauri-apps/plugin-fs";
-import { AlertTriangle, FileUp } from "lucide-react";
+import { AlertTriangle, ArrowLeft, FileUp } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { useVaultStore } from "../../store/vaultStore";
 import { useAppStore } from "../../store";
@@ -252,13 +252,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         {stage === "pick" && (
           <DialogFooter>
             <DialogButton cancel onClick={onClose}>Cancel</DialogButton>
-            <DialogButton variant="primary" loading={busy} loadingText="Reading…" onClick={() => void pickFile()}>Choose CSV file…</DialogButton>
+            <DialogButton variant="primary" icon={<FileUp size={14} />} loading={busy} loadingText="Reading…" onClick={() => void pickFile()}>Choose CSV file…</DialogButton>
           </DialogFooter>
         )}
         {stage === "review" && map && counts && (
           <DialogFooter divided>
-            <DialogButton onClick={() => { setStage("pick"); setParsed(null); }}>Back</DialogButton>
-            <DialogButton variant="primary" disabled={!mappingUsable(map) || counts.create + counts.update === 0}
+            <DialogButton icon={<ArrowLeft size={14} />} onClick={() => { setStage("pick"); setParsed(null); }}>Back</DialogButton>
+            <DialogButton variant="primary" icon={<FileUp size={14} />} disabled={!mappingUsable(map) || counts.create + counts.update === 0}
                           onClick={() => void runImport()}>
               Import {counts.create + counts.update} login{counts.create + counts.update === 1 ? "" : "s"}
             </DialogButton>

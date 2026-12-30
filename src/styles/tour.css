@@ -35,11 +35,11 @@
   position: absolute;
   box-sizing: border-box;
   padding: 16px 16px 12px;
-  border-radius: 12px;
+  border-radius: var(--dlg-radius);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--dlg-shadow);
   pointer-events: auto;
 }
 

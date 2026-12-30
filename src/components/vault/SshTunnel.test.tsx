@@ -56,10 +56,12 @@ beforeEach(() => {
   changed.length = 0;
   openUrl.mockClear();
   invoke.mockReset();
-  invoke.mockImplementation(async (cmd: string, args: { config?: (typeof CFG)[] | null }) => {
+  invoke.mockImplementation(async (cmd: string, args: { config?: (typeof CFG)[] | null; only?: number[] }) => {
+    if (cmd === "ssh_tunnel_save") status = { ...status, saved: args.config! };
     if (cmd === "ssh_tunnel_start") {
       const cfg = args.config ?? status.saved;
-      status = { saved: cfg, lastConnected: 2, phase: "on", running: cfg, error: null, notes: cfg.map(() => null) };
+      const running = [...status.running, ...cfg.filter(c => !args.only || args.only.includes(c.localPort))];
+      status = { saved: cfg, lastConnected: 2, phase: "on", running, error: null, notes: running.map(() => null) };
     }
     if (cmd === "ssh_tunnel_stop") status = { ...status, phase: null, running: [], notes: [] };
     if (cmd === "ssh_tunnel_remove") status = NEVER;
@@ -82,7 +84,7 @@ describe("SshTunnel", () => {
     await click(btn("Set up a tunnel"));
     const dialog = document.querySelector('[data-testid="ssh-tunnel-dialog"]')!;
     expect(dialog.textContent).toContain("Set up a tunnel");
-    expect(byText("Save & connect")!.disabled).toBe(true);
+    expect(byText("Save & connect (1)")!.disabled).toBe(true);
 
     // The port on this PC follows the server's until it is typed.
     await type("ssh-tunnel-server-port", "3000");
@@ -100,7 +102,7 @@ describe("SshTunnel", () => {
     await type("ssh-tunnel-port", "99999");
     expect(btn("Copy URL")!.disabled).toBe(true);
     await type("ssh-tunnel-port", "8080");
-    await click(byText("Save & connect"));
+    await click(byText("Save & connect (1)"));
     expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [CFG], keepOnLock: true });
     expect(document.querySelector('[data-testid="ssh-tunnel-dialog"]')).toBeNull();
     expect(btn("Disconnect tunnel")).toBeTruthy();
@@ -127,12 +129,12 @@ describe("SshTunnel", () => {
   it("lets the tunnel stay open after the vault locks (the default) or close with the lock, set in the same box", async () => {
     await render();
     await click(btn("Set up a tunnel"));
-    const sw = () => document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    const sw = () => btn("Keep open when the vault locks")!;
     expect(sw().getAttribute("aria-checked")).toBe("true");
     await type("ssh-tunnel-server-port", "3000");
     await click(sw());
     expect(sw().getAttribute("aria-checked")).toBe("false");
-    await click(byText("Save & connect"));
+    await click(byText("Save & connect (1)"));
     expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [{ localPort: 3000, host: "localhost", port: 3000 }], keepOnLock: false });
   });
 
@@ -140,10 +142,10 @@ describe("SshTunnel", () => {
     await render();
     await click(btn("Set up a tunnel"));
     await type("ssh-tunnel-server-port", "99999");
-    expect(byText("Save & connect")!.disabled).toBe(true);
+    expect(byText("Save & connect (1)")!.disabled).toBe(true);
     expect(document.querySelector("[data-ssh-tunnel-problem]")!.textContent).toContain("1 to 65535");
     await type("ssh-tunnel-server-port", "3000");
-    expect(byText("Save & connect")!.disabled).toBe(false);
+    expect(byText("Save & connect (1)")!.disabled).toBe(false);
 
     // The host is one of the server's own addresses, picked from the app's own list (not a free text box).
     const pick = document.querySelector<HTMLButtonElement>('button[aria-label="Server host"]')!;
@@ -157,7 +159,7 @@ describe("SshTunnel", () => {
       if (cmd === "ssh_tunnel_start") throw "Port 3000 on this PC is already in use. Choose another one.";
       return status;
     });
-    await click(byText("Save & connect"));
+    await click(byText("Save & connect (1)"));
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("already in use");
     expect(document.querySelector<HTMLElement>('button[aria-label="Server host"]')!.textContent).toContain("127.0.0.1");
     expect(field("ssh-tunnel-server-port").value).toBe("3000");
@@ -169,11 +171,12 @@ describe("SshTunnel", () => {
     await render();
     await click(btn("Edit tunnel settings"));
     expect(field("ssh-tunnel-port").value).toBe("8080");
-    expect(byText("Save & reconnect")).toBeTruthy();
+    expect(byText("Save & connect (0)")!.disabled).toBe(true);
     await type("ssh-tunnel-port", "9090");
-    await click(byText("Save & reconnect"));
-    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [{ ...CFG, localPort: 9090 }], keepOnLock: true });
-    expect(host.textContent).toContain("127.0.0.1:9090");
+    await click(byText("Save only"));
+    expect(calls("ssh_tunnel_save")[0][1]).toEqual({ path: PATH, config: [{ ...CFG, localPort: 9090 }], keepOnLock: true });
+    expect(calls("ssh_tunnel_start")).toHaveLength(0);
+    expect(host.textContent).toContain("127.0.0.1:8080");
 
     await click(btn("Edit tunnel settings"));
     await click(byText("Remove"));
@@ -206,12 +209,12 @@ describe("SshTunnel", () => {
     expect(field("ssh-tunnel-port-2").value).toBe("4631");
     // The same port on this PC twice cannot work.
     await type("ssh-tunnel-port-2", "4630");
-    expect(byText("Save & connect")!.disabled).toBe(true);
+    expect(byText("Save & connect (2)")!.disabled).toBe(true);
     expect(document.querySelector("[data-ssh-tunnel-problem]")!.textContent).toContain("used by two tunnels");
     await type("ssh-tunnel-port-2", "4631");
-    expect(byText("Save & connect")!.disabled).toBe(false);
+    expect(byText("Save & connect (2)")!.disabled).toBe(false);
 
-    await click(byText("Save & connect"));
+    await click(byText("Save & connect (2)"));
     expect(calls("ssh_tunnel_start")[0][1]).toEqual({
       keepOnLock: true,
       path: PATH,
@@ -226,6 +229,41 @@ describe("SshTunnel", () => {
     await click(btn("Remove tunnel 2"));
     expect(document.querySelectorAll("[data-ssh-tunnel-form-row]")).toHaveLength(1);
     expect(btn("Remove tunnel 1")!.disabled).toBe(true); // the only one cannot be removed (Remove in the footer forgets them all)
+  });
+
+  it("adds only the new row, preserving the running port and leaving saved offline ports alone", async () => {
+    const offline = { ...CFG, localPort: 3306 };
+    status = { ...ON, saved: [CFG, offline] };
+    await render();
+    await click(btn("Edit tunnel settings"));
+    const check = (i: number) => document.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="Connect tunnel ${i}"]`)!;
+    expect(check(1).disabled).toBe(true);
+    expect(check(2).getAttribute("aria-checked")).toBe("false");
+    await click(byText("Add tunnel"));
+    const icons = Array.from(document.querySelectorAll<HTMLElement>('[data-ssh-tunnel-form-row] [role="img"]'));
+    expect(icons.map(icon => icon.getAttribute("aria-label"))).toEqual(["Connected", "Offline", "New tunnel"]);
+    expect(icons.every(icon => icon.querySelector("svg") && !icon.textContent && icon.tabIndex === 0)).toBe(true);
+    expect(check(3).getAttribute("aria-checked")).toBe("true");
+    await type("ssh-tunnel-server-port-3", "5432");
+    await click(byText("Select all"));
+    expect(check(1).getAttribute("aria-checked")).toBe("false");
+    expect(byText("Save & connect (2)")).toBeTruthy();
+    await click(check(2));
+    await click(byText("Save & connect (1)"));
+    const added = { localPort: 5432, port: 5432, host: "localhost" };
+    expect(calls("ssh_tunnel_start")[0][1]).toEqual({ path: PATH, config: [CFG, offline, added], keepOnLock: true, only: [5432] });
+    expect(calls("ssh_tunnel_stop")).toHaveLength(0);
+    expect(status.running).toEqual([CFG, added]);
+  });
+
+  it("saves a new checked tunnel without starting anything", async () => {
+    await render();
+    await click(btn("Set up a tunnel"));
+    await type("ssh-tunnel-server-port", "5432");
+    await click(byText("Save only"));
+    expect(calls("ssh_tunnel_save")).toHaveLength(1);
+    expect(calls("ssh_tunnel_start")).toHaveLength(0);
+    expect(btn("Connect tunnel")).toBeTruthy();
   });
 
   it("asks which of several saved tunnels to open, and starts only those", async () => {

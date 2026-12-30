@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { listen } from "@tauri-apps/api/event";
 import { Clock, Cpu, HardDrive, KeyRound, Loader2, MemoryStick, RefreshCw, ServerOff, ShieldQuestion, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody } from "../ui/Dialog";
+import { StatusIcon } from "../ui/StatusIcon";
 import { RowIconButton } from "./ListEditor";
 import { newSessionId } from "../remote/panel/types";
 import { SshAuthChoiceDialog } from "../terminal/SshAuthChoiceDialog";
@@ -229,7 +230,6 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
   return (
     <li className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 min-w-0" data-server={s.rel} data-state={st.kind}>
       <div className="flex items-start gap-2 min-w-0">
-        <span aria-hidden className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${st.kind === "connecting" ? "motion-safe:animate-pulse" : ""}`} style={{ background: dot }} />
         <div className="flex-1 min-w-0">
           <p className="truncate text-[14px] font-semibold" title={s.name}>{s.name}</p>
           <p className="truncate font-mono text-[12px] text-[var(--color-text-muted)]" title={reading?.hostname ?? s.label}>{reading?.hostname ?? s.label}</p>
@@ -237,8 +237,11 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
         <RowIconButton label={`Open ${s.name} in the terminal`} tooltip="Open in the terminal" icon={<SquareTerminal size={14} />} disabled={!s.methods.length || !s.label} onClick={onTerminal} />
       </div>
 
-      <div className="self-start rounded-md px-2 py-0.5 text-[12px] font-medium"
+      <div className="inline-flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-[12px] font-medium"
            style={{ color: dot, background: `color-mix(in srgb, ${dot} 9%, transparent)` }}>
+        <StatusIcon inherit state={high ? "attention" : st.kind === "live" ? "connected"
+          : st.kind === "failed" || st.kind === "unsupported" ? "offline"
+          : st.kind === "connecting" || st.kind === "waiting" || st.kind === "loading" ? "connecting" : "attention"} />
         {high ? `High usage · ${high}` : status}
       </div>
       {st.kind === "live" && (

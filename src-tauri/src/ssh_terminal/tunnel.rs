@@ -112,6 +112,8 @@ struct Live {
     forwards: Vec<Cfg>,
     error: Option<String>,
     stop: Option<watch::Sender<bool>>,
+    /// New listeners join this connection without restarting its existing streams.
+    upstream: Option<Arc<relay::Upstream>>,
     /// For each forward: the last thing worth saying about a connection through it (the server refused one).
     notes: Vec<Arc<Mutex<Option<String>>>>,
     /// For each forward: closes just that one (the others keep running).
@@ -131,10 +133,12 @@ impl Tunnels {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Ends what runs for this entry and notes a new attempt. Returns its number, and whether something ran before
-    /// (its ports may take a moment to be free).
+    /// Never replace a running connection, even if another start raced this one.
     fn begin(&self, id: &str, forwards: Vec<Cfg>, keep_on_lock: bool) -> Result<(u64, bool), String> {
         let mut live = self.map();
+        if live.get(id).is_some_and(|l| l.phase == Phase::On) {
+            return Err("The tunnels changed. Try again.".into());
+        }
         let mut replaced = false;
         if let Some(old) = live.remove(id) {
             replaced = true;
@@ -146,7 +150,7 @@ impl Tunnels {
         let gen = self.next.fetch_add(1, AtomicOrdering::SeqCst) + 1;
         let notes = forwards.iter().map(|_| Arc::<Mutex<Option<String>>>::default()).collect();
         let shut = forwards.iter().map(|_| watch::channel(false).0).collect();
-        live.insert(id.to_string(), Live { gen, phase: Phase::Connecting, forwards, error: None, stop: None, notes, shut, keep_on_lock });
+        live.insert(id.to_string(), Live { gen, phase: Phase::Connecting, forwards, error: None, stop: None, upstream: None, notes, shut, keep_on_lock });
         Ok((gen, replaced))
     }
 
@@ -155,11 +159,12 @@ impl Tunnels {
         self.map().get(id).is_some_and(|l| l.gen == gen)
     }
 
-    fn go_live(&self, id: &str, gen: u64, stop: watch::Sender<bool>) -> Option<(Vec<Arc<Mutex<Option<String>>>>, Vec<watch::Receiver<bool>>)> {
+    fn go_live(&self, id: &str, gen: u64, stop: watch::Sender<bool>, up: Arc<relay::Upstream>) -> Option<(Vec<Arc<Mutex<Option<String>>>>, Vec<watch::Receiver<bool>>)> {
         let mut live = self.map();
         let l = live.get_mut(id).filter(|l| l.gen == gen)?;
         l.phase = Phase::On;
         l.stop = Some(stop);
+        l.upstream = Some(up);
         Some((l.notes.clone(), l.shut.iter().map(|t| t.subscribe()).collect()))
     }
 
@@ -168,6 +173,7 @@ impl Tunnels {
             l.phase = Phase::Error;
             l.error = Some(error.to_string());
             l.stop = None;
+            l.upstream = None;
         }
     }
 
@@ -376,13 +382,14 @@ fn saved_of(app: &AppHandle, vault: &VaultState, id: &str) -> Result<Option<Save
 }
 
 /// Keeps the settings (and when they last worked) for next time.
-fn remember(app: &AppHandle, vault: &VaultState, id: &str, forwards: &[Cfg], keep_on_lock: bool) -> Result<(), String> {
+fn remember(app: &AppHandle, vault: &VaultState, id: &str, forwards: &[Cfg], keep_on_lock: bool, connected: bool) -> Result<(), String> {
     let (_, vid) = vault.key_copy().ok_or(ERR_LOCKED)?;
     let dir = data_dir(app)?;
     let state = app.state::<SshTerminalState>();
     let _files = state.files();
     let mut file = File::load(&dir, &hex(&vid));
-    file.entries.insert(id.to_string(), Saved { forwards: forwards.to_vec(), last_connected: Some(now_ms()), keep_on_lock });
+    let last_connected = if connected { Some(now_ms()) } else { file.entries.get(id).and_then(|s| s.last_connected) };
+    file.entries.insert(id.to_string(), Saved { forwards: forwards.to_vec(), last_connected, keep_on_lock });
     file.save(&dir)
 }
 
@@ -396,10 +403,53 @@ fn forget_saved(app: &AppHandle, vault: &VaultState, id: &str) -> Result<(), Str
     Ok(())
 }
 
+/// Bind the whole selection before changing any live state. A busy port drops only the staged listeners.
+async fn additions(forwards: Vec<Cfg>, running: &[Cfg]) -> Result<Vec<(TcpListener, Cfg)>, String> {
+    let mut extra = Vec::new();
+    for cfg in forwards {
+        if let Some(old) = running.iter().find(|c| c.local_port == cfg.local_port) {
+            if old != &cfg { return Err(format!("Close port {} before changing its destination.", cfg.local_port)); }
+            continue;
+        }
+        if running.len() + extra.len() >= MAX_FORWARDS { return Err("Close a tunnel before opening another.".into()); }
+        extra.push((bind(cfg.local_port).await?, cfg));
+    }
+    Ok(extra)
+}
+
+impl Live {
+    fn attach(&mut self, extra: Vec<(TcpListener, Cfg)>, changed: Arc<dyn Fn() + Send + Sync>) {
+        let up = self.upstream.as_ref().expect("live SSH connection");
+        let stop = self.stop.as_ref().expect("live stop signal");
+        for (listener, cfg) in extra {
+            let (tx, rx) = watch::channel(false);
+            let note = Arc::new(Mutex::new(None));
+            self.shut.push(tx);
+            self.notes.push(note.clone());
+            self.forwards.push(cfg.clone());
+            tokio::spawn(accept_loop(listener, up.clone(), cfg, note, changed.clone(), stop.subscribe(), rx));
+        }
+    }
+}
+
 /// Runs `forwards`. `all` is what is kept for next time: every tunnel set up for this entry, also those not run now.
 async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cfg>, all: &[Cfg], keep_on_lock: bool) -> Result<(), String> {
     let state = app.state::<SshTerminalState>();
     let tunnels = &state.tunnels;
+    let active = tunnels.map().get(&id).filter(|l| l.phase == Phase::On).map(|l| (l.gen, l.forwards.clone()));
+    if let Some((gen, running)) = active {
+        let extra = additions(forwards, &running).await?;
+        let mut live = tunnels.map();
+        let current = live.get_mut(&id).filter(|l| l.gen == gen && l.phase == Phase::On && l.forwards == running)
+            .ok_or("The tunnels changed. Try again.")?;
+        remember(app, vault, &id, all, keep_on_lock, !extra.is_empty())?;
+        current.keep_on_lock = keep_on_lock;
+        let handle = app.clone();
+        current.attach(extra, Arc::new(move || changed_event(&handle)));
+        drop(live);
+        changed_event(app);
+        return Ok(());
+    }
     let (gen, replaced) = tunnels.begin(&id, forwards.clone(), keep_on_lock)?;
     changed_event(app);
 
@@ -407,18 +457,24 @@ async fn start(app: &AppHandle, vault: &VaultState, id: String, forwards: Vec<Cf
     match result {
         Ok((listeners, up)) => {
             let (stop_tx, stop_rx) = watch::channel(false);
-            let Some((notes, shuts)) = tunnels.go_live(&id, gen, stop_tx) else {
+            let up = Arc::new(up);
+            let Some((notes, shuts)) = tunnels.go_live(&id, gen, stop_tx, up.clone()) else {
                 // Stopped while it was connecting.
                 relay::disconnect(&up).await;
                 changed_event(app);
                 return Err("Stopped.".into());
             };
-            let _ = remember(app, vault, &id, all, keep_on_lock);
+            if let Err(e) = remember(app, vault, &id, all, keep_on_lock, true) {
+                tunnels.failed(&id, gen, &e);
+                relay::disconnect(&up).await;
+                changed_event(app);
+                return Err(e);
+            }
             let (handle, id2) = (app.clone(), id.clone());
             let announce: Arc<dyn Fn() + Send + Sync> = { let h = app.clone(); Arc::new(move || changed_event(&h)) };
             let each = listeners.into_iter().zip(forwards).zip(notes).zip(shuts).map(|(((l, c), n), s)| (l, c, n, s)).collect();
             tauri::async_runtime::spawn(async move {
-                let ended = serve_many(each, Arc::new(up), stop_rx, announce).await;
+                let ended = serve_many(each, up, stop_rx, announce).await;
                 handle.state::<SshTerminalState>().tunnels.finished(&id2, gen, ended);
                 changed_event(&handle);
             });
@@ -462,7 +518,7 @@ async fn connect(app: &AppHandle, vault: &VaultState, id: &str, gen: u64, forwar
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TunnelStatus {
-    /// What is kept for next time; empty until it has worked once.
+    /// Saved settings, including tunnels that have never connected.
     saved: Vec<Cfg>,
     last_connected: Option<u64>,
     /// Whether the tunnels go on running after the vault locks.
@@ -493,8 +549,24 @@ pub fn ssh_tunnel_status(path: String, window: WebviewWindow, app: AppHandle, va
     status_of(&app, &vault, &id)
 }
 
+/// Save settings without binding ports, authenticating, or changing existing listeners.
+#[tauri::command(async)]
+pub fn ssh_tunnel_save(path: String, config: Vec<Cfg>, keep_on_lock: bool, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
+    from_main(&window)?;
+    let id = crate::ssh_connect::entry_id(&vault, &path)?;
+    let all = clean_all(config)?;
+    let state = app.state::<SshTerminalState>();
+    {
+        let mut live = state.tunnels.map();
+        remember(&app, &vault, &id, &all, keep_on_lock, false)?;
+        if let Some(l) = live.get_mut(&id) { l.keep_on_lock = keep_on_lock; }
+    }
+    changed_event(&app);
+    status_of(&app, &vault, &id)
+}
+
 /// Starts the tunnels with these settings, or with the saved ones when none are given. They are kept only once it works.
-/// `only`: the local ports to run, out of those; the rest stay saved but off. When not given, all of them run.
+/// `only`: local ports to open now. Existing listeners stay open. Omit to open all configured ports.
 /// `keep_on_lock`: whether they go on running after the vault locks; when not given, the last choice (first time: yes).
 #[tauri::command]
 pub async fn ssh_tunnel_start(path: String, config: Option<Vec<Cfg>>, keep_on_lock: Option<bool>, only: Option<Vec<u16>>, window: WebviewWindow, app: AppHandle, vault: State<'_, VaultState>) -> Result<TunnelStatus, String> {
@@ -575,6 +647,21 @@ pub(super) fn saved_from_json_for_test(json: &str) -> Vec<Cfg> {
 
 #[cfg(test)]
 impl Tunnels {
+    pub(super) async fn attach_for_test(&self, id: &str, up: Arc<relay::Upstream>, cfg: Cfg) -> Result<u16, String> {
+        if !self.map().contains_key(id) {
+            let (gen, _) = self.begin(id, vec![], false)?;
+            let (stop, rx) = watch::channel(false);
+            self.go_live(id, gen, stop, up.clone()).unwrap();
+            tokio::spawn(serve_many(vec![], up, rx, Arc::new(|| {})));
+        }
+        let running = self.view(id).unwrap().1;
+        let mut extra = additions(vec![cfg], &running).await?;
+        let port = extra[0].0.local_addr().unwrap().port();
+        extra[0].1.local_port = port;
+        self.map().get_mut(id).unwrap().attach(extra, Arc::new(|| {}));
+        Ok(port)
+    }
+
     pub(super) fn begin_for_test(&self, id: &str, cfg: Cfg) -> Result<u64, String> {
         self.begin(id, vec![cfg], true).map(|(gen, _)| gen)
     }

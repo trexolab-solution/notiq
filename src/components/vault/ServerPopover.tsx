@@ -66,7 +66,7 @@ export function ServerPopover({ label, hint, icon, titleIcon, width = 320, butto
       {/* In the body: inside the scrolling, container-query column a "fixed" popover would be clipped and misplaced. */}
       {open && createPortal(
         <div ref={popup} role="dialog" aria-label={label} tabIndex={-1} data-server-popover={label.toLowerCase().replace(/\W+/g, "-")}
-             className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-[var(--color-text)] shadow-2xl outline-none"
+             className="dlg-popover fixed z-50 flex flex-col overflow-hidden outline-none"
              style={{ width: `min(${width}px, calc(100vw - ${2 * MARGIN}px))`, maxHeight: `calc(100vh - ${2 * MARGIN}px)`, ...(pos ?? { left: 0, top: 0, visibility: "hidden" }) }}>
           <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/40 px-3.5 py-2.5">
             <span aria-hidden className="text-[var(--color-primary)]">{titleIcon ?? icon}</span>

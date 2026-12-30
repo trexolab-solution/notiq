@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "rootsetup" | "rootapprove" | "rootagent" | "accessend" | "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "remoteEditor" | "rememberApproval" | "reconnectApproval" | "rootsetup" | "rootapprove" | "rootagent" | "accessend" | "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -34,21 +34,21 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
     id: "ssh-file-editor",
     group: "new",
-    demo: "editor",
+    demo: "remoteEditor",
     title: "Open remote files right away",
     body: "The SSH file manager now loads the text editor from Notiq itself. You can open a file before opening a note, even when the server is on a private network with no internet access.",
   },
   {
     id: "remember-root-approvals",
     group: "new",
-    demo: "rootsetup",
+    demo: "rememberApproval",
     title: "Remember which servers to watch",
     body: "When you turn on root command approvals, choose Reconnect after unlock to remember this server on this computer. Leave it off for just this session.",
   },
   {
     id: "resume-root-approvals",
     group: "new",
-    demo: "rootapprove",
+    demo: "reconnectApproval",
     title: "Resume requests after a disconnect",
     body: "Notiq retries the SSH connection after a network interruption. Locking the vault pauses approvals and clears temporary permissions. Turn the switch off to stop retries and forget the choice.",
   },

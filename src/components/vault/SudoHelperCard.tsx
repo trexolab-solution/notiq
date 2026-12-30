@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Section } from "./EntryParts";
 import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
-import { KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "lucide-react";
+import { StatusIcon } from "../ui/StatusIcon";
+import { History, Monitor, ShieldCheck, KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "lucide-react";
 import { Tooltip } from "../ui/Tooltip";
 import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
@@ -80,15 +81,15 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
   const enabled = setup.enabled || setup.watching;
   const there = setup.installed || setup.watching;
-  const [dot, state] = updating
-    ? ["bg-[var(--color-warning)]", "Updating the helper. Approve the command; it then restarts, which takes a few seconds."]
+  const [status, state]: [React.ComponentProps<typeof StatusIcon>["state"], string] = updating
+    ? ["connecting", "Updating the helper. Approve the command; it then restarts, which takes a few seconds."]
     : setup.watching
-      ? ["bg-[var(--color-success,#22c55e)]", setup.reconnect ? "Connected. Approvals pause on lock and resume after unlock." : "Connected until the vault locks or Notiq closes."]
+      ? ["connected", setup.reconnect ? "Connected. Approvals pause on lock and resume after unlock." : "Connected until the vault locks or Notiq closes."]
       : enabled
-        ? ["bg-[var(--color-warning)]", setup.paused ? "Paused. Check the connection settings, then turn off and on again." : problem ? "Reconnecting automatically…" : "Connecting…"]
+        ? [setup.paused ? "paused" : "connecting", setup.paused ? "Paused. Check the connection settings, then turn off and on again." : problem ? "Reconnecting automatically…" : "Connecting…"]
         : there
-          ? ["bg-[var(--color-text-muted)]", "Off. Turn on to approve this server's root commands here."]
-          : ["border border-[var(--color-text-muted)]", "Not set up on this server."];
+          ? ["offline", "Off. Turn on to approve this server's root commands here."]
+          : ["unconfigured", "Not set up on this server."];
   const open = (which: Popup) => { setMenu(false); setPopup(which); };
   const confirmEnable = () => { setReconnect(true); open("enable"); };
   const close = () => {
@@ -139,7 +140,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       <Toggle aria-label="Watch this server for root commands" value={enabled} disabled={busy} onChange={(v) => v ? confirmEnable() : void change(false)} />
     }>
       <p className={`${muted} flex items-start gap-2`}>
-        <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${dot}`} />
+        <StatusIcon state={status} />
         {state}
       </p>
       {problem && <p role="alert" className="m-0 mt-2 text-xs text-[var(--color-danger,#dc2626)]">{problem}</p>}
@@ -218,6 +219,8 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
 
       {popup && (
         <Dialog title={{ enable: "Turn on root command approvals?", setup: "Set up the server", remove: "Uninstall the helper", manual: "By hand", history: "History", computers: "Computers that can approve" }[popup]}
+                icon={{ enable: <ShieldCheck />, setup: <Terminal />, remove: <Trash2 />, manual: <Terminal />, history: <History />, computers: <Monitor /> }[popup]}
+                iconTone={popup === "remove" ? "danger" : "primary"}
                 size={popup === "history" ? "lg" : "md"} onClose={close} dismissable={!working} closeOnBackdrop={false}>
           {popup === "enable" && <>
             <DialogBody>
@@ -237,7 +240,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
               </div>
             }>
               <DialogButton cancel onClick={close}>Cancel</DialogButton>
-              <DialogButton variant="primary" onClick={() => { close(); void change(true); }}>Turn on</DialogButton>
+              <DialogButton variant="primary" icon={<ShieldCheck size={14} />} onClick={() => { close(); void change(true); }}>Turn on</DialogButton>
             </DialogFooter>
           </>}
           {popup === "setup" && onServer(false)}

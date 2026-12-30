@@ -70,7 +70,7 @@ export interface SshTunnelConfig {
 }
 
 export interface SshTunnelStatus {
-  /** Kept for next time; empty until it has worked once. */
+  /** Saved settings, including tunnels that have never connected. */
   saved: SshTunnelConfig[];
   lastConnected: number | null;
   /** Whether the tunnels go on running after the vault locks (the last choice; yes at first). */
@@ -141,11 +141,13 @@ export const sshTerminalAnswer = (id: number, allow: boolean, remember: boolean)
   invoke<void>("ssh_terminal_answer", { id, allow, remember });
 
 export const sshTunnelStatus = (path: string) => invoke<SshTunnelStatus>("ssh_tunnel_status", { path });
+export const sshTunnelSave = (path: string, config: SshTunnelConfig[], keepOnLock: boolean) =>
+  invoke<SshTunnelStatus>("ssh_tunnel_save", { path, config, keepOnLock });
 /**
- * With no `config`, the saved settings. They are kept only once the tunnel works.
+ * With no `config`, use the saved settings. Existing listeners stay open.
+ * `only`: local ports to open now. Omitted means all configured ports.
  * `keepOnLock`: whether it goes on running after the vault locks; left out, the last choice is used.
  */
-/** `only`: the local ports to run out of the saved (or given) tunnels; the rest stay saved but off. Omitted: all run. */
 export const sshTunnelStart = (path: string, config?: SshTunnelConfig[], keepOnLock?: boolean, only?: number[]) =>
   invoke<SshTunnelStatus>("ssh_tunnel_start", { path, config: config ?? null, keepOnLock: keepOnLock ?? null, ...(only ? { only } : {}) });
 /** Closes one running tunnel (by its port on this PC); the others go on. */

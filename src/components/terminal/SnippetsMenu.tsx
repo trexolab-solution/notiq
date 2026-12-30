@@ -81,10 +81,11 @@ export function SnippetsMenu({ server, onSend, onClose }: {
 
   return (
     <div ref={box} role="dialog" aria-label="Snippets" data-snippets-menu=""
-         className="absolute right-2 top-9 z-30 flex max-h-[min(28rem,70vh)] w-[min(26rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] shadow-[0_8px_30px_rgb(0_0_0/0.25)]">
+         className="dlg-popover absolute right-2 top-9 z-30 flex max-h-[min(28rem,70vh)] w-[min(26rem,calc(100%-1rem))] flex-col overflow-hidden">
       {editing ? (
         <>
           <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
+            <Settings2 size={15} color="var(--color-primary)" aria-hidden />
             <span className="flex-1 text-[13px] font-semibold">Snippets for every server</span>
             <Button size="sm" variant="ghost" className="!p-0 h-7 w-7 justify-center" aria-label="Done" icon={<X size={13} />} onClick={() => setEditing(false)} />
           </div>

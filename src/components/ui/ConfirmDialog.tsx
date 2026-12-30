@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { FileWarning, PenTool } from "lucide-react";
+import { Check, FileWarning, PenTool, TriangleAlert } from "lucide-react";
 import { Dialog, DialogBody, DialogButton, DialogCheckbox, DialogFooter, type DialogIconKind, type DialogIconProp } from "./Dialog";
 
 interface ConfirmDialogProps {
@@ -82,7 +82,7 @@ export function ConfirmDialog({
       >
         <DialogButton cancel={!(showDiscard && !onConfirm)} onClick={onCancel}>{cancelLabel}</DialogButton>
         {onConfirm && (
-          <DialogButton variant={danger ? "danger" : "primary"} onClick={() => onConfirm(checked)}>
+          <DialogButton variant={danger ? "danger" : "primary"} icon={danger ? <TriangleAlert size={14} /> : <Check size={14} />} onClick={() => onConfirm(checked)}>
             {confirmLabel}
           </DialogButton>
         )}

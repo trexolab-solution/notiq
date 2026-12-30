@@ -100,10 +100,13 @@ export function GetStarted() {
       </button>
       {open && createPortal(
         <div ref={panel} role="dialog" aria-labelledby="get-started-title" data-get-started-panel=""
-             className="fixed bottom-8 left-2 z-[60] w-[22rem] max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] shadow-[0_8px_30px_rgb(0_0_0/0.18),0_1px_3px_rgb(0_0_0/0.1)]">
+             className="dlg-popover fixed bottom-8 left-2 z-[60] w-[22rem] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-3rem)] overflow-y-auto">
           <div className="flex items-start gap-3 px-4 pt-4">
             <div className="min-w-0 flex-1">
-              <h2 id="get-started-title" className="text-sm font-semibold">{p.complete ? "You're all set" : "Get started with Notiq"}</h2>
+              <h2 id="get-started-title" className="flex items-center gap-2 text-sm font-semibold">
+                {p.complete ? <Check size={16} color="var(--color-success)" aria-hidden /> : <Rocket size={16} color="var(--color-primary)" aria-hidden />}
+                {p.complete ? "You're all set" : "Get started with Notiq"}
+              </h2>
               <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{p.done} of {p.total} done{next ? ` · next: ${next.title.toLowerCase()}` : ""}</p>
             </div>
             <button type="button" aria-label="Close" onClick={() => setOpen(false)}

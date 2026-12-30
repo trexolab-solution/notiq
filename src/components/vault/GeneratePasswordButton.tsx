@@ -112,7 +112,7 @@ export function GeneratePasswordButton({ onGenerate, current, compact }: {
           className="pw-pop"
           style={{ width: POPUP_W, maxHeight: "calc(100vh - 16px)", overflowY: "auto", ...(pos ?? { left: 0, top: 0, visibility: "hidden" }) }}
         >
-          <div className="pw-pop-title">Password options</div>
+          <div className="pw-pop-title"><SlidersHorizontal size={15} color="var(--color-primary)" aria-hidden />Password options</div>
           <PasswordOptionsForm value={opts} onChange={setOpts} />
 
           <label className="pw-check pw-remember">

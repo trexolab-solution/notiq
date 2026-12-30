@@ -529,6 +529,33 @@ async fn a_tunnel_carries_a_local_connection_to_the_server_and_ends_with_it() {
 }
 
 #[tokio::test]
+async fn adding_a_tunnel_preserves_an_open_stream_even_when_a_port_is_busy() {
+    let (port, fp, _seen) = start_server().await;
+    let up = signed_in(port, fp).await;
+    let t = tunnel::Tunnels::default();
+    let first = t.attach_for_test("a", up.clone(), tunnel_to("localhost", 4630)).await.unwrap();
+    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", first)).await.unwrap();
+    client.write_all(b"ab").await.unwrap();
+    let busy = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let mut cfg = tunnel_to("localhost", 4631);
+    cfg.local_port = busy.local_addr().unwrap().port();
+    assert!(t.attach_for_test("a", up.clone(), cfg).await.is_err());
+    let second = t.attach_for_test("a", up, tunnel_to("localhost", 4631)).await.unwrap();
+    assert_eq!(t.ports_for_test("a").unwrap(), vec![first, second]);
+    let mut other = tokio::net::TcpStream::connect(("127.0.0.1", second)).await.unwrap();
+    other.write_all(b"abcd").await.unwrap();
+    let mut back = [0; 4];
+    other.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"dcba");
+    t.close_one("a", second);
+    client.write_all(b"cd").await.unwrap();
+    client.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"dcba");
+    t.stop_on_lock();
+    assert!(t.ports_for_test("a").is_none());
+}
+
+#[tokio::test]
 async fn several_tunnels_share_one_server_connection_and_end_together() {
     let (port, fp, seen) = start_server().await;
     let up = signed_in(port, fp).await;
