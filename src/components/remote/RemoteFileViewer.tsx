@@ -17,8 +17,9 @@ import {
   SFTP_CHANGED, SFTP_TOO_BIG, type RemoteFileData,
 } from "../../lib/sftp";
 
-// Monaco is big; it loads the first time a text file is opened.
-const Editor = lazy(() => import("@monaco-editor/react"));
+// A remote file can be the first editor opened. Configure the offline loader
+// before mounting Monaco, without loading it for image, PDF or table previews.
+const Editor = lazy(() => import("../../lib/monacoWorkers"));
 /** How often an open text file is checked for changes on the server. */
 export const CHANGE_POLL_MS = 5000;
 

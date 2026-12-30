@@ -32,33 +32,40 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "signature-themes",
+    id: "ssh-file-editor",
     group: "new",
     demo: "editor",
-    title: "Meet Midnight and Ivory",
-    body: "Choose a dark or light theme in Settings → Appearance. Both use gold accents to highlight the active tab, selection and editor tools.",
+    title: "Open remote files right away",
+    body: "The SSH file manager now loads the text editor from Notiq itself. You can open a file before opening a note, even when the server is on a private network with no internet access.",
+  },
+  {
+    id: "remember-root-approvals",
+    group: "new",
+    demo: "rootsetup",
+    title: "Remember which servers to watch",
+    body: "When you turn on root command approvals, choose Reconnect after unlock to remember this server on this computer. Leave it off for just this session.",
+  },
+  {
+    id: "resume-root-approvals",
+    group: "new",
+    demo: "rootapprove",
+    title: "Resume requests after a disconnect",
+    body: "Notiq retries the SSH connection after a network interruption. Locking the vault pauses approvals and clears temporary permissions. Turn the switch off to stop retries and forget the choice.",
   },
   {
     id: "server-readings",
-    group: "new",
+    group: "also",
     demo: "dashboard",
     title: "Spot a busy server sooner",
     body: "Open the server dashboard with Ctrl+K. Larger readings and text labels make CPU, memory and disk usage easier to compare and highlight servers that need attention.",
   },
   {
     id: "compact-autofill",
-    group: "new",
+    group: "also",
     demo: "autofill",
     title: "Keep login fields in reach",
     body: "Notiq Autofill 0.14.0 shows the site name and moves suggestions clear of nearby fields. The toolbar popup separates Fill from the copy actions.",
     action: { label: "Vault settings", settings: "vault" },
-  },
-  {
-    id: "rootapprove",
-    group: "also",
-    demo: "rootapprove",
-    title: "A clearer window for root commands",
-    body: "What the agent wants to do comes first, then why, what changes and how to undo it. Open the command to read it, copy it with one click, and see a script line by line.",
   },
   {
     id: "rootagent",
@@ -73,13 +80,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     demo: "qrscan",
     title: "2-step codes for any site, in the extension",
     body: "Scan the QR code or type the key in the extension. For a site with a saved login you choose: into the login in your vault, or kept in the extension only, where it is not synced.",
-  },
-  {
-    id: "rootsetup",
-    group: "also",
-    demo: "rootsetup",
-    title: "Root approvals: tmux and a second computer",
-    body: "notiq-run now works in tmux sessions started before the helper was installed, and a second computer can set up the same server. Experimental: try it on a test server first.",
   },
   {
     id: "accessend",

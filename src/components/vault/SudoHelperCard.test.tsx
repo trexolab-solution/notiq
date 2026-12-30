@@ -26,6 +26,40 @@ describe("SudoHelperCard", () => {
     return root;
   };
 
+  const toggle = (label = "Watch this server for root commands") =>
+    document.querySelector<HTMLButtonElement>(`[role=switch][aria-label="${label}"]`)!;
+
+  it("asks before starting and Cancel leaves the setting alone", async () => {
+    const root = await render({ installed: true });
+    await act(async () => toggle().click());
+    expect(toggle("Reconnect after unlock").getAttribute("aria-checked")).toBe("true");
+    await act(async () => named("Cancel")!.click());
+    expect(invoke.mock.calls.some(([cmd]) => cmd === "sudo_watch")).toBe(false);
+    await act(async () => root.unmount());
+  });
+
+  it.each([true, false])("confirms the reconnect preference (%s)", async (reconnect) => {
+    const root = await render({ installed: true });
+    await act(async () => toggle().click());
+    if (!reconnect) await act(async () => toggle("Reconnect after unlock").click());
+    invoke.mockResolvedValueOnce({ installed: true, enabled: true, reconnect, watching: false, auto: [] });
+    await act(async () => named("Turn on")!.click());
+    expect(invoke).toHaveBeenCalledWith("sudo_watch", { path: "a.ssh", on: true, reconnect });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).toContain("Connecting…");
+    await act(async () => root.unmount());
+  });
+
+  it("allows immediate OFF during a network retry", async () => {
+    const root = await render({ installed: true, enabled: true, reconnect: true, problem: "Offline" });
+    expect(document.body.textContent).toContain("Reconnecting automatically");
+    invoke.mockResolvedValueOnce({ installed: true, enabled: false, watching: false, auto: [] });
+    await act(async () => toggle().click());
+    expect(invoke).toHaveBeenCalledWith("sudo_watch", { path: "a.ssh", on: false, reconnect: false });
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await act(async () => root.unmount());
+  });
+
   it("offers only setting up where nothing is set up", async () => {
     const root = await render({});
     expect(named("Set up server")).toBeDefined();

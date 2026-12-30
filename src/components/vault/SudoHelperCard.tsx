@@ -4,13 +4,13 @@ import { CopyIconButton } from "./CopyIconButton";
 import { Toggle } from "../ui/Toggle";
 import { KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "lucide-react";
 import { Tooltip } from "../ui/Tooltip";
-import { Dialog, DialogBody } from "../ui/Dialog";
+import { Dialog, DialogBody, DialogButton, DialogFooter } from "../ui/Dialog";
 import { SudoInstall } from "./SudoInstall";
 import { SudoDevices } from "./SudoDevices";
 import { SudoHistory } from "./SudoHistory";
 import { onSudoChanged, sudoHistory, sudoSetup, sudoStopAuto, sudoUpdate, sudoWatch, type SudoRecord, type SudoSetup } from "../../lib/sudo";
 
-type Popup = "setup" | "remove" | "manual" | "history" | "computers";
+type Popup = "enable" | "setup" | "remove" | "manual" | "history" | "computers";
 
 /** One entry's switch for approving root commands, and what its server has to be set up with. */
 export function SudoHelperCard({ path, onSavePassword }: { path: string; onSavePassword: (password: string) => void }) {
@@ -19,6 +19,8 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState(false);
   const [popup, setPopup] = useState<Popup | null>(null);
+  const [reconnect, setReconnect] = useState(true);
+  const [justInstalled, setJustInstalled] = useState(false);
   const [menu, setMenu] = useState(false);
   /** An install or uninstall is running: its window stays. */
   const [working, setWorking] = useState(false);
@@ -45,7 +47,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     setBusy(true);
     setError("");
     try {
-      setSetup(await sudoWatch(path, on));
+      setSetup(await sudoWatch(path, on, on && reconnect));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -62,9 +64,9 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     setError("");
     try {
       await sudoUpdate(path);
-      // The helper restarts a moment after it answers; following anew reads its new version.
+      // The listener reconnects on restart. Never re-enable a switch turned off during the update.
       await new Promise((r) => setTimeout(r, 8000));
-      setSetup(await sudoWatch(path, true));
+      setSetup(await sudoSetup(path));
       setUpdated(true);
     } catch (e) {
       setError(String(e));
@@ -76,16 +78,24 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
   const plain = "cursor-pointer rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] disabled:cursor-default disabled:opacity-50";
   const icon = "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]";
   const muted = "m-0 text-xs text-[var(--color-text-muted)]";
+  const enabled = setup.enabled || setup.watching;
   const there = setup.installed || setup.watching;
   const [dot, state] = updating
     ? ["bg-[var(--color-warning)]", "Updating the helper. Approve the command; it then restarts, which takes a few seconds."]
     : setup.watching
-      ? ["bg-[var(--color-success,#22c55e)]", "On. Root commands asked on this server wait here for your approval, until the vault locks."]
-      : there
-        ? ["bg-[var(--color-text-muted)]", "Off. Turn on to approve this server's root commands here."]
-        : ["border border-[var(--color-text-muted)]", "Not set up on this server."];
+      ? ["bg-[var(--color-success,#22c55e)]", setup.reconnect ? "Connected. Approvals pause on lock and resume after unlock." : "Connected until the vault locks or Notiq closes."]
+      : enabled
+        ? ["bg-[var(--color-warning)]", setup.paused ? "Paused. Check the connection settings, then turn off and on again." : problem ? "Reconnecting automatically…" : "Connecting…"]
+        : there
+          ? ["bg-[var(--color-text-muted)]", "Off. Turn on to approve this server's root commands here."]
+          : ["border border-[var(--color-text-muted)]", "Not set up on this server."];
   const open = (which: Popup) => { setMenu(false); setPopup(which); };
-  const close = () => { if (!working) setPopup(null); };
+  const confirmEnable = () => { setReconnect(true); open("enable"); };
+  const close = () => {
+    if (working) return;
+    if (justInstalled) { setJustInstalled(false); confirmEnable(); }
+    else setPopup(null);
+  };
 
   const byHand = (command: string | null, remove: boolean) => command ? (
     <>
@@ -118,7 +128,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
     if (!setup.download) return <DialogBody>{byHand(remove ? null : setup.install, remove)}{note}</DialogBody>;
     return (
       <SudoInstall remove={remove} path={path} login={setup.login} passwordSaved={setup.passwordSaved} onSavePassword={onSavePassword}
-                   onBusy={setWorking} onCancel={close} onInstalled={() => { if (remove) read(); else void change(true); }}>
+                   onBusy={setWorking} onCancel={close} onInstalled={() => { read(); if (!remove) setJustInstalled(true); }}>
         {note}
       </SudoInstall>
     );
@@ -126,7 +136,7 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
 
   return (
     <Section title="Approve root commands" aside={
-      <Toggle aria-label="Watch this server for root commands" value={setup.watching} disabled={busy} onChange={(v) => void change(v)} />
+      <Toggle aria-label="Watch this server for root commands" value={enabled} disabled={busy} onChange={(v) => v ? confirmEnable() : void change(false)} />
     }>
       <p className={`${muted} flex items-start gap-2`}>
         <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${dot}`} />
@@ -207,8 +217,29 @@ export function SudoHelperCard({ path, onSavePassword }: { path: string; onSaveP
       </div>
 
       {popup && (
-        <Dialog title={{ setup: "Set up the server", remove: "Uninstall the helper", manual: "By hand", history: "History", computers: "Computers that can approve" }[popup]}
+        <Dialog title={{ enable: "Turn on root command approvals?", setup: "Set up the server", remove: "Uninstall the helper", manual: "By hand", history: "History", computers: "Computers that can approve" }[popup]}
                 size={popup === "history" ? "lg" : "md"} onClose={close} dismissable={!working} closeOnBackdrop={false}>
+          {popup === "enable" && <>
+            <DialogBody>
+              {setup.target && <p className="m-0 mb-3 break-all font-mono text-sm font-semibold"><bdi>{setup.target}</bdi></p>}
+              <p className="m-0 text-sm">Receive requests from this server over SSH on this computer. You still decide which commands to approve.</p>
+              <p className="mb-0 mt-3 text-xs text-[var(--color-text-muted)]">
+                Notiq retries network interruptions while unlocked. Locking the vault stops the connection and clears temporary approvals.
+              </p>
+              <p className="mb-0 mt-2 text-xs text-[var(--color-text-muted)]">
+                {reconnect ? "Notiq will reconnect when you unlock this vault, including after restarting the app." : "You’ll need to turn this on again after locking the vault or restarting Notiq."}
+              </p>
+            </DialogBody>
+            <DialogFooter divided start={
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <Toggle aria-label="Reconnect after unlock" value={reconnect} onChange={setReconnect} size="sm" />
+                Reconnect after unlock
+              </div>
+            }>
+              <DialogButton cancel onClick={close}>Cancel</DialogButton>
+              <DialogButton variant="primary" onClick={() => { close(); void change(true); }}>Turn on</DialogButton>
+            </DialogFooter>
+          </>}
           {popup === "setup" && onServer(false)}
           {popup === "remove" && onServer(true)}
           {popup === "manual" && (

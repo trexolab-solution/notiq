@@ -832,10 +832,13 @@ pub fn start(app: &AppHandle) {
             // Terminal connections stay. A tunnel stays too unless it was started with "close when the vault locks".
             state.tunnels.stop_on_lock();
             let _ = handle.emit_to("main", tunnel::CHANGED, ());
+        } else if event.payload().contains("\"unlocked\":true") {
+            sudo::resume(&handle);
         }
         // A question waiting for the vault shows its details once it is open.
         changed(&handle);
     });
+    sudo::resume(app);
     // Also the SSH config lines a crash left behind.
     on_config(app, |settings, ssh, _, exe| {
         unlink(settings, ssh, exe);

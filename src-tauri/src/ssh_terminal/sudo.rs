@@ -27,6 +27,9 @@ use super::{data_dir, from_main, hex, sign_in, sudo_log, sudo_window, SshTermina
 use crate::ssh_client::{Connect, KnownHosts};
 use crate::vault::{VaultState, ERR_LOCKED};
 
+mod reconnect;
+pub(super) use reconnect::resume;
+
 pub const CHANGED: &str = "sudo:changed";
 const BRIDGE: &str = "/usr/local/libexec/notiq-sudod bridge";
 /// Everything waiting on one server, as one line.
@@ -324,6 +327,8 @@ impl Grant {
 
 #[derive(Default)]
 struct Inner {
+    /// One cancellable connection loop per enabled entry, including while offline.
+    runs: HashMap<String, reconnect::Run>,
     /// Gone with the following: on lock, on switch off, on a lost connection.
     grants: Vec<Grant>,
     /// Answered, but the helper may still list it for a moment.
@@ -364,18 +369,10 @@ impl Hub {
         *self.inner() = Inner::default();
     }
 
-    fn stop(&self, entry: &str) {
+    fn grant(&self, entry: &str, request: Request, answers: &mpsc::UnboundedSender<FromClient>) {
         let mut inner = self.inner();
-        inner.watched.remove(entry);
-        inner.failed.remove(entry);
-        inner.builds.remove(entry);
-        inner.waiting.retain(|_, w| w.entry != entry);
-        inner.grants.retain(|g| g.entry != entry);
-    }
-
-    fn grant(&self, entry: &str, request: Request) {
-        let mut inner = self.inner();
-        if inner.watched.contains_key(entry) && !touches_approvers(&request) && request.script.is_none() && !runs_a_script(&request.argv) {
+        if inner.watched.get(entry).is_some_and(|current| current.same_channel(answers))
+            && !touches_approvers(&request) && request.script.is_none() && !runs_a_script(&request.argv) {
             // Also drops the ones used up or out of time.
             inner.grants.retain(|g| g.left > 0 && Instant::now() < g.until && !g.covers(entry, &request));
             inner.grants.push(Grant { entry: entry.to_string(), request, until: Instant::now() + GRANT_FOR, left: GRANT_RUNS });
@@ -433,7 +430,16 @@ fn key_of(entry: &str, request: &Request) -> String {
     format!("{entry}:{}", hex(&Sha256::digest(request.signed_bytes())))
 }
 
-/// Reads what the helper says and writes the answers, until either side ends.
+/// Network failures may be retried. A helper refusal needs attention.
+enum FollowError {
+    Disconnected(String),
+    Refused(String),
+}
+
+impl From<std::io::Error> for FollowError {
+    fn from(error: std::io::Error) -> Self { Self::Disconnected(error.to_string()) }
+}
+
 async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
     hub: &Hub,
@@ -443,7 +449,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
     mut to_send: mpsc::UnboundedReceiver<FromClient>,
     approve: impl Fn(&Request) -> Option<FromClient>,
     changed: impl Fn(bool),
-) -> Result<(), String> {
+) -> Result<(), FollowError> {
     let (read, mut write) = tokio::io::split(stream);
     // The limit is for a whole line, also one that arrives in pieces.
     let mut lines = BufReader::new(read).take(MAX_LINE);
@@ -453,16 +459,16 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
             // None: stopped, the hub dropped its sender.
             answer = to_send.recv() => {
                 let Some(answer) = answer else { return Ok(()) };
-                let mut bytes = serde_json::to_vec(&answer).map_err(|e| e.to_string())?;
+                let mut bytes = serde_json::to_vec(&answer).map_err(|e| FollowError::Refused(e.to_string()))?;
                 bytes.push(b'\n');
-                write.write_all(&bytes).await.map_err(|e| e.to_string())?;
-                write.flush().await.map_err(|e| e.to_string())?;
+                write.write_all(&bytes).await?;
+                write.flush().await?;
             }
             read = lines.read_until(b'\n', &mut line) => {
-                read.map_err(|e| e.to_string())?;
+                read?;
                 // Cancelled reads keep what they had; a whole line or nothing is looked at.
                 if line.last() != Some(&b'\n') {
-                    return Err("The helper on the server closed the connection. Is it installed?".into());
+                    return Err(FollowError::Disconnected("The helper on the server closed the connection. Is it installed?".into()));
                 }
                 match serde_json::from_slice(&line) {
                     Ok(ToClient::Version { build }) => {
@@ -479,11 +485,11 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(
                         changed(new);
                     }
                     Ok(ToClient::Answered { refused: Some(why), .. }) => {
-                        return Err(format!("The server refused the approval: {why}"));
+                        return Err(FollowError::Refused(format!("The server refused the approval: {why}")));
                     }
-                    Ok(ToClient::Refused { why }) => return Err(why),
+                    Ok(ToClient::Refused { why }) => return Err(FollowError::Refused(why)),
                     Ok(_) => {}
-                    Err(_) => return Err("The helper on the server is a different version from this Notiq. Copy the new one there and run install.sh again.".into()),
+                    Err(_) => return Err(FollowError::Refused("The helper on the server is a different version from this Notiq. Copy the new one there and run install.sh again.".into())),
                 }
                 line.clear();
                 lines.set_limit(MAX_LINE);
@@ -510,6 +516,10 @@ pub struct Setup {
     server_id: String,
     approver: String,
     watching: bool,
+    target: Option<String>,
+    enabled: bool,
+    reconnect: bool,
+    paused: bool,
     installed: bool,
     /// The server's helper is older than the one this Notiq was built with.
     outdated: bool,
@@ -568,6 +578,7 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
     let session = crate::ssh_connect::load_session_by_id(vault, entry).ok();
     let connect = session.and_then(|s| Connect::from_session(s).ok());
     let password_saved = crate::ssh_connect::saved_password(vault, entry).is_some();
+    let target = connect.as_ref().map(super::target_text);
     let user = connect.map(|c| c.user);
     let login = user.clone().unwrap_or_default();
     let (id, device) = identity(&data_dir(app)?, key.as_ref(), entry, &leads_to(vault, entry))?;
@@ -590,6 +601,10 @@ fn setup_of(app: &AppHandle, vault: &VaultState, entry: &str) -> Result<Setup, S
         server_id: id,
         approver,
         watching: inner.watched.contains_key(entry),
+        target,
+        enabled: inner.runs.contains_key(entry),
+        reconnect: inner.runs.get(entry).is_some_and(|r| r.remember),
+        paused: inner.runs.get(entry).is_some_and(|r| r.paused),
         outdated: inner.builds.get(entry).is_some_and(|b| *b < notiq_sudo::BUILD),
         problem: inner.failed.get(entry).cloned(),
         auto: inner.grants.iter().filter(|g| g.entry == entry && g.left > 0).filter_map(|g| {
@@ -749,7 +764,8 @@ async fn install_or_remove(app: AppHandle, path: String, remove: bool, tell: boo
     if state.connections.load(std::sync::atomic::Ordering::SeqCst) > 0 {
         return Err("Close the terminal and AI connections Notiq has open, then install.".into());
     }
-    state.sudo.stop(&entry);
+    reconnect::disable(&app, &entry)?;
+    changed(&app);
 
     let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
     let upstream = sign_in(load, &known, |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) }).await?;
@@ -864,7 +880,7 @@ pub async fn sudo_device_change(path: String, remove: Option<String>, window: We
             let dir = data_dir(&app)?;
             // A watch already running follows the old id.
             if learn_answer(&dir, key.as_ref(), &entry, &run_on(&app, &vault, &entry, READ_ID).await?)? {
-                hub(&app).sudo.stop(&entry);
+                reconnect::disable(&app, &entry)?;
                 changed(&app);
             }
             let own = public_hex(&identity(&dir, key.as_ref(), &entry, &leads_to(&vault, &entry))?.1);
@@ -880,61 +896,14 @@ pub async fn sudo_device_change(path: String, remove: Option<String>, window: We
 
 /// The person's own switch for one entry. It signs in with the entry, to a server already trusted.
 #[tauri::command]
-pub async fn sudo_watch(path: String, on: bool, window: WebviewWindow, app: AppHandle) -> Result<Setup, String> {
+pub async fn sudo_watch(path: String, on: bool, reconnect: Option<bool>, window: WebviewWindow, app: AppHandle) -> Result<Setup, String> {
     from_main(&window)?;
     let vault = app.state::<VaultState>();
     let entry = crate::ssh_connect::entry_id(&vault, &path)?;
-    hub(&app).sudo.stop(&entry);
     if on {
-        let known = KnownHosts::new(data_dir(&app)?.join("ssh_known_hosts.json"));
-        let upstream = sign_in(
-            || Connect::from_session(crate::ssh_connect::load_session_by_id(&vault, &entry)?),
-            &known,
-            |_| async { Err("Connect to this server once in the terminal first, to trust its key.".to_string()) },
-        ).await?;
-        let server = {
-            let key = vault.key_copy().ok_or(ERR_LOCKED)?.0;
-            let dir = data_dir(&app)?;
-            learn_from(&upstream, &dir, key.as_ref(), &entry).await?;
-            identity(&dir, key.as_ref(), &entry, &leads_to(&vault, &entry))?.0
-        };
-        let channel = upstream.conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
-        channel.exec(true, BRIDGE).await.map_err(|e| format!("Couldn't start the helper's bridge: {e}"))?;
-
-        let (answers, to_send) = mpsc::unbounded_channel();
-        let weak = answers.downgrade();
-        hub(&app).sudo.inner().watched.insert(entry.clone(), answers);
-        let (app2, entry2) = (app.clone(), entry.clone());
-        tauri::async_runtime::spawn(async move {
-            let state = app2.state::<SshTerminalState>();
-            let approve = |request: &Request| {
-                let (key, _) = app2.state::<VaultState>().key_copy()?;
-                let vault = app2.state::<VaultState>();
-                let device = signer(&data_dir(&app2).ok()?, key.as_ref(), &entry2, &leads_to(&vault, &entry2), request).ok()?;
-                record(&app2, &entry2, request, "automatic");
-                Some(FromClient::Approve { id: request.request_id, signature: sign(request, &device).to_vec() })
-            };
-            let done = follow(channel.into_stream(), &state.sudo, &entry2, &server, weak.clone(), to_send, approve, |new| {
-                if new {
-                    // Asked in its own small window; the main one only when that can't be made.
-                    sudo_window::open(&app2, |app| {
-                        super::bring_forward(app);
-                        changed(app);
-                    });
-                }
-                changed(&app2);
-            }).await;
-            super::relay::disconnect(&upstream).await;
-            if let Err(why) = done {
-                // Only if this following is still the current one.
-                let current = weak.upgrade().is_some_and(|a| state.sudo.inner().watched.get(&entry2).is_some_and(|w| w.same_channel(&a)));
-                if current {
-                    state.sudo.stop(&entry2);
-                    state.sudo.inner().failed.insert(entry2.clone(), why);
-                }
-            }
-            changed(&app2);
-        });
+        reconnect::enable(&app, &entry, reconnect.unwrap_or(false))?;
+    } else {
+        reconnect::disable(&app, &entry)?;
     }
     changed(&app);
     setup_of(&app, &vault, &entry)
@@ -1047,7 +1016,7 @@ pub async fn sudo_answer(key: String, allow: bool, password: Option<String>, hel
         record(&app, &entry, &request, if allow { "approved" } else { "denied" });
     }
     if allow && remember == Some(true) && sent.is_ok() {
-        hub(&app).sudo.grant(&entry, request);
+        hub(&app).sudo.grant(&entry, request, &answers);
     }
     changed(&app);
     sent
@@ -1290,7 +1259,7 @@ mod tests {
         };
         assert!(!hub.set("entry", "mine", vec![request.clone()], &answers).0);
         assert!(hub.set("entry", "other", vec![request.clone()], &answers).0);
-        hub.stop("entry");
+        hub.inner().stop("entry");
         assert!(!hub.set("entry", "other", vec![request], &answers).0);
         assert!(hub.inner().waiting.is_empty());
     }
@@ -1305,7 +1274,7 @@ mod tests {
             requester: "a".into(), reason: format!("try {n}"), run_as: "root".into(), cwd: "/".into(),
             argv: vec!["/bin/echo".into(), argument.into()], stdin_sha256: [0; 32], script: None, created_at: 0, ttl: 60,
         };
-        hub.grant("entry", asked(0, "a"));
+        hub.grant("entry", asked(0, "a"), &answers);
 
         let (new, covered) = hub.set("entry", "s", vec![asked(1, "a")], &answers);
         assert!(!new && covered.len() == 1);
@@ -1319,9 +1288,13 @@ mod tests {
         }
         assert!(hub.set("entry", "s", vec![asked(20, "a")], &answers).0, "used up");
 
-        hub.grant("entry", asked(0, "a"));
+        hub.grant("entry", asked(0, "a"), &answers);
         hub.inner().grants[0].until = Instant::now() - Duration::from_secs(1);
         assert!(hub.set("entry", "s", vec![asked(21, "a")], &answers).0, "out of time");
+        hub.inner().stop("entry");
+        hub.inner().watched.insert("entry".into(), mpsc::unbounded_channel().0);
+        hub.grant("entry", asked(0, "a"), &answers);
+        assert!(hub.inner().grants.is_empty(), "a late approval cannot grant access on a new connection");
     }
 
     #[test]

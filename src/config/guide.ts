@@ -177,7 +177,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
     icon: "shield",
     steps: [
       { label: "Set up", text: "On the SSH entry, press Set up server under Approve root commands. Try it on a test server first.", where: "SSH entry → Approve root commands", view: "entry", spot: "root" },
-      { label: "Switch on", text: "Keep the switch on while you work, so the server's requests reach this PC.", where: "SSH entry → Approve root commands", view: "entry", spot: "root" },
+      { label: "Switch on", text: "Choose Reconnect after unlock to remember this server on this PC. Locking pauses approvals. Switching off stops retries and clears the choice.", where: "SSH entry → Approve root commands", view: "entry", spot: "root" },
       { label: "Ask", text: "The agent runs notiq-run on the server, or run_as_root through Notiq, instead of sudo.", where: "On the server", view: "terminal", spot: "command", sample: "notiq-run -- id" },
       { label: "Approve", text: "A small window shows the command and why. Type your master password, or deny it.", where: "Approval window", view: "terminal", spot: "allow" },
     ],

@@ -29,3 +29,6 @@ import tsWorker     from "monaco-editor/esm/vs/language/typescript/ts.worker?wor
 // Point the react wrapper at the already-imported monaco instance so it
 // doesn't try to fetch it from a CDN (critical for offline Tauri builds).
 loader.config({ monaco });
+
+// Lazy editor entry point. Module evaluation finishes before React mounts it.
+export { default } from "@monaco-editor/react";

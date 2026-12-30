@@ -11,11 +11,16 @@ const invoke = vi.fn(async (_c: string, _a?: unknown): Promise<unknown> => null)
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (c: string, a?: unknown) => invoke(c, a) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
-// Monaco is not run in tests: a plain textarea stands in for the editor.
+// Exercise the real loader setup, but use a textarea instead of rendering Monaco.
+const configure = vi.fn();
+const renderEditor = vi.fn();
+vi.mock("monaco-editor", () => ({ editor: {} }));
 vi.mock("@monaco-editor/react", () => ({
-  default: ({ value, onChange, language }: { value: string; onChange: (v: string) => void; language: string }) => (
-    <textarea data-testid="editor" data-language={language} value={value} onChange={(e) => onChange(e.target.value)} />
-  ),
+  loader: { config: configure },
+  default: ({ value, onChange, language }: { value: string; onChange: (v: string) => void; language: string }) => {
+    renderEditor();
+    return <textarea data-testid="editor" data-language={language} value={value} onChange={(e) => onChange(e.target.value)} />;
+  },
 }));
 const toast = { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() };
 vi.mock("../../lib/toast", () => ({ toast }));
@@ -54,6 +59,14 @@ beforeEach(() => { host = document.createElement("div"); document.body.appendChi
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 
 describe("RemoteFileViewer", () => {
+  it("configures bundled Monaco before the first remote text editor mounts", async () => {
+    await open("/home/me/notes.txt");
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(configure).toHaveBeenCalledWith({ monaco: await import("monaco-editor") });
+    expect(configure).toHaveBeenCalledBefore(renderEditor);
+    expect((q("[data-testid=editor]") as HTMLTextAreaElement).value).toBe(files["/home/me/notes.txt"]);
+  });
+
   it("notices when the open file changes on the server, and reloads it or keeps the edits", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {

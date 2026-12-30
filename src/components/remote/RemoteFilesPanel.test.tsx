@@ -11,7 +11,7 @@ const heard = new Map<string, (e: unknown) => void>();
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async (name: string, h: (e: unknown) => void) => { heard.set(name, h); return () => {}; }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...a: unknown[]) => pickOpen(...a), save: (...a: unknown[]) => pickSave(...a) }));
 vi.mock("../../lib/toast", () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@monaco-editor/react", () => ({
+vi.mock("../../lib/monacoWorkers", () => ({
   default: (p: { value: string; onChange: (v: string) => void }) => (
     <textarea data-testid="editor" value={p.value} onChange={(e) => p.onChange(e.target.value)} />
   ),

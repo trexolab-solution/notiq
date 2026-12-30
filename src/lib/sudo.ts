@@ -7,6 +7,11 @@ export interface SudoSetup {
   serverId: string;
   approver: string;
   watching: boolean;
+  target: string | null;
+  /** Enabled can stay true while the SSH listener is connecting or paused. */
+  enabled: boolean;
+  reconnect: boolean;
+  paused: boolean;
   /** The server's helper is older than this Notiq's. */
   /** The helper has been heard from, or put there from here. */
   installed: boolean;
@@ -56,7 +61,7 @@ export interface SudoAsk {
 }
 
 export const sudoSetup = (path: string) => invoke<SudoSetup>("sudo_setup", { path });
-export const sudoWatch = (path: string, on: boolean) => invoke<SudoSetup>("sudo_watch", { path, on });
+export const sudoWatch = (path: string, on: boolean, reconnect = false) => invoke<SudoSetup>("sudo_watch", { path, on, reconnect });
 export const sudoPending = () => invoke<SudoAsk[]>("sudo_pending");
 export const sudoAnswer = (key: string, allow: boolean, password: string | null, remember = false, hello = false) =>
   invoke<void>("sudo_answer", { key, allow, password, remember, hello });
