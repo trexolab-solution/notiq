@@ -40,7 +40,7 @@ export const Sidebar = React.memo(function Sidebar({ onNewWhiteboard }: SidebarP
             aria-label="Whiteboard"
             onClick={onNewWhiteboard}
           >
-            <PenTool size={17} strokeWidth={1.8} />
+            <PenTool size={18} strokeWidth={1.8} />
           </button>
         </Tooltip>
 
@@ -51,7 +51,7 @@ export const Sidebar = React.memo(function Sidebar({ onNewWhiteboard }: SidebarP
             aria-pressed={vaultOpen}
             onClick={() => setVaultOpen((v) => !v)}
           >
-            <Lock size={16} strokeWidth={1.8} />
+            <Lock size={18} strokeWidth={1.8} />
           </button>
         </Tooltip>
 
@@ -65,7 +65,7 @@ export const Sidebar = React.memo(function Sidebar({ onNewWhiteboard }: SidebarP
             data-tour="settings"
             onClick={() => openSettings()}
           >
-            <Settings size={15} strokeWidth={1.8} />
+            <Settings size={18} strokeWidth={1.8} />
           </button>
         </Tooltip>
       </div>

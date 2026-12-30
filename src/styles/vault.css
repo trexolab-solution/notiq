@@ -302,7 +302,7 @@ button.vt-footer-row:focus-visible { outline: 2px solid color-mix(in srgb, var(-
    like editing: no accent border, ring or outline; only keyboard focus draws a neutral line. Unlayered, so
    these win over the fields' Tailwind classes and the global :focus-visible ring. */
 [data-entry-mode="view"] :is(input:not([type="checkbox"], [type="radio"])[readonly], textarea[readonly]) {
-  background-color: color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent);
+  background-color: var(--entry-value-bg, color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent));
   border: 1px solid transparent; box-shadow: none; outline: none; cursor: default; resize: none;
 }
 [data-entry-mode="view"] :is(input[readonly], textarea[readonly])::placeholder { color: transparent; }
@@ -324,7 +324,7 @@ button.vt-footer-row:focus-visible { outline: 2px solid color-mix(in srgb, var(-
 /* A value chosen from a list or a box that was ticked reads as a value, not as something switched off. */
 [data-entry-mode="view"] [data-panel] button[aria-haspopup]:disabled {
   opacity: 1 !important; cursor: default !important; border-color: transparent !important;
-  background: color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent) !important;
+  background: var(--entry-value-bg, color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent)) !important;
 }
 [data-entry-mode="view"] [data-panel] button[aria-haspopup]:disabled svg { visibility: hidden; }
 
@@ -350,3 +350,34 @@ button.vt-footer-row:focus-visible { outline: 2px solid color-mix(in srgb, var(-
 
 /* A website's own icon in place of a row's symbol. */
 .vt-site-icon { border-radius: 3px; object-fit: contain; background: #fff; }
+
+[data-entry-header] button { min-height: 32px; font-size: 12px; }
+[data-entry-mode] .text-xs { font-size: 12px; }
+[data-entry-mode] [data-panel] h2 { font-size: 14px; }
+[data-entry-mode] [data-panel] input:not([type="checkbox"], [type="radio"], [type="file"]) {
+  font-size: 14px;
+  min-height: 32px;
+}
+[data-section-nav="rail"] button[aria-current] {
+  background: var(--entry-selected-bg, color-mix(in srgb, var(--color-primary) 12%, var(--color-bg-secondary)));
+  box-shadow: inset 3px 0 var(--color-primary);
+  font-weight: 600;
+}
+.entry-section-menu {
+  position: relative;
+  flex: none;
+  font-size: 12px;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  border-radius: 6px;
+}
+.entry-section-menu select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.entry-section-menu:focus-within { outline: 2px solid var(--color-accent); }

@@ -310,6 +310,42 @@ export const THEMES: Record<ThemeId, Theme> = {
       brightBlue: "#95cfc7", brightMagenta: "#e4aec8", brightCyan: "#98d3a6", brightWhite: "#e6dcc2",
     },
   },
+  midnight: {
+    id: "midnight",
+    label: "Notiq Midnight",
+    mode: "dark",
+    colors: {
+      bg: "#10131a", bgSecondary: "#151923", bgTertiary: "#1c2230",
+      border: "#30394a", text: "#e8ecf3", textMuted: "#a0aabc",
+      primary: "#e5bc68", primaryHover: "#f2cf87", onPrimary: "#10131a", accent: "#72aeff",
+      success: "#52d6a0", warning: "#f5b85a", danger: "#f47d86",
+      editorBg: "#10131a", editorText: "#e8ecf3",
+    },
+    ansi: {
+      black: "#30394a", red: "#f47d86", green: "#52d6a0", yellow: "#e5bc68",
+      blue: "#72aeff", magenta: "#c7a3fa", cyan: "#62cfdc", white: "#d6ddea",
+      brightBlack: "#8793ab", brightRed: "#ff9ea6", brightGreen: "#83e7bc", brightYellow: "#f2cf87",
+      brightBlue: "#9bc6ff", brightMagenta: "#dac2ff", brightCyan: "#91e1ed", brightWhite: "#f8f9fb",
+    },
+  },
+  ivory: {
+    id: "ivory",
+    label: "Notiq Ivory",
+    mode: "light",
+    colors: {
+      bg: "#f6f7f9", bgSecondary: "#ebeef3", bgTertiary: "#ffffff",
+      border: "#cfd6e1", text: "#202633", textMuted: "#526075",
+      primary: "#95600a", primaryHover: "#784b05", onPrimary: "#ffffff", accent: "#225bc5",
+      success: "#107352", warning: "#915607", danger: "#ba3244",
+      editorBg: "#ffffff", editorText: "#202633",
+    },
+    ansi: {
+      black: "#202633", red: "#ba3244", green: "#107352", yellow: "#95600a",
+      blue: "#225bc5", magenta: "#8145a8", cyan: "#126d81", white: "#526075",
+      brightBlack: "#647087", brightRed: "#a32238", brightGreen: "#086444", brightYellow: "#784b05",
+      brightBlue: "#194cab", brightMagenta: "#71369a", brightCyan: "#095e72", brightWhite: "#364357",
+    },
+  },
   graphite: {
     id: "graphite",
     label: "Graphite",

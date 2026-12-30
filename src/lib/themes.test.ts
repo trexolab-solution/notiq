@@ -24,7 +24,7 @@ describe("themes onPrimary", () => {
 });
 
 // Themes held to the full WCAG AA bar (some older palettes predate it).
-const AA_THEMES: ThemeId[] = ["github-light", "paper", "catppuccin-latte", "everforest", "graphite"];
+const AA_THEMES: ThemeId[] = ["github-light", "paper", "catppuccin-latte", "everforest", "graphite", "midnight", "ivory"];
 
 describe("themes WCAG AA", () => {
   for (const id of AA_THEMES) {

@@ -346,10 +346,10 @@
   const CSS = `
 :host { all: initial; }
 .nq-root { --nq-font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --nq-hover: color-mix(in srgb, var(--nq-primary) 16%, transparent);
-  --nq-line: color-mix(in srgb, var(--nq-primary) 38%, var(--nq-border));
+  --nq-hover: color-mix(in srgb, var(--nq-primary) 10%, transparent);
+  --nq-line: color-mix(in srgb, var(--nq-primary) 12%, var(--nq-border));
   --nq-ring: color-mix(in srgb, var(--nq-primary) 60%, transparent);
-  --nq-shadow: 0 12px 32px color-mix(in srgb, #000 45%, transparent), 0 2px 6px color-mix(in srgb, #000 25%, transparent);
+  --nq-shadow: 0 10px 28px #0004, 0 2px 6px #0002;
   --nq-primary-hover: color-mix(in srgb, var(--nq-primary) 86%, var(--nq-text));
   /* text inks: the theme colour pulled towards the text colour so small text stays >= 4.5:1 (also on custom themes) */
   --nq-muted-ink: color-mix(in srgb, var(--nq-muted) 80%, var(--nq-text));
@@ -397,13 +397,13 @@
 .nq-logo svg { width: 16px; height: 16px; }
 .nq-text { min-width: 0; }
 .nq-title { font-weight: 650; font-size: 14px; }
-.nq-sub { font-size: 12px; color: var(--nq-muted-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nq-sub { font-size: 13px; color: var(--nq-muted-ink); unicode-bidi: plaintext; overflow-wrap: anywhere; }
 .nq-status { display: none; margin-top: 10px; font-size: 12.5px; align-items: center; gap: 8px; }
 .nq-status.show { display: flex; }
 .nq-status.err { color: var(--nq-err-ink); }
 .nq-status.ok { color: var(--nq-ok-ink); }
 .nq-status .nq-spin { display: block; flex: none; }
-.nq-actions { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.nq-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
 .nq-btn { all: initial; box-sizing: border-box; font: 600 12.5px/1 var(--nq-font);
   padding: 8px 12px; border-radius: 8px; cursor: pointer; color: var(--nq-text); border: 1px solid color-mix(in srgb, var(--nq-text) 20%, transparent); }
 .nq-btn:hover { border-color: color-mix(in srgb, var(--nq-text) 45%, transparent); }
@@ -412,11 +412,23 @@
 .nq-primary:hover { background: var(--nq-primary-hover); border-color: var(--nq-primary-hover); }
 .nq-quiet { margin-left: auto; border-color: transparent; color: var(--nq-muted-ink); font-weight: 500; }
 .nq-quiet:hover { color: var(--nq-text); border-color: transparent; text-decoration: underline; }
-.nq-menu { box-sizing: border-box; position: fixed; width: 260px; max-width: calc(100vw - 16px); max-height: 340px;
+.nq-menu { box-sizing: border-box; position: fixed; width: 316px; max-width: calc(100vw - 16px); max-height: min(380px, calc(100vh - 16px)); overscroll-behavior: contain; scrollbar-width: thin;
   overflow-y: auto; pointer-events: auto; background: var(--nq-bg); color: var(--nq-text); border: 1px solid var(--nq-line);
-  border-radius: 10px; padding: 5px; box-shadow: var(--nq-shadow);
+  border-radius: 14px; padding: 6px; box-shadow: var(--nq-shadow);
   font: 13px/1.35 var(--nq-font); animation: nq-in .16s ease-out; }
-.nq-mhead { padding: 6px 9px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--nq-muted-ink); }
+.nq-menu:not(.nq-card) .nq-chead { padding: 8px 7px 12px; border-bottom: 1px solid var(--nq-border); margin-bottom: 5px; }
+.nq-menu .nq-ctext .nq-isub { white-space: normal; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.nq-menu:not(.nq-card) > .nq-item { padding: 10px 27px 10px 10px; position: relative; }
+.nq-menu:not(.nq-card) > .nq-item::after { content: ""; position: absolute; top: calc(50% - 4px); right: 12px;
+  width: 6px; height: 6px; transform: rotate(45deg); border: solid var(--nq-muted-ink); border-width: 1.5px 1.5px 0 0; }
+.nq-menu .nq-ititle, .nq-menu .nq-isub { unicode-bidi: plaintext; }
+.nq-menu .nq-item .nq-isub { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.nq-menu .nq-item .nq-ititle { font-size: 14px; }
+.nq-menu .nq-mrow .nq-ititle { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.nq-menu .nq-mrow .nq-item { min-height: 36px; padding: 7px 5px; }
+.nq-menu .nq-mrow .nq-item.nq-main { flex-grow: 2.4; }
+.nq-menu .nq-chead .nq-ititle { font-size: 14px; white-space: normal; }
+.nq-menu .nq-chead .nq-isub { font-size: 13px; margin-top: 2px; }
 .nq-item { all: initial; box-sizing: border-box; display: block; width: 100%; padding: 8px 9px; border-radius: 7px;
   cursor: pointer; color: var(--nq-text); text-align: left; font: 500 13px/1.3 var(--nq-font); }
 .nq-item:hover, .nq-item:focus { background: var(--nq-hover); outline: none; }
@@ -431,7 +443,7 @@
 .nq-mrow .nq-item { flex: 1; min-width: 0; text-align: center; }
 .nq-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nq-copybuf { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
-.nq-menu.nq-card { width: 312px; max-height: min(520px, calc(100vh - 16px)); padding: 10px; border-radius: 12px; }
+.nq-menu.nq-card { width: 332px; max-height: min(520px, calc(100vh - 16px)); padding: 12px; border-radius: 14px; }
 .nq-opts { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; padding: 10px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--nq-text) 12%, transparent); }
 .nq-len { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; cursor: default; }
@@ -450,7 +462,7 @@
 .nq-check[aria-pressed="true"]::before { content: "✓"; display: flex; align-items: center; justify-content: center;
   border-color: var(--nq-primary); background: var(--nq-primary); color: var(--nq-on-primary); font: 700 10px/1 var(--nq-font); }
 .nq-chip:focus-visible, .nq-check:focus-visible, .nq-range:focus-visible { outline: 2px solid var(--nq-primary); outline-offset: 2px; }
-.nq-chead { display: flex; align-items: center; gap: 9px; padding: 0 2px 8px; }
+.nq-chead { display: flex; align-items: center; gap: 10px; padding: 0 2px 12px; }
 .nq-chead .nq-smark { width: 28px; height: 28px; border-radius: 8px; background: var(--nq-primary); color: var(--nq-on-primary); }
 .nq-chead .nq-smark svg { width: 19px; height: 19px; }
 .nq-ctext { min-width: 0; }
@@ -471,17 +483,20 @@
 .nq-card .nq-mrow .nq-main:hover, .nq-card .nq-mrow .nq-main:focus { background: var(--nq-primary-hover); }
 .nq-card .nq-mrow .nq-main:focus-visible { box-shadow: 0 0 0 2px var(--nq-bg), 0 0 0 4px var(--nq-primary); }
 .nq-card .nq-mstatus { padding: 2px 2px 8px; }
-.nq-suggest { box-sizing: border-box; position: fixed; pointer-events: auto; padding: 4px; border-radius: 10px;
+.nq-suggest { box-sizing: border-box; position: fixed; pointer-events: auto; padding: 3px; border-radius: 11px; container-type: inline-size;
   background: var(--nq-bg); color: var(--nq-text); border: 1px solid var(--nq-line); box-shadow: var(--nq-shadow);
   animation: nq-in .14s ease-out; }
-.nq-sbtn { all: initial; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+.nq-sbtn { all: initial; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 2px 8px;
   border-radius: 7px; cursor: pointer; color: var(--nq-text); font: 600 13px/1.2 var(--nq-font); }
 .nq-sbtn:hover, .nq-sbtn:focus { background: var(--nq-hover); outline: none; }
 .nq-sbtn:focus-visible { box-shadow: inset 0 0 0 2px var(--nq-primary); }
-.nq-smark { flex: none; width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+.nq-smark { flex: none; width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--nq-primary) 16%, transparent); color: var(--nq-primary); }
-.nq-smark svg { width: 12px; height: 12px; display: block; }
-.nq-slabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nq-smark svg { width: 17px; height: 17px; display: block; }
+.nq-slabel { flex: 1; min-width: 0; font-size: 14px; }
+.nq-shost { display: block; font: 400 12px/1.25 var(--nq-font); margin-top: 1px; color: var(--nq-muted-ink);
+  direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
+@container (max-width: 255px) { .nq-sbtn .nq-kbd { display: none; } }
 .nq-kbd { flex: none; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--nq-border); background: var(--nq-bg2);
   color: var(--nq-muted-ink); font: 500 12px/1 var(--nq-font); white-space: nowrap; }
 .nq-warn { border-color: color-mix(in srgb, var(--nq-danger) 65%, var(--nq-border)); }
@@ -799,7 +814,9 @@
     const mark = el("span", "nq-smark");
     mark.appendChild(svg("", KEY));
     btn.appendChild(mark);
-    btn.appendChild(el("span", "nq-slabel", "Fill with Notiq"));
+    const label = el("span", "nq-slabel", "Fill with Notiq");
+    label.appendChild(el("span", "nq-shost", location.host));
+    btn.appendChild(label);
     btn.appendChild(el("span", "nq-kbd", "Alt+Shift+L"));
     btn.addEventListener("click", (e) => {
       e.preventDefault();
@@ -836,12 +853,26 @@
     if (!field.isConnected || !icons.has(field) || !iconsOn() || !settings.suggestOnFocus) { hideSuggest(); return; }
     node.style.display = "block";
     const r = field.getBoundingClientRect();
-    const pos = NS.suggestPosition(r, node.offsetHeight || 40, viewport());
+    // Measure after setting the final width so a long domain can wrap above the field.
+    const bounds = viewport();
+    const initial = NS.suggestPosition(r, 0, bounds);
+    if (initial) node.style.width = initial.width + "px";
+    // Keep nearby fields, their labels and submit controls clickable. Measure
+    // again on scroll/resize because compact forms can reflow while focused.
+    const controls = new Set([...icons.keys(), ...deepAll(scopeOf(field), "input, select, textarea, button")]);
+    const avoid = [];
+    for (const control of controls) {
+      const box = control.getBoundingClientRect();
+      if (!box.width || !box.height || box.bottom < 0 || box.top > bounds.height) continue;
+      if (control !== field) avoid.push(box);
+      for (const label of control.labels || []) avoid.push(label.getBoundingClientRect());
+    }
+    if (bar) avoid.push(bar.node.getBoundingClientRect());
+    const pos = NS.suggestPosition(r, node.offsetHeight || 40, bounds, { avoid });
     if (!pos || r.width < MIN_W || r.height < MIN_H) { node.style.display = "none"; return; }
     node.style.width = `${pos.width}px`;
     node.style.left = `${pos.left}px`;
     node.style.top = `${pos.top}px`;
-    if (bar && NS.rectsOverlap(node.getBoundingClientRect(), bar.node.getBoundingClientRect())) node.style.display = "none";
   }
   function dismissSuggest(refocus) {
     if (!suggest) return;
@@ -892,13 +923,16 @@
     const vw = window.innerWidth, vh = window.innerHeight;
     if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) { node.style.display = "none"; return; }
     node.style.display = "block";
+    const above = r.top - 12, below = vh - r.bottom - 12;
+    const available = Math.max(above, below);
+    node.style.maxHeight = Math.min(node.classList.contains("nq-card") ? 520 : 380, Math.max(96, available), Math.max(0, vh - 16)) + "px";
     const w = node.offsetWidth, h = node.offsetHeight;
     // A card lines up with the field's start; a small menu with the icon at its end.
     const left = Math.max(8, Math.min(vw - w - 8, node.classList.contains("nq-card") ? r.left : r.right - w));
     let top = r.bottom + 4;
     if (top + h > vh - 8 && r.top - h - 4 >= 8) top = r.top - h - 4;
     node.style.left = `${Math.round(left)}px`;
-    node.style.top = `${Math.round(top)}px`;
+    node.style.top = Math.max(8, Math.min(Math.round(top), vh - h - 8)) + "px";
   }
   function menuItem(title, sub, fn) {
     const b = el("button", "nq-item");
@@ -917,7 +951,12 @@
   }
   function focusItem(node, k) {
     const items = menuItems(node);
-    if (items.length) items[(k + items.length) % items.length].focus({ preventScroll: true });
+    if (!items.length) return;
+    const item = items[(k + items.length) % items.length];
+    item.focus({ preventScroll: true });
+    const bounds = node.getBoundingClientRect(), row = item.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) node.scrollTop += row.bottom - bounds.bottom + 4;
+    else if (row.top < bounds.top) node.scrollTop -= bounds.top - row.top + 4;
   }
   // build(node) fills the menu; the first item gets keyboard focus.
   // `auto`: opened by focusing the field, so focus stays there and typing or leaving closes it.
@@ -946,6 +985,9 @@
     layer.appendChild(node);
     menu = { node, field, auto, cleanup: null };
     build(node);
+    if (!node.classList.contains("nq-card")) {
+      node.prepend(cardHead(label === "Notiq" ? "Notiq Autofill" : label, location.host));
+    }
     positionMenu();
     if (!auto) focusItem(node, 0);
   }
@@ -1242,7 +1284,6 @@
   // pick(choice) runs the follow-up request for the chosen login.
   function openChooser(field, list, pick) {
     openMenu(field, "Choose a login", (node) => {
-      node.appendChild(el("div", "nq-mhead", "Choose a login"));
       for (const c of list) {
         node.appendChild(menuItem(c.title || c.username || "Login", c.title ? c.username || "no username" : "",
           () => { closeMenu(false); pick(c); }));
@@ -1709,7 +1750,6 @@
     const list = res && res.ok ? NI.validIdentityList(res) : null;
     if (!list || !list.length) { await doIdentityFill(field); return; }
     openMenu(field, "Choose an identity", (node) => {
-      node.appendChild(el("div", "nq-mhead", "Fill identity"));
       for (const c of list) {
         node.appendChild(menuItem(c.title, "Asks Notiq for approval", () => { closeMenu(false); doIdentityFill(field, c.account); }));
       }

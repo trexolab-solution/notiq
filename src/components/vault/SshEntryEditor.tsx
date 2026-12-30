@@ -376,8 +376,8 @@ function SshEntryEditorInner({ tab }: { tab: Tab }) {
     );
   };
   const commandStrip = (wide: boolean) => (
-    <div className={`flex gap-2 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-editor-bg)] pl-3 pr-1 py-1 ${wide ? "items-start" : "flex-1 items-center"}`}>
-      <code className={`flex-1 min-w-0 text-xs font-mono leading-5 py-1 ${wide ? "break-all" : "truncate"}`}>
+    <div className={`flex gap-2 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-editor-bg)] pl-2 pr-1 py-1 items-center ${wide ? "" : "flex-1"}`}>
+      <code className="flex-1 min-w-0 text-xs font-mono leading-5 py-1 whitespace-nowrap overflow-x-auto" tabIndex={0} title={command ?? undefined}>
         <span aria-hidden className="select-none text-[var(--color-primary)]">$ </span>{command}
       </code>
       <CopyIconButton value={command ?? ""} label="ssh command" />

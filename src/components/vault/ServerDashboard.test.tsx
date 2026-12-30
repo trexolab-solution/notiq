@@ -83,6 +83,8 @@ describe("ServerDashboard", () => {
     await flush(DASHBOARD_POLL_MS);
     expect(card("Web")?.textContent).toContain("30%");
     expect(card("Web")?.textContent).toContain("95%");
+    expect(card("Web")?.textContent).toContain("High usage · Disk");
+    expect(document.activeElement?.textContent).toBe("Server dashboard");
     expect(card("Web")?.textContent).toContain("Up 1 day");
 
     await act(async () => { [...card("New")!.querySelectorAll("button")].find((b) => b.textContent === "Trust and connect")!.click(); });

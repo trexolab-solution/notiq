@@ -315,8 +315,8 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
             <Tooltip content="Split Terminal">
               <button className="terminal-icon-btn" onClick={handleSplit} aria-label="Split Terminal">
                 {splitDir === "row"
-                  ? <SplitSquareHorizontal size={13} aria-hidden="true" />
-                  : <SplitSquareVertical   size={13} aria-hidden="true" />}
+                  ? <SplitSquareHorizontal size={15} aria-hidden="true" />
+                  : <SplitSquareVertical   size={15} aria-hidden="true" />}
               </button>
             </Tooltip>
             <Tooltip
@@ -325,29 +325,30 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
             >
               <button className="terminal-icon-btn" onClick={onToggleLayout} aria-label={layout === "horizontal" ? "Move to right" : "Move to bottom"}>
                 {layout === "horizontal"
-                  ? <PanelRight  size={13} aria-hidden="true" />
-                  : <PanelBottom size={13} aria-hidden="true" />}
+                  ? <PanelRight  size={15} aria-hidden="true" />
+                  : <PanelBottom size={15} aria-hidden="true" />}
               </button>
             </Tooltip>
+            <span className="terminal-action-divider" aria-hidden />
             <Tooltip content="Snippets: saved commands">
               <button className="terminal-icon-btn" onClick={() => setSnippetsOpen((v) => !v)} aria-label="Snippets" aria-expanded={snippetsOpen} data-snippets-toggle=""
                       disabled={!activeTab}>
-                <ScrollText size={13} aria-hidden="true" />
+                <ScrollText size={15} aria-hidden="true" />
               </button>
             </Tooltip>
             <Tooltip content="Connect to a saved server (SSH)">
               <button className="terminal-icon-btn" onClick={() => setSshPicker(true)} aria-label="Connect to a saved server">
-                <Server size={13} />
+                <Server size={15} />
               </button>
             </Tooltip>
             <Tooltip content="New Terminal" shortcut="Ctrl+Shift+`">
               <button className="terminal-icon-btn" onClick={handleNewTab} aria-label="New Terminal">
-                <Plus size={13} aria-hidden="true" />
+                <Plus size={15} aria-hidden="true" />
               </button>
             </Tooltip>
             <Tooltip content="Close panel" shortcut="Ctrl+`">
               <button className="terminal-icon-btn" onClick={onClose} aria-label="Close panel">
-                <X size={12} aria-hidden="true" />
+                <X size={15} aria-hidden="true" />
               </button>
             </Tooltip>
           </div>

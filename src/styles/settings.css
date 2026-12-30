@@ -36,6 +36,9 @@
   --settings-surface: color-mix(in srgb, var(--color-bg) 45%, #fff);
   --settings-surface-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 6%, transparent);
 }
+[data-theme="ivory"] .settings-page {
+  --settings-control-border: #b4bfce;
+}
 .settings-page ::selection { background: color-mix(in srgb, var(--color-primary) 30%, transparent); }
 
 /* Top bar */
@@ -257,6 +260,18 @@
 .settings-empty-clear:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 2px; }
 
 /* Narrow pane: the nav becomes a scrollable row of chips under the top bar. */
+@container settings-page (max-width: 860px) {
+  .settings-section { padding-top: 20px; }
+  .settings-section + .settings-section { margin-top: 24px; }
+  .settings-section > .settings-section-title + * { gap: 20px; }
+  .settings-section-title { margin-bottom: 14px; }
+  .settings-topbar-inner, .settings-body {
+    --settings-gutter: 18px;
+    --settings-nav-w: 158px;
+    --settings-row-x: 14px;
+    column-gap: 24px;
+  }
+}
 @container settings-page (max-width: 720px) {
   /* (a container can't restyle itself, so the narrower gutter is set on its children) */
   .settings-topbar-inner, .settings-body { --settings-gutter: 16px; }
@@ -283,10 +298,10 @@
   }
   .settings-nav-item svg { display: none; }
   .settings-nav-item[aria-current] { border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border)); }
-  .settings-section { padding-top: 24px; }
-  .settings-section + .settings-section { margin-top: 32px; }
-  .settings-section-title { font-size: 18px; margin-bottom: 16px; }
-  .settings-section > .settings-section-title + * { gap: 24px; }
+  .settings-section { padding-top: 16px; }
+  .settings-section + .settings-section { margin-top: 20px; }
+  .settings-section-title { font-size: 18px; margin-bottom: 12px; }
+  .settings-section > .settings-section-title + * { gap: 16px; }
 }
 @container settings-page (max-width: 460px) {
   .settings-search-count { display: none; }
@@ -627,11 +642,13 @@
 /* ── Theme picker (Appearance) ────────────────────────────────────────────────── */
 .settings-theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
 .settings-theme-card {
+  grid-column: span 2;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -646,9 +663,35 @@
   cursor: pointer;
   transition: border-color 0.12s ease-out, background-color 0.12s ease-out;
 }
+.settings-theme-card.is-signature {
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px 8px;
+  padding: 6px 10px 10px;
+  font-weight: 600;
+}
+.settings-theme-preview {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--settings-hairline);
+}
+.settings-theme-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+@container (max-width: 600px) {
+  .settings-theme-card { grid-column: span 3; }
+}
+@container (max-width: 410px) {
+  .settings-theme-card, .settings-theme-card.is-signature { grid-column: 1 / -1; }
+}
 .settings-theme-card:hover { border-color: color-mix(in srgb, var(--color-primary) 50%, var(--color-border)); }
 .settings-theme-card[aria-checked="true"] {
   border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
   background: color-mix(in srgb, var(--color-primary) 9%, var(--color-bg));
   font-weight: 500;
 }

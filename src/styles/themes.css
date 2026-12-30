@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════
    Notiq theme palette
-   18 premium themes · clean contrast · readable
+   20 themes · clean contrast · readable
 ═══════════════════════════════════════════════════ */
 
 /* ── Dark (default) ────────────────────────────── */
@@ -344,6 +344,45 @@
   --color-danger:       #f4747a;
   --color-editor-bg:    #161618;
   --color-editor-text:  #e6e6e9;
+}
+
+[data-theme="midnight"] {
+  --color-bg: #10131a;
+  --color-bg-secondary: #151923;
+  --color-bg-tertiary: #1c2230;
+  --color-border: #30394a;
+  --color-text: #e8ecf3;
+  --color-text-muted: #a0aabc;
+  --color-primary: #e5bc68;
+  --color-primary-hover: #f2cf87;
+  --color-on-primary: #10131a;
+  --color-accent: #72aeff;
+  --color-success: #52d6a0;
+  --color-warning: #f5b85a;
+  --color-danger: #f47d86;
+  --color-editor-bg: #10131a;
+  --color-editor-text: #e8ecf3;
+}
+
+[data-theme="ivory"] {
+  --entry-value-bg: #f1f4f8;
+  --entry-selected-bg: #f5ebd8;
+  --toggle-off: #768397;
+  --color-bg: #f6f7f9;
+  --color-bg-secondary: #ebeef3;
+  --color-bg-tertiary: #ffffff;
+  --color-border: #cfd6e1;
+  --color-text: #202633;
+  --color-text-muted: #526075;
+  --color-primary: #95600a;
+  --color-primary-hover: #784b05;
+  --color-on-primary: #ffffff;
+  --color-accent: #225bc5;
+  --color-success: #107352;
+  --color-warning: #915607;
+  --color-danger: #ba3244;
+  --color-editor-bg: #ffffff;
+  --color-editor-text: #202633;
 }
 
 /* ── AI status chip (floating "thinking" indicator, editor bottom-right) ─────

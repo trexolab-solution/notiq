@@ -9,18 +9,18 @@
 .cm-live .cm-line { padding: 0 2px; }
 
 .cm-live .cm-live-h { font-weight: 700; line-height: 1.3; }
-.cm-live .cm-live-h1 { font-size: 2em; padding-top: .4em; }
-.cm-live .cm-live-h2 { font-size: 1.6em; padding-top: .3em; border-bottom: 1px solid var(--color-border); }
-.cm-live .cm-live-h3 { font-size: 1.3em; }
-.cm-live .cm-live-h4 { font-size: 1.15em; }
+.cm-live .cm-live-h1 { font-size: 1.875em; letter-spacing: -.025em; padding-top: .4em; }
+.cm-live .cm-live-h2 { font-size: 1.4em; font-weight: 600; letter-spacing: -.015em; padding-top: .3em; border-bottom: 1px solid var(--color-border); }
+.cm-live .cm-live-h3 { font-size: 1.15em; font-weight: 600; }
+.cm-live .cm-live-h4 { font-size: 1em; font-weight: 600; }
 .cm-live .cm-live-h5, .cm-live .cm-live-h6 { font-size: 1em; color: var(--color-text-muted); }
 .cm-live .cm-live-strong { font-weight: 700; }
 .cm-live .cm-live-em { font-style: italic; }
 .cm-live .cm-live-strike { text-decoration: line-through; color: var(--color-text-muted); }
 .cm-live .cm-live-code-inline { font-family: var(--font-mono); font-size: .92em; background: var(--color-bg-tertiary); border-radius: 4px; padding: 1px 4px; }
-.cm-live .cm-live-link { color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cm-live .cm-live-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .cm-live .cm-live-dim { color: var(--color-text-muted); }
-.cm-live .cm-live-quote { border-left: 3px solid var(--color-primary); padding-left: 14px; color: var(--color-text-muted); }
+.cm-live .cm-live-quote { border-left: 3px solid var(--color-primary); padding-left: 14px; color: var(--color-text-muted); background: color-mix(in srgb, var(--color-primary) 5%, transparent); }
 .cm-live .cm-live-code { font-family: var(--font-mono); font-size: .92em; background: var(--color-bg-tertiary); padding-left: 12px; }
 .cm-live .cm-live-bullet { color: var(--color-text-muted); display: inline-block; width: 1.1em; text-align: center; }
 .cm-live .cm-live-check { margin: 0 .5em 0 0; vertical-align: middle; accent-color: var(--color-primary); cursor: pointer; }
@@ -43,9 +43,9 @@
 .cm-live .cm-live-image-missing { color: var(--color-text-muted); border: 1px dashed var(--color-border); border-radius: 6px; padding: 2px 8px; }
 .cm-live .cm-live-math-block { text-align: center; padding: 8px 0; overflow-x: auto; }
 .cm-live .cm-live-table-wrap { overflow-x: auto; margin: 6px 0; }
-.cm-live .cm-live-table { border-collapse: collapse; min-width: 50%; }
-.cm-live .cm-live-table th, .cm-live .cm-live-table td { border: 1px solid var(--color-border); padding: 6px 12px; }
-.cm-live .cm-live-table th { background: var(--color-bg-tertiary); font-weight: 600; }
+.cm-live .cm-live-table { border-collapse: collapse; width: 100%; font-size: .9em; }
+.cm-live .cm-live-table th, .cm-live .cm-live-table td { border: 1px solid var(--color-border); padding: .5em .8em; }
+.cm-live .cm-live-table th { background: var(--color-bg-secondary); font-weight: 600; text-align: left; color: var(--color-text-muted); font-size: .82em; text-transform: uppercase; letter-spacing: .04em; }
 .cm-live .cm-live-mermaid { text-align: center; padding: 10px 0; overflow-x: auto; color: var(--color-text-muted); }
 .cm-live .cm-live-mermaid svg { max-width: 100%; height: auto; }
 .cm-live .cm-live-mermaid-error { color: #f87171; font-family: var(--font-mono); font-size: .85em; text-align: left; }
@@ -87,7 +87,7 @@
 .cm-live .cm-live-html-block summary { cursor: pointer; font-weight: 600; }
 .cm-live .cm-live-html-block ul { list-style: disc; padding-left: 1.6em; }
 .cm-live .cm-live-html-block ol { list-style: decimal; padding-left: 1.6em; }
-.cm-live .cm-live-html-block a { color: var(--color-primary); text-decoration: underline; }
+.cm-live .cm-live-html-block a { color: var(--color-accent); text-decoration: underline; }
 
 .cm-live .cm-live-fence { box-sizing: border-box; padding-right: 6px; display: inline-flex; width: 100%; justify-content: space-between; align-items: center; color: var(--color-text-muted); font-size: .8em; }
 .cm-live .cm-live-copy { font: inherit; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }

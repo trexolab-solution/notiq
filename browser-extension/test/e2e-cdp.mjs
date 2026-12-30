@@ -831,12 +831,12 @@ try {
     const b = s.querySelector(".nq-sbtn");
     const r = b.getBoundingClientRect(), n = s.getBoundingClientRect();
     // top/left from the style (the entry animation shifts the box for a moment)
-    return { text: s.textContent, role: s.getAttribute("role"), itemRole: b.getAttribute("role"), x: r.x + r.width / 2, y: parseFloat(s.style.top) + (r.bottom - n.top) - r.height / 2,
-      top: parseFloat(s.style.top), left: parseFloat(s.style.left), width: n.width, active: this.activeElement === b, count: this.querySelectorAll(".nq-suggest").length };
+    return { text: s.textContent, host: location.host, role: s.getAttribute("role"), itemRole: b.getAttribute("role"), x: r.x + r.width / 2, y: parseFloat(s.style.top) + (r.bottom - n.top) - r.height / 2,
+      top: parseFloat(s.style.top), left: parseFloat(s.style.left), width: n.width, height: s.offsetHeight, active: this.activeElement === b, count: this.querySelectorAll(".nq-suggest").length };
   }`);
   const activeId = () => P("document.activeElement && document.activeElement.id");
   await cdp("Target.activateTarget", { targetId }); // the page tab must be the active one (fills from background tabs are refused)
-  const fieldBox = (id) => P(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { left: r.left, bottom: r.bottom, width: r.width }; })()`);
+  const fieldBox = (id) => P(`document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().toJSON()`);
   await mockNative(NATIVE);
   await resetState();
   await load();
@@ -844,8 +844,9 @@ try {
   await clickId("s-user");
   const sg1 = await waitFor(suggestInfo, 1500);
   const fb1 = await fieldBox("s-user");
-  check("focusing a login field shows 'Fill with Notiq' + shortcut hint right under it",
-    sg1 && sg1.text === "Fill with NotiqAlt+Shift+L" && Math.abs(sg1.top - (fb1.bottom + 4)) <= 1 && Math.abs(sg1.left - fb1.left) <= 1 && sg1.count === 1,
+  const emailLabel = await P('document.querySelector("label[for=s-user]").getBoundingClientRect().top');
+  check("compact login: suggestion sits above the email label and leaves the password field clear",
+    sg1 && sg1.host && sg1.text === "Fill with Notiq" + sg1.host + "Alt+Shift+L" && Math.abs(sg1.top + sg1.height + 4 - emailLabel) <= 1 && Math.abs(sg1.left - fb1.left) <= 1 && sg1.count === 1,
     JSON.stringify({ sg1, fb1 }));
   check("suggestion uses menu/menuitem roles and shows no vault data", sg1 && sg1.role === "menu" && sg1.itemRole === "menuitem" && !/alice|@/.test(sg1.text));
   check("focus stays in the field while the suggestion shows", (await activeId()) === "s-user");
@@ -863,6 +864,17 @@ try {
   check("…and the form is filled after approval", !!v22);
   await sleep(300);
   check("suggestion is gone after the click and not re-opened by the fill's own focus", !(await suggestInfo()));
+
+  // Click where the old dropdown intercepted the next field, near its top edge.
+  await resetState();
+  await load();
+  await clickId("s-user");
+  const compact = await waitFor(suggestInfo, 1500);
+  const passwordBox = await fieldBox("s-pass");
+  await mouseClick(passwordBox.left + 20, passwordBox.top + 5);
+  await sleep(400);
+  check("compact login: clicking the password field focuses it without triggering a fill",
+    compact && (await activeId()) === "s-pass" && (await calls()).length === 0);
 
   // keyboard
   await resetState();
@@ -911,11 +923,12 @@ try {
   await P(`document.getElementById("t-user").focus()`);
   await sleep(300);
   const sgScroll = await suggestInfo();
+  const beforeScroll = await fieldBox("t-user");
   await P(`window.scrollBy(0, 40)`);
   await sleep(250);
   const sgScroll2 = await suggestInfo();
   const fbT = await fieldBox("t-user");
-  check("suggestion follows the field on scroll", sgScroll && sgScroll2 && sgScroll2.top !== sgScroll.top && Math.abs(sgScroll2.top - (fbT.bottom + 4)) <= 1, JSON.stringify({ sgScroll, sgScroll2, fbT }));
+  check("suggestion follows the field on scroll", sgScroll && sgScroll2 && sgScroll2.top !== sgScroll.top && Math.abs(sgScroll2.top - sgScroll.top - (fbT.top - beforeScroll.top)) <= 1, JSON.stringify({ sgScroll, sgScroll2, fbT }));
   await SW(`chrome.storage.local.set({ suggestOnFocus: false }).then(() => true)`);
   check("turning 'Suggest on field focus' off hides it live", await waitFor(async () => !(await suggestInfo()), 1500));
   await clickId("s-pass");
@@ -1126,7 +1139,7 @@ try {
       textMuted: "#94a3b8", border: "#334155", primary: "#c9a84c", primaryText: "#0f172a", danger: "#f87171", success: "#4ade80" };
     for (const [name, theme] of [["dark", DEFAULT_DARK], ["light", LIGHT], ["nord", THEME]]) {
       await cdp("Target.activateTarget", { targetId: pop2Target });
-      await SW(`chrome.storage.local.set({ theme: ${JSON.stringify(theme)}, neverSave: ["accounts.example.com", "old-bank.example"] }).then(() => true)`);
+      await SW(`chrome.storage.local.set({ suggestOnFocus: true, theme: ${JSON.stringify(theme)}, neverSave: ["accounts.example.com", "old-bank.example"] }).then(() => true)`);
       await evalIn(pop2, `(() => { showView("never"); return true; })()`);
       await sleep(300);
       const h = await evalIn(pop2, `Math.ceil(document.documentElement.getBoundingClientRect().height)`);
@@ -1143,7 +1156,7 @@ try {
       await cdp("Target.activateTarget", { targetId });
       await load();
       await clickId("s-user");
-      await waitFor(suggestInfo, 1500);
+      check("inline suggestion visible for " + name + " preview", !!(await waitFor(suggestInfo, 1500)));
       await sleep(250);
       const fb = await fieldBox("s-user");
       const r = await P(`(() => { const r = document.getElementById("simple").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);

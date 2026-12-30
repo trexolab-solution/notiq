@@ -32,6 +32,13 @@ type State =
 
 interface Server { rel: string; path: string; name: string; label: string; methods: SshAuth[]; auth: SshAuth | null; state: State }
 
+function busyResources(sum: ReturnType<typeof summarize>, criticalOnly = false) {
+  const values = { CPU: sum.cpu, Memory: sum.memory, Disk: sum.disk?.pct };
+  return Object.entries(values)
+    .filter(([, pct]) => pct != null && (criticalOnly ? usageTone(pct) === "bad" : usageTone(pct) !== "ok"))
+    .map(([name]) => name);
+}
+
 const TONE = { ok: "var(--color-success)", warn: "var(--color-warning)", bad: "var(--color-danger)" } as const;
 
 /** The server dashboard, opened by `serverDashboard.open()`. */
@@ -41,6 +48,7 @@ export function ServerDashboard() {
 }
 
 function Board() {
+  const titleRef = useRef<HTMLSpanElement>(null);
   const [servers, setServers] = useState<Server[] | null>(null);
   const [error, setError] = useState("");
   const [choosing, setChoosing] = useState<Server | null>(null);
@@ -144,10 +152,15 @@ function Board() {
 
   const terminal = (s: Server, auth: SshAuth) => { close(); requestSshSession({ path: s.path, auth, title: s.name }); };
   const live = servers?.filter((s) => s.state.kind === "live").length ?? 0;
-  const attention = servers?.filter((s) => s.state.kind === "live" && s.state.reading && usageTone(worstPercent(summarize(s.state.reading))) === "bad").length ?? 0;
+  const alerts = (servers ?? []).flatMap(({ state }) => {
+    const issues = state.kind === "live" && state.reading ? busyResources(summarize(state.reading), true) : [];
+    return issues.length ? [issues] : [];
+  });
+  const attention = alerts.length;
 
   return (
-    <Dialog onClose={close} size={980} title="Server dashboard" icon={<Cpu size={16} />} data-testid="server-dashboard">
+    <Dialog onClose={close} size={980} initialFocusRef={titleRef}
+      title={<span ref={titleRef} tabIndex={-1} className="outline-none">Server dashboard</span>} icon={<Cpu size={16} />} data-testid="server-dashboard">
       <DialogBody>
         {error ? <p role="alert" className="py-8 text-center text-sm text-[var(--color-danger)]">{error}</p>
           : !servers ? <p className="flex items-center justify-center gap-2 py-10 text-sm text-[var(--color-text-muted)]"><Loader2 size={15} className="animate-spin" aria-hidden />Reading your servers…</p>
@@ -155,14 +168,14 @@ function Board() {
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <ServerOff size={22} aria-hidden className="text-[var(--color-text-muted)]" />
               <p className="text-sm font-medium">No saved servers yet</p>
-              <p className="max-w-sm text-xs text-[var(--color-text-muted)]">Add an SSH entry to your vault (New → SSH server) and it shows up here with its CPU, memory and disks.</p>
+              <p className="max-w-sm text-[12px] text-[var(--color-text-muted)]">Add an SSH entry to your vault (New → SSH server) and it shows up here with its CPU, memory and disks.</p>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              <p className="text-xs text-[var(--color-text-muted)]" aria-live="polite">
-                {live} of {servers.length} online{attention ? ` · ${attention} need${attention === 1 ? "s" : ""} attention` : ""} · read every {DASHBOARD_POLL_MS / 1000} seconds while this is open
+              <p className="text-[12px] text-[var(--color-text-muted)]" aria-live="polite">
+                {live} of {servers.length} online{attention ? ` · ${attention} need${attention === 1 ? "s" : ""} attention (${[...new Set(alerts.flat())].join(", ")})` : ""} · read every {DASHBOARD_POLL_MS / 1000} seconds while this is open
               </p>
-              <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(260px,1fr))]" aria-label="Servers">
+              <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,276px),1fr))]" aria-label="Servers">
                 {servers.map((s) => (
                   <ServerCard key={s.rel} server={s}
                               onRetry={() => (s.auth ? void connect(s, s.auth) : setChoosing(s))}
@@ -189,12 +202,12 @@ function Meter({ icon: Icon, label, pct, note }: { icon: typeof Cpu; label: stri
   const text = pct === null ? "Measuring…" : `${Math.round(pct)}%`;
   return (
     <div className="flex flex-col gap-1 min-w-0" title={note}>
-      <div className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)]">
+      <div className="flex items-center gap-1 text-[12px] text-[var(--color-text-muted)]">
         <Icon size={12} aria-hidden className="shrink-0" /><span className="truncate">{label}</span>
-        <span className="ml-auto font-semibold tabular-nums" style={tone === "ok" ? { color: "var(--color-text)" } : { color: TONE[tone] }}>{text}</span>
       </div>
+      <span className={pct === null ? "text-[12px] truncate" : "text-[18px] font-semibold leading-6 tabular-nums"} style={tone === "ok" ? { color: "var(--color-text)" } : { color: TONE[tone] }}>{text}</span>
       <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct === null ? undefined : Math.round(pct)} aria-valuetext={note ? `${text}, ${note}` : text}
-           className="h-1.5 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+           className="h-1.5 overflow-hidden rounded-full bg-[var(--color-border)]">
         <div className="h-full transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%`, background: TONE[tone] }} />
       </div>
     </div>
@@ -207,30 +220,35 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
   const st = s.state;
   const reading = st.kind === "live" ? st.reading : null;
   const sum = reading ? summarize(reading) : null;
+  const high = sum ? busyResources(sum).join(", ") : "";
   const dot = st.kind === "live" ? (reading ? TONE[usageTone(worstPercent(sum!))] : "var(--color-success)")
     : st.kind === "failed" || st.kind === "unsupported" ? "var(--color-danger)"
     : st.kind === "trust" || st.kind === "choose" || st.kind === "setup" ? "var(--color-warning)" : "var(--color-text-muted)";
   const status = st.kind === "live" ? "Online" : st.kind === "connecting" || st.kind === "waiting" || st.kind === "loading" ? "Connecting"
     : st.kind === "failed" ? "Offline or sign-in failed" : st.kind === "unsupported" ? "No readings" : "Needs you";
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]/40 p-3 min-w-0" data-server={s.rel} data-state={st.kind}>
+    <li className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 min-w-0" data-server={s.rel} data-state={st.kind}>
       <div className="flex items-start gap-2 min-w-0">
         <span aria-hidden className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${st.kind === "connecting" ? "motion-safe:animate-pulse" : ""}`} style={{ background: dot }} />
         <div className="flex-1 min-w-0">
-          <p className="truncate text-sm font-semibold" title={s.name}>{s.name}<span className="sr-only">, {status}</span></p>
-          <p className="truncate font-mono text-[11px] text-[var(--color-text-muted)]" title={reading?.hostname ?? s.label}>{reading?.hostname ?? s.label}</p>
+          <p className="truncate text-[14px] font-semibold" title={s.name}>{s.name}</p>
+          <p className="truncate font-mono text-[12px] text-[var(--color-text-muted)]" title={reading?.hostname ?? s.label}>{reading?.hostname ?? s.label}</p>
         </div>
         <RowIconButton label={`Open ${s.name} in the terminal`} tooltip="Open in the terminal" icon={<SquareTerminal size={14} />} disabled={!s.methods.length || !s.label} onClick={onTerminal} />
       </div>
 
+      <div className="self-start rounded-md px-2 py-0.5 text-[12px] font-medium"
+           style={{ color: dot, background: `color-mix(in srgb, ${dot} 9%, transparent)` }}>
+        {high ? `High usage · ${high}` : status}
+      </div>
       {st.kind === "live" && (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-2">
             <Meter icon={Cpu} label="CPU" pct={sum?.cpu ?? null} note={reading?.cores ? `${reading.cores} cores` : undefined} />
             <Meter icon={MemoryStick} label="Memory" pct={sum?.memory ?? null} />
             <Meter icon={HardDrive} label="Disk" pct={sum?.disk?.pct ?? null} note={sum?.disk ? `fullest: ${sum.disk.mount}` : undefined} />
           </div>
-          <p className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)] min-w-0">
+          <p className="flex items-center gap-1.5 text-[12px] text-[var(--color-text-muted)] min-w-0">
             <Clock size={12} aria-hidden className="shrink-0" />
             <span className="truncate">{sum?.uptimeSecs != null ? `Up ${formatUptime(sum.uptimeSecs)}` : "Reading…"}{reading?.os ? ` · ${reading.os}` : ""}</span>
           </p>
@@ -242,7 +260,7 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
         </div>
       )}
       {st.kind === "failed" && (
-        <div className="flex items-start gap-2 text-xs">
+        <div className="flex items-start gap-2 text-[12px]">
           <TriangleAlert size={14} aria-hidden className="mt-0.5 shrink-0 text-[var(--color-danger)]" />
           <p className="flex-1 min-w-0 break-words text-[var(--color-text-muted)] line-clamp-3" title={st.message}>{st.message}</p>
           <button type="button" onClick={onRetry} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-[var(--color-primary)] hover:bg-[var(--color-bg-tertiary)]">
@@ -250,15 +268,15 @@ function ServerCard({ server: s, onRetry, onChoose, onTrust, onSkipTrust, onTerm
           </button>
         </div>
       )}
-      {st.kind === "unsupported" && <p className="text-xs text-[var(--color-text-muted)]">Readings are for Linux servers; this one runs {st.system || "another system"}.</p>}
-      {st.kind === "setup" && <p className="text-xs text-[var(--color-text-muted)]">{st.why} Open the entry to finish it.</p>}
+      {st.kind === "unsupported" && <p className="text-[12px] text-[var(--color-text-muted)]">Readings are for Linux servers; this one runs {st.system || "another system"}.</p>}
+      {st.kind === "setup" && <p className="text-[12px] text-[var(--color-text-muted)]">{st.why} Open the entry to finish it.</p>}
       {st.kind === "choose" && (
-        <button type="button" onClick={onChoose} className="inline-flex items-center gap-1.5 self-start rounded-md border border-[var(--color-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--color-bg-tertiary)]">
+        <button type="button" onClick={onChoose} className="inline-flex items-center gap-1.5 self-start rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[12px] font-medium hover:bg-[var(--color-bg-tertiary)]">
           <KeyRound size={13} aria-hidden />Choose how to sign in
         </button>
       )}
       {st.kind === "trust" && (
-        <div className="flex flex-col gap-2 text-xs" role="group" aria-label={`Trust ${s.name}?`}>
+        <div className="flex flex-col gap-2 text-[12px]" role="group" aria-label={`Trust ${s.name}?`}>
           <p className="flex items-center gap-1.5 font-medium"><ShieldQuestion size={14} aria-hidden className="text-[var(--color-warning)]" />{st.host.old ? "The key has changed: replace the saved one?" : "First connection: trust this key?"}</p>
           {st.host.old && <code className="break-all rounded bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-[11px] line-through opacity-70">{st.host.old}</code>}
           <code className="break-all rounded bg-[var(--color-bg-tertiary)] px-2 py-1 font-mono text-[11px]">{st.host.alg} {st.host.fp}</code>

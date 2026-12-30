@@ -585,7 +585,7 @@
   justify-content: center;
   gap: 1px;
   padding: 3px 8px;
-  background: var(--color-bg-secondary);
+  background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
   flex-wrap: wrap;
@@ -593,6 +593,7 @@
   user-select: none;
 }
 
+.md-toolbar-btn > svg { width: 15px; height: 15px; }
 .md-toolbar-btn {
   display: inline-flex;
   align-items: center;
@@ -627,7 +628,7 @@
   width: 1px;
   height: 14px;
   background: var(--color-border);
-  margin: 0 3px;
+  margin: 0 2px;
   flex-shrink: 0;
 }
 

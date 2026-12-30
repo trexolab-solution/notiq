@@ -252,7 +252,7 @@ function useIsAtLeast(ref: React.RefObject<HTMLElement>, min: number): boolean {
 }
 
 /** The form column every structured editor uses: one rhythm (24px between sections) and one width. */
-export const formColumn = "max-w-xl mx-auto px-4 @md:px-6 py-6 @md:py-8 flex flex-col gap-6 text-[var(--color-text)]";
+export const formColumn = "max-w-3xl mx-auto px-4 @md:px-6 py-6 @md:py-8 flex flex-col gap-6 text-[var(--color-text)]";
 
 /** The bordered surface every section of an entry editor sits on. */
 export const cardClass = "rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)]/25 p-4 @md:p-6";
@@ -300,30 +300,35 @@ export function SectionNav({ items, value, onChange, vertical, label = "Sections
   items: NavItem[]; value: string; onChange: (id: string) => void; vertical: boolean; label?: string;
 }) {
   const ref = useRef<HTMLElement>(null);
-  // Tabs that don't all fit scroll sideways without a scrollbar: the edge fades while more is hidden there, and the
-  // selected tab is brought into view.
+  // Keep the existing scrollable tabs. Compare their content with the full row
+  // so the overflow menu can disappear again when the pane grows.
+  const [overflow, setOverflow] = useState(false);
   const [fade, setFade] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
   useEffect(() => {
     const el = ref.current;
     if (!el || vertical) return;
-    const read = () => setFade({ start: el.scrollLeft > 1, end: el.scrollWidth - el.scrollLeft - el.clientWidth > 1 });
+    const read = () => {
+      setFade({ start: el.scrollLeft > 1, end: el.scrollWidth - el.scrollLeft - el.clientWidth > 1 });
+      setOverflow(el.scrollWidth > (el.parentElement?.clientWidth ?? el.clientWidth) + 1);
+    };
     read();
     el.addEventListener("scroll", read, { passive: true });
     const obs = typeof ResizeObserver !== "undefined" ? new ResizeObserver(read) : null;
     obs?.observe(el);
+    for (const tab of el.children) obs?.observe(tab);
     return () => { el.removeEventListener("scroll", read); obs?.disconnect(); };
-  }, [vertical]);
+  }, [vertical, items.length]);
   useEffect(() => {
     if (vertical) return;
     ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-  }, [value, vertical]);
+  }, [value, vertical, overflow]);
   const mask = fade.start || fade.end
     ? `linear-gradient(to right, ${fade.start ? "transparent, #000 28px" : "#000, #000 0"}, ${fade.end ? "#000 calc(100% - 28px), transparent" : "#000 100%, #000"})`
     : undefined;
-  return (
+  const tabs = (
     <nav ref={ref} aria-label={label} data-section-nav={vertical ? "rail" : "tabs"}
          style={vertical || !mask ? undefined : { maskImage: mask, WebkitMaskImage: mask }}
-         className={vertical ? "flex flex-col gap-0.5" : "flex overflow-x-auto border-b border-[var(--color-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
+         className={vertical ? "flex flex-col gap-0.5" : "flex flex-1 min-w-0 overflow-x-auto border-b border-[var(--color-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
       {items.map((it) => {
         const on = it.id === value;
         return (
@@ -341,6 +346,20 @@ export function SectionNav({ items, value, onChange, vertical, label = "Sections
         );
       })}
     </nav>
+  );
+  if (vertical) return tabs;
+  return (
+    <div className="flex items-center gap-2 min-w-0">
+      {tabs}
+      {overflow && (
+        <label className="entry-section-menu">
+          All sections &#9662;
+          <select aria-label="All sections" value={value} onChange={(e) => onChange(e.target.value)}>
+            {items.map((it) => <option key={it.id} value={it.id}>{it.label}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }
 

@@ -38,7 +38,7 @@ export const Toggle = React.memo(function Toggle({
         width: s.track.w,
         height: s.track.h,
         borderRadius: s.track.h / 2,
-        background: value ? "var(--color-primary)" : "var(--color-bg-tertiary)",
+        background: value ? "var(--color-primary)" : "var(--toggle-off, var(--color-bg-tertiary))",
         border: "1px solid",
         borderColor: value ? "var(--color-primary)" : "var(--color-border)",
         cursor: disabled ? "not-allowed" : "pointer",
@@ -56,7 +56,7 @@ export const Toggle = React.memo(function Toggle({
           width: s.thumb,
           height: s.thumb,
           borderRadius: "50%",
-          background: "#fff",
+          background: value ? "var(--color-on-primary)" : "#fff",
           boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
           transition: "left 0.15s",
         }}

@@ -198,7 +198,7 @@ function checkNotiq() {
       const noHost = s.state === "off" && res.error === "no_host";
       Object.assign(conn, { state: s.state, noHost, detail: s.detail || "" });
       if (s.state === "off") setStatus("off", label("off", noHost), noHost ? TEXT.no_host : TEXT.app_not_running);
-      else setStatus(s.state, s.state === "on" && s.appVersion ? `${label("on")} · Notiq ${s.appVersion}` : label(s.state), s.detail);
+      else setStatus(s.state, label(s.state), s.detail || (s.state === "on" && s.appVersion ? "Notiq " + s.appVersion : ""));
       loadSite(s.state); // this site's logins (below)
     });
   } catch {
@@ -483,6 +483,12 @@ function accountRow(a) {
   const u = document.createElement("span");
   u.className = "u";
   u.textContent = text.sub;
+  // Prefer wrapping before the domain without changing the username text.
+  const at = a.username?.lastIndexOf("@");
+  if (at > 0) {
+    const user = a.title ? u : t;
+    user.replaceChildren(a.username.slice(0, at), document.createElement("wbr"), a.username.slice(at));
+  }
   main.append(t, u);
   // A title and a username: the username leads (it is what gets filled), the entry name sits under it.
   if (a.title && a.username) main.dataset.lead = "user";
@@ -500,6 +506,7 @@ function accountRow(a) {
     b.type = "button";
     b.className = "ico";
     b.dataset.action = what;
+    b.dataset.label = { username: "Copy user", password: "Copy password", code: "Copy code", open: "Open" }[what];
     b.setAttribute("aria-label", names[what]);
     b.title = what === "code" && !a.totp ? "No 2FA code saved" : TIPS[what];
     b.appendChild(icon(what));

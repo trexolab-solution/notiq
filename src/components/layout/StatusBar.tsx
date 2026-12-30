@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { HardDrive, SquareTerminal } from "lucide-react";
 import { Spinner } from "../ui/Loading";
 import { useAppStore } from "../../store";
+import { isStructuredEntryTab } from "../../lib/entryName";
 import { isVaultPath } from "../../lib/vault";
 import { Tooltip } from "../ui/Tooltip";
 import { NotificationBell } from "../ui/NotificationBell";
@@ -52,8 +53,10 @@ export const StatusBar = React.memo(function StatusBar({
   // The indicator shows whenever a vault exists, so make sure that's known even before the vault panel opens.
   useEffect(() => { void useVaultStore.getState().refresh(); }, []);
 
+  const entry = activeTab && isStructuredEntryTab(activeTab);
+  const showStats = activeTab?.kind === "note" && !entry && !activeTab.vaultLocked;
   const { words, chars } = useMemo(() => {
-    if (!activeTab || activeTab.kind !== "note") return { words: 0, chars: 0 };
+    if (!showStats) return { words: 0, chars: 0 };
     const plain = activeTab.content
       .replace(/```[\s\S]*?```/g, " ").replace(/`[^`]+`/g, " ")
       .replace(/#{1,6}\s/g, "").replace(/[*_~\[\]()>]/g, "")
@@ -62,7 +65,7 @@ export const StatusBar = React.memo(function StatusBar({
       words: plain ? plain.split(/\s+/).filter(Boolean).length : 0,
       chars: activeTab.content.length,
     };
-  }, [activeTab]);
+  }, [activeTab, showStats]);
 
   const shortPath = useMemo(() => {
     if (!activeTab?.filePath) return null;
@@ -87,7 +90,7 @@ export const StatusBar = React.memo(function StatusBar({
         </Tooltip>
         <GetStarted />
 
-        {activeTab?.kind === "settings" || activeTab?.kind === "files" ? null : activeTab ? (
+        {showStats ? (
           <>
             <span className="status-item">
               Ln {activeTab.cursorPosition.line}:{activeTab.cursorPosition.column}
@@ -96,7 +99,7 @@ export const StatusBar = React.memo(function StatusBar({
             <span className="status-item">{chars.toLocaleString()} chars</span>
           </>
         ) : (
-          <span className="status-item">Smart Note</span>
+          !activeTab && <span className="status-item">Smart Note</span>
         )}
       </div>
 
@@ -139,6 +142,8 @@ export const StatusBar = React.memo(function StatusBar({
             <span className="status-tag">
               {activeTab.kind === "whiteboard"
                 ? "Whiteboard"
+                : activeTab.vaultLocked ? "Locked"
+                : entry ? activeTab.vaultExt?.toUpperCase()
                 : (MODE_LABEL[activeTab.editorMode] ?? activeTab.editorMode)}
             </span>
           </>

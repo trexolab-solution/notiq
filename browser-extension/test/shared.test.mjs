@@ -150,6 +150,35 @@ test("suggestPosition: null when the field is off screen", () => {
   assert.equal(NS.suggestPosition(rect(100, 900, 240, 36), 40, VP), null);
   assert.equal(NS.suggestPosition(rect(-400, 100, 240, 36), 40, VP), null);
 });
+test("compact login: prefer below when clear, otherwise move above the field and its label", () => {
+  const email = rect(100, 180, 260, 40);
+  const label = rect(100, 156, 260, 18);
+  const password = rect(100, 228, 260, 40);
+  const adjacent = rect(370, 224, 120, 40);
+  assert.equal(NS.suggestPosition(email, 45, VP, { avoid: [label, adjacent] }).top, 224);
+  for (const height of [45, 78]) {
+    const p = NS.suggestPosition(email, height, VP, { avoid: [password, label, adjacent] });
+    assert.equal(p.placement, "above");
+    assert.equal(p.top + height, label.top - 4);
+  }
+});
+test("compact login: skip stacked controls near the top even in reverse DOM order", () => {
+  const field = rect(20, 12, 220, 36);
+  const avoid = [rect(20, 101, 220, 36), rect(20, 54, 220, 40)];
+  const pos = NS.suggestPosition(field, 45, VP, { avoid });
+  assert.equal(pos.top, 141);
+  assert.equal(pos.placement, "below");
+});
+test("compact login: try both sides on short screens and never cover a control if no slot fits", () => {
+  const field = rect(260, 50, 220, 36);
+  const vp = { width: 760, height: 130 };
+  const avoid = [];
+  assert.equal(NS.suggestPosition(field, 45, vp, { avoid }).placement, "right");
+  avoid.push(rect(485, 50, 200, 36));
+  assert.equal(NS.suggestPosition(field, 45, vp, { avoid }).placement, "left");
+  avoid.push(rect(30, 50, 220, 36));
+  assert.equal(NS.suggestPosition(field, 45, vp, { avoid }), null);
+});
 test("rectsOverlap", () => {
   assert.ok(NS.rectsOverlap(rect(0, 0, 10, 10), rect(5, 5, 10, 10)));
   assert.ok(!NS.rectsOverlap(rect(0, 0, 10, 10), rect(10, 0, 10, 10)));

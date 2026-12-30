@@ -32,11 +32,26 @@ export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "phone-autofill",
+    id: "signature-themes",
+    group: "new",
+    demo: "editor",
+    title: "Meet Midnight and Ivory",
+    body: "Choose a dark or light theme in Settings → Appearance. Both use gold accents to highlight the active tab, selection and editor tools.",
+  },
+  {
+    id: "server-readings",
+    group: "new",
+    demo: "dashboard",
+    title: "Spot a busy server sooner",
+    body: "Open the server dashboard with Ctrl+K. Larger readings and text labels make CPU, memory and disk usage easier to compare and highlight servers that need attention.",
+  },
+  {
+    id: "compact-autofill",
     group: "new",
     demo: "autofill",
-    title: "Autofill on your Android phone",
-    body: "Tap a login box in an app or browser on your phone, unlock and pick the login. On your PC the browser extension fills logins and passkeys as before.",
+    title: "Keep login fields in reach",
+    body: "Notiq Autofill 0.14.0 shows the site name and moves suggestions clear of nearby fields. The toolbar popup separates Fill from the copy actions.",
+    action: { label: "Vault settings", settings: "vault" },
   },
   {
     id: "rootapprove",
@@ -137,13 +152,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     demo: "tunnels",
     title: "Tunnels that stay open when the vault locks",
     body: "Choose Keep open on lock when you set up a tunnel. It keeps running after an idle timeout or a lock, until you disconnect or quit Notiq. Turn it off to close the tunnel with the lock.",
-  },
-  {
-    id: "dashboard",
-    group: "also",
-    demo: "dashboard",
-    title: "All your servers at a glance",
-    body: "The server dashboard shows every saved server with its CPU, memory, fullest disk and uptime, live. Open it with Ctrl+K or by right-clicking an SSH entry.",
   },
   {
     id: "dualpane",

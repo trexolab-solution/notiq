@@ -1,3 +1,4 @@
+import { isStructuredEntryTab } from "../../lib/entryName";
 import { useMemo } from "react";
 import { PenTool } from "lucide-react";
 import { Tooltip } from "../ui/Tooltip";
@@ -19,7 +20,7 @@ function countWords(content: string) {
 export function NoteActions({ tab, onLinkedWhiteboard }: Props) {
   const tabs = useAppStore((s) => s.tabs);
 
-  const wordCount = useMemo(() => countWords(tab.content), [tab.content]);
+  const wordCount = useMemo(() => isStructuredEntryTab(tab) || tab.vaultLocked ? 0 : countWords(tab.content), [tab]);
   const linkedWhiteboard = tabs.find(
     (t) => t.kind === "whiteboard" && t.linkedNoteId === tab.id,
   );

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type OnMount, type OnChange } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import { useAppStore } from "../../store";
-import { isLightTheme } from "../../lib/themes";
+import { isLightTheme, THEMES } from "../../lib/themes";
 import { useMonacoEditorPreferences } from "../../store/selectors";
 import { buildDynamicOptions, STATIC_EDITOR_OPTIONS, suggestionOptions } from "../../lib/monacoOptions";
 import { aiTypesAlong, isVaultTab } from "../../lib/ai/access";
@@ -30,8 +30,40 @@ interface MonacoMarkdownEditorProps {
   showToolbar?: boolean;
 }
 
-// Map app theme to Monaco's built-in themes
+// Register both palettes before the first editor creates a model. Theme changes
+// can then use Monaco's normal theme prop without remounting an open document.
+let registered = false;
+function registerSignatureThemes(api: typeof monaco) {
+  if (registered) return;
+  for (const id of ["midnight", "ivory"] as const) {
+    const { colors: c, mode } = THEMES[id];
+    api.editor.defineTheme("notiq-" + id, {
+      base: mode === "light" ? "vs" : "vs-dark",
+      inherit: true,
+      rules: [
+        { token: "keyword.md", foreground: c.primary.slice(1), fontStyle: "bold" },
+        { token: "keyword.table", foreground: c.textMuted.slice(1) },
+        { token: "string.md", foreground: c.success.slice(1) },
+        { token: "string.link.md", foreground: c.accent.slice(1) },
+        { token: "string.target.md", foreground: c.accent.slice(1) },
+      ],
+      colors: {
+        "editor.background": c.editorBg,
+        "editor.foreground": c.editorText,
+        "editorLineNumber.foreground": c.textMuted,
+        "editorLineNumber.activeForeground": c.primary,
+        "editorCursor.foreground": c.primary,
+        "editorLink.activeForeground": c.accent,
+        "editor.selectionBackground": c.accent + "40",
+        "editor.lineHighlightBorder": c.border,
+      },
+    });
+  }
+  registered = true;
+}
+
 function getMonacoTheme(themeId: string): string {
+  if (themeId === "midnight" || themeId === "ivory") return "notiq-" + themeId;
   return isLightTheme(themeId) ? "vs" : "vs-dark";
 }
 
@@ -495,6 +527,7 @@ export const MonacoMarkdownEditor = React.memo(
             path={tabId}
             language={lang}
             value={content}
+            beforeMount={registerSignatureThemes}
             theme={getMonacoTheme(themeId)}
             onChange={handleChange}
             onMount={handleMount}

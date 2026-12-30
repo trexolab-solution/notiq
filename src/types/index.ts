@@ -23,7 +23,7 @@ export type ThemeId =
   | "catppuccin" | "tokyo-night" | "rose-pine"
   | "gruvbox" | "solarized-dark" | "github-dark"
   | "monokai" | "kanagawa"
-  | "github-light" | "paper" | "catppuccin-latte" | "everforest" | "graphite";
+  | "github-light" | "paper" | "catppuccin-latte" | "everforest" | "graphite" | "midnight" | "ivory";
 
 export interface TerminalAnsiColors {
   black: string; red: string; green: string; yellow: string;

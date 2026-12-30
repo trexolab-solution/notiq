@@ -81,7 +81,7 @@ function Sparkline({ values, label, color }: { values: readonly number[]; label:
   if (values.length < 2) {
     return (
       <div role="img" aria-label={describeHistory(label, values)}
-           className="h-11 rounded-md border border-dashed border-[var(--color-border)] flex items-center justify-center text-[11px] text-[var(--color-text-muted)]">
+           className="h-11 rounded-md border border-dashed border-[var(--color-border)] flex items-center justify-center text-xs text-[var(--color-text-muted)]">
         Collecting readings…
       </div>
     );
@@ -108,7 +108,7 @@ function Sparkline({ values, label, color }: { values: readonly number[]; label:
 function UsageBar({ label, pct, text, parts }: { label: string; pct: number; text: string; parts: { pct: number; color: string; faint?: boolean }[] }) {
   return (
     <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-valuetext={text}
-         className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+         className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
       {parts.map((p, i) => (
         <div key={i} className="h-full transition-[width] duration-500 motion-reduce:transition-none"
              style={{ width: `${Math.max(0, Math.min(100, p.pct))}%`, background: p.color, opacity: p.faint ? 0.35 : 1 }} />
@@ -119,7 +119,7 @@ function UsageBar({ label, pct, text, parts }: { label: string; pct: number; tex
 
 function TileTitle({ icon: Icon, title }: { icon: typeof Cpu; title: string }) {
   return (
-    <h3 className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+    <h3 className="flex items-center gap-1.5 min-w-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
       <Icon size={13} aria-hidden className="shrink-0" />
       <span className="truncate">{title}</span>
     </h3>
@@ -167,7 +167,7 @@ function DiskRow({ disk }: { disk: ServerDisk }) {
         </span>
       </div>
       <UsageBar label={`Disk ${disk.mount}`} pct={pct} text={text} parts={[{ pct, color: TONE_BAR[tone] }]} />
-      <div className="flex items-baseline gap-3 min-w-0 text-[11px] text-[var(--color-text-muted)]">
+      <div className="flex items-baseline gap-3 min-w-0 text-xs text-[var(--color-text-muted)]">
         <span className="shrink-0 tabular-nums">{formatBytes(disk.used)} of {formatBytes(disk.total)}</span>
         {meta && <span className="flex-1 min-w-0 truncate text-right" title={meta}>{meta}</span>}
       </div>
@@ -195,7 +195,7 @@ function DisksButton({ reading: r }: { reading: ServerReading }) {
           {r.disks.map((d, i) => <DiskRow key={`${d.mount}-${i}`} disk={d} />)}
         </ul>
       ) : <p className="px-3.5 py-3 text-xs text-[var(--color-text-muted)]">The server reported no disks.</p>}
-      {r.disksMore > 0 && <p className="border-t border-[var(--color-border)] px-3.5 py-2 text-[11px] text-[var(--color-text-muted)]">And {r.disksMore} more not shown.</p>}
+      {r.disksMore > 0 && <p className="border-t border-[var(--color-border)] px-3.5 py-2 text-xs text-[var(--color-text-muted)]">And {r.disksMore} more not shown.</p>}
     </ServerPopover>
   );
 }
@@ -224,7 +224,7 @@ function Dashboard({ r, cpu, mem, stale }: { r: ServerReading; cpu: number[]; me
               <UsageBar label="Memory" pct={memPct}
                         text={`${formatBytes(m.used)} used, ${formatBytes(m.cached)} cache, ${formatBytes(m.available)} available of ${formatBytes(m.total)}`}
                         parts={[{ pct: memPct, color: "var(--color-accent)" }, { pct: cachePct, color: "var(--color-accent)", faint: true }]} />
-              <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)] tabular-nums">
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-muted)] tabular-nums">
                 <Legend color="var(--color-accent)">Used {formatBytes(m.used)}</Legend>
                 <Legend color="var(--color-accent)" faint>Cache {formatBytes(m.cached)}</Legend>
                 <span className="ml-auto">Available {formatBytes(m.available)}</span>

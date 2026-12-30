@@ -92,15 +92,41 @@
     return r.bottom > 0 && r.top < v.height && r.right > 0 && r.left < v.width;
   }
 
-  // Where the dropdown goes: under the field, left-aligned with it, clamped to the
-  // viewport; above the field when there is no room below. Width follows the field
-  // within [minW, maxW]. Returns null when the field is off screen.
+  // Prefer below the field. With obstacles, find the closest free gap in the
+  // same column, then try either side if the column is completely occupied.
   function suggestPosition(rect, height, viewport, opts) {
     const o = Object.assign({ gap: 4, margin: 8, minW: 200, maxW: 320 }, opts || {});
     const vw = viewport.width, vh = viewport.height;
     if (!(rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw)) return null;
     const width = Math.max(0, Math.min(Math.max(rect.width, o.minW), o.maxW, vw - 2 * o.margin));
     const left = Math.max(o.margin, Math.min(vw - width - o.margin, rect.left));
+    if (o.avoid && height > 0) {
+      const x = Math.round(left), w = Math.round(width);
+      const blocks = [rect, ...o.avoid].filter(b => b.right > b.left && b.bottom > b.top);
+      const column = blocks.filter(b => b.left < x + w && b.right > x).sort((a, b) => a.top - b.top);
+      let below = Math.ceil(rect.bottom + o.gap), above = Math.floor(rect.top - o.gap - height);
+      for (const b of column) {
+        if (b.bottom > below && b.top < below + height) below = Math.ceil(b.bottom + o.gap);
+      }
+      for (const b of column.reverse()) {
+        if (b.top < above + height && b.bottom > above) above = Math.floor(b.top - o.gap - height);
+      }
+      const fitsBelow = below + height <= vh - o.margin;
+      if (above >= o.margin && (!fitsBelow || rect.top - above - height < below - rect.bottom)) {
+        return { left: x, top: above, width: w, placement: "above" };
+      }
+      if (fitsBelow) return { left: x, top: below, width: w, placement: "below" };
+      const y = Math.max(o.margin, Math.min(Math.round(rect.top), vh - o.margin - height));
+      if (y + height > vh - o.margin) return null;
+      for (const side of [Math.ceil(rect.right + o.gap), Math.floor(rect.left - w - o.gap)]) {
+        if (side < o.margin || side + w > vw - o.margin) continue;
+        const box = { left: side, right: side + w, top: y, bottom: y + height };
+        if (!blocks.some(b => rectsOverlap(box, b))) {
+          return { left: side, top: y, width: w, placement: side > rect.left ? "right" : "left" };
+        }
+      }
+      return null;
+    }
     let top = rect.bottom + o.gap, placement = "below";
     if (top + height > vh - o.margin && rect.top - o.gap - height >= o.margin) {
       top = rect.top - o.gap - height;
