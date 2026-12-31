@@ -14,6 +14,9 @@ const make = (section: SectionId) =>
 // ── General ──────────────────────────────────────────────────────────────────
 const g = make("general");
 export const GENERAL_INDEX: SettingMeta[] = [
+  g("general.startup.workspace", "Startup", "Restore workspace after unlock",
+    "Remember remote files and terminal layouts encrypted on this device. Ask before reconnecting. Turning this off clears the snapshot.",
+    ["ssh", "sessions", "terminal", "restore", "layout", "files", "reconnect"]),
   g("general.startup.launch", "Startup", "Launch at sign-in",
     "Start Notiq automatically when you sign in to your computer. It opens minimized in the system tray.",
     ["autostart", "auto start", "startup", "boot", "login", "tray", "background", "minimized"]),

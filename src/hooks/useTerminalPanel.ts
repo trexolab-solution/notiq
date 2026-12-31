@@ -1,3 +1,4 @@
+import { pendingTerminal, restoreEvent } from "../lib/workspaceRestore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useAppStore } from "../store";
@@ -62,6 +63,17 @@ export function useTerminalPanel(): UseTerminalPanelResult {
   const layout         = useAppStore((s) => s.terminalLayout);
   const setLayoutStore = useAppStore((s) => s.setTerminalLayout);
 
+  useEffect(() => {
+    const restore = () => {
+      const snap = pendingTerminal;
+      if (!snap) return;
+      setHeight(Math.max(TERMINAL_MIN_H, Math.min(window.innerHeight - TERMINAL_TOP_RESERVE, snap.height)));
+      setWidth(Math.max(TERMINAL_MIN_W, Math.min(window.innerWidth - TERMINAL_LEFT_RESERVE, snap.width)));
+      setLayoutStore(snap.layout); setMounted(true); setIsOpen(true);
+    };
+    window.addEventListener(restoreEvent, restore);
+    return () => window.removeEventListener(restoreEvent, restore);
+  }, [setLayoutStore]);
   const panelRef = useRef<TerminalPanelHandle>(null);
 
   // Stable refs — drag closures read these to avoid stale state.

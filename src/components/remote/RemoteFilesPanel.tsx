@@ -1,3 +1,5 @@
+import { RemoteSearch } from "./RemoteSearch";
+import { filePlace, resumeFile, resumed, serverKey } from "../../lib/workspaceRestore";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open as pickFiles, save as pickSave } from "@tauri-apps/plugin-dialog";
@@ -100,6 +102,8 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
     phase, failure, title, path, entries, loading, selected, setSelected, link, nav, setNav, trashCount, setTrashCount,
     sid, busy, anchor, pathRef, reconnectRef, load, connect, reconnect,
   } = useSftpSession(target, active);
+  const [searchOpen, searchFiles] = useState(false);
+  const [center, showCenter] = useState(0);
   const { transfers, runTransfer, clearFinished, replace, setReplace } = useTransfers(reconnectRef);
   busy.current = transfers.some((t) => t.state === "running");
   const [sort, setSort] = useState<SortState>(() => { const p = getFilesPrefs(); return { key: p.sortKey, desc: p.sortDesc }; });
@@ -209,6 +213,18 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   const picked = useMemo(() => shown.filter((e) => selected.has(e.name)), [shown, selected]);
   const pickedFiles = picked.filter((e) => e.kind !== "other");
   const ready = phase === "ready";
+  const placeKey = serverKey(target);
+  useEffect(() => {
+    if (!ready || loading || !path) return;
+    const place = resumeFile(target);
+    if (place && path === place.dir) {
+      resumed(target);
+      const entry = entries.find(e => e.kind === "file" && e.name === place.name);
+      if (entry) setViewing({entry, dir:path});
+    }
+    filePlace(placeKey, {dir:path, name:viewing?.entry.name});
+  }, [placeKey, ready, loading, path, viewing, entries]);
+  useEffect(() => () => filePlace(placeKey), [placeKey]);
   const trashOn = getFilesPrefs().useTrash;
 
   /** Makes `names` glow for a moment (and, with `pick`, selects them), scrolling the first into view. */
@@ -323,10 +339,10 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
   };
 
   /** Downloads: one file asks where to save it, one folder the folder to save it in, and several items go into one ZIP. */
-  const download = async (items: RemoteEntry[], into?: string) => {
+  const download = async (items: RemoteEntry[], into?: string, source?: string) => {
     const list = items.filter((e) => e.kind !== "other");
     if (!ready || list.length === 0) return;
-    const session = sid.current, dir = pathRef.current;
+    const session = sid.current, dir = source ?? pathRef.current;
     try {
       if (into) {
         // Into this PC's open folder (the two-pane view): each item as itself, asking once per batch about names already there.
@@ -668,7 +684,12 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
               <div className="flex flex-col flex-1 min-w-0 min-h-0" data-remote-side="">
               <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragNames(null)}>
                 <ConnectionBanner link={link} onReconnect={() => void reconnect()} />
-                <RemotePathBar nav={nav} path={path} loading={loading || !!working} editingPath={editingPath} onEditingPath={setEditingPath}
+                {!locked && searchOpen && <RemoteSearch id={sid.current} path={path} hidden={showHidden} close={()=>searchFiles(false)} pick={({dir,entry})=>{
+                  searchFiles(false); setFilter("");
+                  if(entry.kind==="dir") navigate(joinRemote(dir,entry.name));
+                  else { if(dir!==path) navigate(dir); setViewing({entry,dir}); }
+                }}/>}
+                <RemotePathBar count={transfers.length} onTransfers={()=>showCenter(v=>v+1)} onSearch={()=>searchFiles(true)} nav={nav} path={path} loading={loading || !!working} editingPath={editingPath} onEditingPath={setEditingPath}
                                onBack={goBack} onForward={goForward} onUp={goUp} onRefresh={() => void load(path)} onNavigate={navigate}
                                filter={filter} onFilter={setFilter} onFilterEscape={() => rootEl.current?.focus()}
                                showTrash={showTrash} onToggleTrash={() => setShowTrash((v) => !v)} trashCount={trashCount} />
@@ -711,13 +732,13 @@ function FilesPanel({ target, active = true, onPopOut, onUnlock, onOpenTerminal 
               </div>
               </div>
             )}
-            <RemoteTransfers items={transfers}
+            <RemoteTransfers reveal={center} items={transfers}
                              onCancel={(id) => void sftpCancel(id)}
                              onClear={clearFinished} />
             {showTrash && <RemoteTrashSheet session={sid.current} server={title} onClose={() => setShowTrash(false)} onChanged={() => void load(pathRef.current)} onCount={setTrashCount} refreshKey={trashTick} />}
             {viewing && (
               <RemoteFileViewer locked={locked} session={sid.current} path={joinRemote(viewing.dir, viewing.entry.name)} name={viewing.entry.name}
-                                onClose={() => setViewing(null)} onDownload={() => void download([viewing.entry])}
+                                onClose={() => setViewing(null)} onDownload={() => void download([viewing.entry], undefined, viewing.dir)}
                                 siblings={viewing.dir === path ? shown.filter((e) => e.kind === "file").map((e) => e.name) : undefined}
                                 onNavigate={(n) => { const e = shown.find((x) => x.name === n); if (e) setViewing({ entry: e, dir: viewing.dir }); }}
                                 onSaved={() => void load(pathRef.current)} />

@@ -24,6 +24,9 @@ mod ssh_config_file; // the user's SSH config: the blocks Notiq adds when asked
 pub mod ssh_terminal; // use a vault SSH entry from your own terminal
 #[cfg(desktop)]
 mod local_list; // this PC beside the server in the file manager
+#[cfg(desktop)]
+mod private_store;
+#[cfg(desktop)]
 mod sftp_client; // 0.10.0 remote file manager over SFTP (built in)
 #[cfg(desktop)]
 mod server_overview; // server overview (CPU, memory, disks) in the SSH entry form
@@ -938,6 +941,8 @@ pub fn run() {
         sftp_client::sftp_trash_empty,
         clipboard_files::clipboard_files,
         clipboard_files::clipboard_stash,
+        private_store::private_workspace,
+        sftp_client::sftp_history,
         sftp_client::sftp_write,
         sftp_client::sftp_write_sudo,
         server_overview::server_overview_open,

@@ -664,10 +664,27 @@ function AccessEndDemo() {
   );
 }
 
+const flows: Partial<Record<DemoId, string[]>> = {
+  safeSave: ["server.conf","Verify upload and original","Replace file"],
+  fileVersions: ["File history · server.conf","Compare saved copy with draft","Restore and save"],
+  resumeWork: ["Vault unlocked","2 files · 3 terminal panes","Restore workspace"],
+  vaultShortcuts: ["Recent · Demo account","Pin login","Pinned · Copy username"],
+  fileSearch: ["Search subfolders","configs / server.conf","Find and replace"],
+};
+
+function WorkflowDemo({steps}:{steps:string[]}) {
+  const step=useLoop(3,1150);
+  return <Window title={steps[0]}>
+    <ul className="wn-list">{steps.map((label,i)=><li key={label} className="wn-fade" data-on={on(step>=i)}>
+      <FileText size={13}/>{label}<em>{step>i ? "✓" : step===i ? "●" : ""}</em>
+    </li>)}</ul>
+  </Window>;
+}
+
 export function WhatsNewDemo({ id }: { id: DemoId }) {
   return (
     <div className="wn-stage" aria-hidden data-demo={id}>
-      {id === "remoteEditor" ? <RemoteEditorDemo /> : id === "rememberApproval" || id === "reconnectApproval" ? <ApprovalConnectionDemo reconnect={id === "reconnectApproval"} />
+      {flows[id] ? <WorkflowDemo steps={flows[id]!}/> : id === "remoteEditor" ? <RemoteEditorDemo /> : id === "rememberApproval" || id === "reconnectApproval" ? <ApprovalConnectionDemo reconnect={id === "reconnectApproval"} />
         : id === "rootsetup" ? <RootSetupDemo /> : id === "rootapprove" ? <RootApproveDemo /> : id === "rootagent" ? <RootAgentDemo /> : id === "accessend" ? <AccessEndDemo /> : id === "filetree" ? <FileTreeDemo /> : id === "filecopy" ? <FileCopyDemo /> : id === "refresh" ? <RefreshDemo /> : id === "regenkey" ? <RegenKeyDemo /> : id === "adminfile" ? <AdminFileDemo /> : id === "sshfix" ? <SshFixDemo /> : id === "online" ? <OnlineDemo /> : id === "dashboard" ? <DashboardDemo /> : id === "dualpane" ? <DualPaneDemo /> : id === "qrscan" ? <QrScanDemo /> : id === "switcher" ? <SwitcherDemo /> : id === "backlinks" ? <BacklinksDemo />
         : id === "providers" ? <ProvidersDemo /> : id === "autocomplete" ? <AutocompleteDemo /> : id === "tunnels" ? <TunnelsDemo /> : id === "terminal" ? <TerminalDemo /> : id === "approve" ? <ApproveDemo /> : id === "tunnel" ? <TunnelDemo />
         : id === "files" ? <FilesDemo /> : id === "editor" ? <EditorDemo /> : id === "vault" ? <VaultDemo />

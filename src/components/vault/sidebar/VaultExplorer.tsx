@@ -1,3 +1,4 @@
+import { Clock3, Pin, PinOff, KeyRound, UserRound, FolderOpen } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { VaultItem } from "../../../lib/vault";
 import { DEFAULT_ENTRY_NAME, type NewEntryKind } from "../../../lib/vaultCreate";
@@ -55,6 +56,12 @@ export function VaultExplorer({ root, items, trash, loading, error, reload }: Pr
   const { expanded, toggle, expandAll, collapseAll, remap } = useExpanded();
   const [sort, setSort] = useSortMode();
   const usage = useVaultUsage();
+  const [quick, quickView] = useState<"recent" | "pinned" | null>(null);
+  const quickItems = useMemo(() => {
+    const last = (rel:string) => usage[rel.toLowerCase()]?.last ?? 0;
+    return items.filter(i => !i.dir && !i.trashed_at && (quick === "pinned" ? i.starred : last(i.rel)>0))
+      .sort((a,b)=>last(b.rel)-last(a.rel)).slice(0,quick === "pinned" ? undefined : 10);
+  },[items,usage,quick]);
   const [starredOpen, setStarredOpen] = useStarredOpen();
   const [groupBySite, setGroupBySite] = useGroupBySite();
 
@@ -347,6 +354,24 @@ export function VaultExplorer({ root, items, trash, loading, error, reload }: Pr
             onManage={() => setManagingTags(true)}
           />
 
+          {!filtering && !checked.size && !reviewOpen && <div className="mx-2 mb-1 shrink-0">
+            <div className="flex gap-1">
+              {(["recent","pinned"] as const).map(k=><button key={k} aria-pressed={quick===k} onClick={()=>quickView(quick===k?null:k)}
+                className="flex flex-1 items-center justify-center gap-1 rounded-md py-1 text-xs hover:bg-[var(--color-bg-tertiary)] aria-pressed:bg-[var(--color-bg-tertiary)] aria-pressed:text-[var(--color-primary)]">
+                {k==="recent"?<><Clock3 size={13}/>Recent</>:<><Pin size={13}/>Pinned</>}
+              </button>)}
+            </div>
+            {quick && <div className="max-h-40 overflow-auto border-b border-[var(--color-border)] py-1">
+              {!quickItems.length && <p className="text-xs px-2 text-[var(--color-text-muted)]">{quick==="pinned"?"Star an entry to pin it here.":"Opened entries will appear here."}</p>}
+              {quickItems.map(i=><div key={i.rel} className="flex items-center gap-2 rounded px-2 py-1 hover:bg-[var(--color-bg-tertiary)]">
+                <button className="flex-1 min-w-0 text-left text-xs truncate" title={i.rel} onClick={()=>void A.openEntry(root,i.rel,"preview")}>{displayName(i.rel)}</button>
+                {entryKind(i)==="login" && <><button title="Copy username" aria-label="Copy username" onClick={()=>void copyLoginField(root,i.rel,"username")}><UserRound size={13}/></button>
+                  <button title="Copy password" aria-label="Copy password" onClick={()=>void copyLoginField(root,i.rel,"password")}><KeyRound size={13}/></button></>}
+                {entryKind(i)==="ssh" && <button title="Open files" aria-label="Open files" onClick={()=>void sshFiles.open(i.rel)}><FolderOpen size={13}/></button>}
+                <button title={i.starred?"Unpin":"Pin"} aria-label={i.starred?"Unpin":"Pin"} onClick={()=>void A.setStarred(root,i.rel,!i.starred)}>{i.starred?<PinOff size={13}/>:<Pin size={13}/>}</button>
+              </div>)}
+            </div>}
+          </div>}
           {checked.size > 0 && (
             <BulkBar
               count={pickedItems.filter((i) => !i.dir).length || pickedItems.length}

@@ -251,6 +251,7 @@ function showChooser(list) {
     const u = document.createElement("span");
     u.className = "u";
     u.textContent = c.title ? c.username || "no username" : "";
+    b.title = "Fill " + (c.username || c.title || "login") + " on " + siteHost.textContent;
     b.append(t, u);
     b.addEventListener("click", () => fill(c.account));
     li.appendChild(b);
@@ -276,9 +277,9 @@ function fill(account) {
     btn.disabled = false;
     if (res && res.ok) { msg.className = "ok"; msg.textContent = "Filled."; setTimeout(() => window.close(), 700); return; }
     const list = res && !account ? validChoices(res.choose) : null;
-    if (list) { msg.className = ""; msg.textContent = "Several logins match. Pick one:"; showChooser(list); return; }
+    if (list) { msg.className = ""; msg.textContent = list.length + " matches for " + (siteHost.textContent || "this site") + ". Choose a login to fill."; showChooser(list); return; }
     msg.className = "err";
-    msg.textContent = (res && Object.prototype.hasOwnProperty.call(TEXT, res.error) && TEXT[res.error]) || "Something went wrong.";
+    msg.textContent = res && res.error === "no_match" ? "No matching login for " + siteHost.textContent + ". Check the saved website in Notiq." : (res && Object.prototype.hasOwnProperty.call(TEXT, res.error) && TEXT[res.error]) || "Something went wrong.";
   });
 }
 btn.addEventListener("click", () => fill());
@@ -291,6 +292,11 @@ function setSiteHost(host) {
   siteHost.textContent = h || "This page";
   siteHost.classList.toggle("none", !h);
   siteChip.title = h;
+  const preview = $("loginPreview");
+  if (preview) {
+    preview.hidden = !h;
+    preview.textContent = h ? "Check saved logins for " + h + " · Fill matching username and password fields" : "";
+  }
   // Only https (or localhost) pages ever get a host here: the lock replaces the globe.
   siteChip.dataset.secure = h ? "true" : "false";
 }
@@ -462,6 +468,13 @@ function renderAccounts() {
   filter.hidden = accounts.length < 2;
   siteCount.textContent = accounts.length ? (shown.length === accounts.length ? `${accounts.length}` : `${shown.length} of ${accounts.length}`) : "";
   for (const a of shown) accList.appendChild(accountRow(a));
+  const preview = $("loginPreview");
+  if (preview && !siteHost.classList.contains("none")) {
+    preview.hidden = conn.state !== "on";
+    preview.textContent = accounts.length
+      ? accounts.length + (accounts.length === 1 ? " matching login" : " matching logins") + " · " + siteHost.textContent + " · Select to fill login fields"
+      : "Check the website saved in your vault against " + siteHost.textContent;
+  }
   if (!accounts.length) siteMessage(NP.listText("empty"), "empty");
   else if (!shown.length) siteMessage(`No logins match “${filter.value.trim().slice(0, 60)}”.`, "nomatch");
   else siteMessage("");
@@ -476,7 +489,8 @@ function accountRow(a) {
   main.className = "acc-main";
   main.dataset.initial = NP.initial(a);
   main.setAttribute("aria-label", names.fill);
-  main.title = "Fill on this page";
+  main.title = "Fill " + (a.username ? "username and password" : "password") + " on " + siteHost.textContent;
+  main.setAttribute("aria-description", main.title);
   const t = document.createElement("span");
   t.className = "t";
   t.textContent = text.title;

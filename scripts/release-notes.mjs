@@ -27,6 +27,9 @@ const tag = process.argv[2] ?? "";
 const version = tag.replace(/^v/, "");
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${tag}" is not a version tag like v1.2.3.`);
 
+import { checkHighlights } from "./check-highlights.mjs";
+if (!process.env.NOTIQ_NOTES_DIR) checkHighlights(version);
+
 const dir = process.env.NOTIQ_NOTES_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "..", "release-notes");
 let text;
 try {

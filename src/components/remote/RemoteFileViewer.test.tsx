@@ -17,6 +17,7 @@ const renderEditor = vi.fn();
 vi.mock("monaco-editor", () => ({ editor: {} }));
 vi.mock("@monaco-editor/react", () => ({
   loader: { config: configure },
+  DiffEditor: ({original,modified}:{original:string;modified:string}) => <div data-testid="comparison">{original} vs {modified}</div>,
   default: ({ value, onChange, language }: { value: string; onChange: (v: string) => void; language: string }) => {
     renderEditor();
     return <textarea data-testid="editor" data-language={language} value={value} onChange={(e) => onChange(e.target.value)} />;
@@ -65,6 +66,19 @@ describe("RemoteFileViewer", () => {
     expect(configure).toHaveBeenCalledWith({ monaco: await import("monaco-editor") });
     expect(configure).toHaveBeenCalledBefore(renderEditor);
     expect((q("[data-testid=editor]") as HTMLTextAreaElement).value).toBe(files["/home/me/notes.txt"]);
+  });
+
+  it("compares a revision and sends the original along on confirmed restore", async () => {
+    await open("/home/me/notes.txt");
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd, args) => cmd === "sftp_history" ? [{at:1000, text:"previous"}] : base(cmd,args));
+    await click(q('[aria-label="File history"]')!);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(q("[data-testid=comparison]")?.textContent).toContain("previous vs plain text");
+    await click(button("Restore version"));
+    expect(invoke).not.toHaveBeenCalledWith("sftp_write",expect.anything());
+    await click(button("Restore and save"));
+    expect(invoke).toHaveBeenCalledWith("sftp_write",expect.objectContaining({text:"previous", original:"plain text\n",force:false}));
   });
 
   it("notices when the open file changes on the server, and reloads it or keeps the edits", async () => {

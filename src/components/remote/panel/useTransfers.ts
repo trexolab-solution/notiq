@@ -30,7 +30,7 @@ export function useTransfers(reconnectRef: MutableRefObject<() => void>) {
     return () => { dead = true; off?.(); };
   }, []);
 
-  const track = (t: Transfer) => setTransfers((ts) => [...ts, t]);
+  const track = (t: Transfer) => setTransfers((ts) => [...ts.filter((x,i)=>x.state==="running" || i>=ts.length-99), t]);
   const finish = (id: number, patch: Partial<Transfer>) => setTransfers((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   const askReplace = (name: string, folder: boolean, many: boolean) => new Promise<{ c: Conflict; all: boolean }>((resolve) => setReplace({ name, folder, many, answer: (c, all) => resolve({ c, all }) }));
 

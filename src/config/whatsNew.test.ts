@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { APP_VERSION } from "./app";
-import { RELEASES_URL, WHATS_NEW_SLIDES, WHATS_NEW_VERSION } from "./whatsNew";
+import { SLIDES_FOR, RELEASES_URL, WHATS_NEW_SLIDES, WHATS_NEW_VERSION } from "./whatsNew";
 
-const DEMOS = ["remoteEditor", "rememberApproval", "reconnectApproval", "rootsetup", "rootapprove", "rootagent", "accessend", "filetree", "filecopy", "refresh", "regenkey", "adminfile", "sshfix", "online", "dashboard", "dualpane", "qrscan", "switcher", "backlinks", "providers", "autocomplete", "tunnels", "terminal", "approve", "tunnel", "files", "update", "editor", "vault", "servers", "autofill", "share"];
+const DEMOS = ["safeSave", "fileVersions", "resumeWork", "vaultShortcuts", "fileSearch", "remoteEditor", "rememberApproval", "reconnectApproval", "rootsetup", "rootapprove", "rootagent", "accessend", "filetree", "filecopy", "refresh", "regenkey", "adminfile", "sshfix", "online", "dashboard", "dualpane", "qrscan", "switcher", "backlinks", "providers", "autocomplete", "tunnels", "terminal", "approve", "tunnel", "files", "update", "editor", "vault", "servers", "autofill", "share"];
 const NEW = WHATS_NEW_SLIDES.filter((s) => s.group === "new");
 const ALSO = WHATS_NEW_SLIDES.filter((s) => s.group === "also");
 
 describe("What's New slides", () => {
   it("are for this version and link to the releases page", () => {
+    expect(SLIDES_FOR).toBe(APP_VERSION);
     expect(WHATS_NEW_VERSION).toBe(APP_VERSION);
     expect(RELEASES_URL).toBe("https://github.com/trexolab-solution/notiq/releases");
   });

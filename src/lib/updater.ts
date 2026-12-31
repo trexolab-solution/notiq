@@ -23,6 +23,8 @@ export interface UpdaterState {
   version: string | null; // the available version (when status === "available")
   notes: string | null;   // release notes / body
   date: string | null;    // publish date string from the manifest
+  bytesReceived?: number;
+  bytesTotal?: number;
   progress: number;       // 0..1 during download
   /** The download in progress was started by Notiq itself, not by a click. */
   background: boolean;
@@ -57,10 +59,11 @@ function progressOf(): (event: DownloadEvent) => void {
     switch (event.event) {
       case "Started":
         total = event.data.contentLength ?? 0;
+        set({bytesReceived:0,bytesTotal:total});
         break;
       case "Progress":
         downloaded += event.data.chunkLength ?? 0;
-        set({ progress: total > 0 ? Math.min(1, downloaded / total) : 0 });
+        set({ bytesReceived:downloaded, progress: total > 0 ? Math.min(1, downloaded / total) : 0 });
         break;
       case "Finished":
         set({ progress: 1 });
@@ -117,7 +120,7 @@ export const updater = {
   async download({ byUser = false }: { byUser?: boolean } = {}): Promise<void> {
     if (!isTauri || import.meta.env.DEV || !pending) return;
     if (state.status !== "available") return;
-    set({ status: "downloading", background: !byUser, byUser, progress: 0, error: null });
+    set({ status: "downloading", bytesReceived:0, bytesTotal:0, background: !byUser, byUser, progress: 0, error: null });
     try {
       await pending.download(progressOf());
       set({ status: "staged", background: false, progress: 1 });

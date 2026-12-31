@@ -1,3 +1,7 @@
+import { recordPanes, restoreEvent, takeLayout } from "../../lib/workspaceRestore";
+import { Dialog, DialogBody } from "../ui/Dialog";
+import { useVaultLocked } from "../../store/vaultStore";
+import { History } from "lucide-react";
 import {
   Fragment, useState, useRef, useCallback, useEffect,
   forwardRef, useImperativeHandle,
@@ -50,6 +54,10 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
   function TerminalPanel({ isOpen, onClose, layout, onToggleLayout }, ref) {
     const [tabs,        setTabs]        = useState<TabGroup[]>([]);
     const [activeTabId, setActiveTabId] = useState<number | null>(null);
+    const [history, showHistory] = useState<string[] | null>(null);
+    const [query, search] = useState("");
+    const locked = useVaultLocked();
+    useEffect(() => { showHistory(null); search(""); }, [locked, activeTabId, isOpen]);
     const [sshPicker, setSshPicker] = useState(false);
     const [snippetsOpen, setSnippetsOpen] = useState(false);
     const nextIdRef    = useRef(1);
@@ -59,6 +67,28 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
     const activeTab = activeTabId !== null ? tabs.find((t) => t.id === activeTabId) ?? null : null;
     const activePane = activeTab ? activeTab.panes.find((p) => p.id === activeTab.activePaneId) ?? activeTab.panes[0] ?? null : null;
 
+    useEffect(() => {
+      recordPanes(tabs.map(t => ({active:t.panes.findIndex(p=>p.id===t.activePaneId),
+        panes:t.panes.map(({size,ssh})=>({size,ssh:ssh && {path:ssh.path,auth:ssh.auth,title:ssh.title}}))
+      })),tabs.findIndex(t=>t.id===activeTabId));
+    },[tabs,activeTabId]);
+    const restore = useCallback(() => {
+      const saved = takeLayout();
+      if (!saved?.groups.length) return false;
+      const groups = saved.groups.map(g=>{
+        const panes=g.panes.map(p=>({...p,id:nextIdRef.current++,title:p.ssh?.title || "Shell"}));
+        return {id:nextIdRef.current++,panes,activePaneId:(panes[g.active] ?? panes[0]).id};
+      });
+      setTabs(prev=>[...prev,...groups]);
+      setActiveTabId((groups[saved.active] ?? groups[0]).id);
+      return true;
+    },[]);
+    useEffect(()=>{
+      // Let the shell container consume sizing before taking the pending panes.
+      const onRestore=()=>queueMicrotask(restore);
+      window.addEventListener(restoreEvent,onRestore);
+      return ()=>window.removeEventListener(restoreEvent,onRestore);
+    },[restore]);
     // Split direction is perpendicular to the main terminal layout.
     // Horizontal panel (bottom) → split panes side-by-side (row).
     // Vertical panel (right)   → split panes top/bottom (column).
@@ -238,6 +268,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
       if (tabs.length > 0) { startedRef.current = false; return; }
       if (!isOpen || startedRef.current) return;
       startedRef.current = true;
+      if (restore()) return;
       const early = takePendingSsh();
       const input = early ? null : takePendingTerminalInput(); // a command from a note: typed into the new shell
       if (early) handleNewSshTab(early);
@@ -330,6 +361,10 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
               </button>
             </Tooltip>
             <span className="terminal-action-divider" aria-hidden />
+            <Tooltip content="Search commands in this pane">
+              <button className="terminal-icon-btn" aria-label="Command history" disabled={!activePane || (locked && !!activePane.ssh)}
+                onClick={() => { search(""); showHistory(instanceRefs.current.get(activePane!.id)?.commands() ?? []); }}><History size={15}/></button>
+            </Tooltip>
             <Tooltip content="Snippets: saved commands">
               <button className="terminal-icon-btn" onClick={() => setSnippetsOpen((v) => !v)} aria-label="Snippets" aria-expanded={snippetsOpen} data-snippets-toggle=""
                       disabled={!activeTab}>
@@ -414,6 +449,16 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, Props>(
             onClose={() => setSnippetsOpen(false)}
           />
         )}
+        {history && activePane && !(locked && activePane.ssh) && <Dialog title="Command history" icon={<History/>} size="lg" onClose={() => showHistory(null)}>
+          <DialogBody>
+            <input autoFocus aria-label="Search commands" className="w-full rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] px-3 py-2" placeholder="Search commands…" value={query} onChange={e=>search(e.target.value)}/>
+            <p className="text-xs my-3 text-[var(--color-text-muted)]">Recognized prompts in this pane only. Select a command to paste without running.</p>
+            <div className="max-h-72 overflow-auto">
+              {!history.some(c=>c.toLowerCase().includes(query.toLowerCase())) && <p>No matching commands in scrollback.</p>}
+              {history.filter(c=>c.toLowerCase().includes(query.toLowerCase())).map(c=><button key={c} className="block w-full text-left font-mono text-xs break-all rounded p-2 hover:bg-[var(--color-bg-tertiary)]" onClick={()=>{showHistory(null);instanceRefs.current.get(activePane.id)?.send(c,false);}}>{c}</button>)}
+            </div>
+          </DialogBody>
+        </Dialog>}
         {sshPicker && <SshConnectDialog onConnect={handleNewSshTab} onClose={() => setSshPicker(false)} />}
       </div>
     );

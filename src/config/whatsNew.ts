@@ -11,7 +11,7 @@ import { APP_VERSION } from "./app";
  * ships, keep them true. A new kind of demo is a new entry in `DemoId` and in the demos file.
  */
 
-export type DemoId = "remoteEditor" | "rememberApproval" | "reconnectApproval" | "rootsetup" | "rootapprove" | "rootagent" | "accessend" | "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
+export type DemoId = "safeSave" | "fileVersions" | "resumeWork" | "vaultShortcuts" | "fileSearch" | "remoteEditor" | "rememberApproval" | "reconnectApproval" | "rootsetup" | "rootapprove" | "rootagent" | "accessend" | "filetree" | "filecopy" | "refresh" | "regenkey" | "adminfile" | "sshfix" | "online" | "dashboard" | "dualpane" | "qrscan" | "switcher" | "backlinks" | "providers" | "autocomplete" | "tunnels" | "terminal" | "approve" | "tunnel" | "files" | "update" | "editor" | "vault" | "servers" | "autofill" | "share";
 
 /** "new": in this release. "also": already in Notiq, shown again so nobody misses it. */
 export type SlideGroup = "new" | "also";
@@ -28,29 +28,44 @@ export interface WhatsNewSlide {
 }
 
 export const WHATS_NEW_VERSION = APP_VERSION;
+export const SLIDES_FOR = "0.40.0";
 export const RELEASES_URL = "https://github.com/trexolab-solution/notiq/releases";
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
   {
-    id: "ssh-file-editor",
+    id: "0.40.0-safeSave",
     group: "new",
-    demo: "remoteEditor",
-    title: "Open remote files right away",
-    body: "The SSH file manager now loads the text editor from Notiq itself. You can open a file before opening a note, even when the server is on a private network with no internet access.",
+    demo: "safeSave",
+    title: "Save remote edits more safely",
+    body: "Notiq checks the server copy again before replacing a file. Compare changes side by side or use Save with sudo for protected Linux files.",
   },
   {
-    id: "remember-root-approvals",
+    id: "0.40.0-fileVersions",
     group: "new",
-    demo: "rememberApproval",
-    title: "Remember which servers to watch",
-    body: "When you turn on root command approvals, choose Reconnect after unlock to remember this server on this computer. Leave it off for just this session.",
+    demo: "fileVersions",
+    title: "Go back to a previous version",
+    body: "Open File history to enable encrypted backups. Keep 5, 10 or 20 copies per file on this device, compare with your draft and confirm before restoring.",
   },
   {
-    id: "resume-root-approvals",
+    id: "0.40.0-resumeWork",
     group: "new",
-    demo: "reconnectApproval",
-    title: "Resume requests after a disconnect",
-    body: "Notiq retries the SSH connection after a network interruption. Locking the vault pauses approvals and clears temporary permissions. Turn the switch off to stop retries and forget the choice.",
+    demo: "resumeWork",
+    title: "Return to your workspace",
+    body: "In General settings, turn on workspace restore. After unlocking, choose whether to reconnect your file tabs and terminal panes. No commands are replayed.",
+  },
+  {
+    id: "0.40.0-vaultShortcuts",
+    group: "new",
+    demo: "vaultShortcuts",
+    title: "Keep logins within reach",
+    body: "Use Recent or Pinned in the vault sidebar. Copy a username or password directly, or jump to a server’s files.",
+  },
+  {
+    id: "0.40.0-fileSearch",
+    group: "new",
+    demo: "fileSearch",
+    title: "Find files beyond the current folder",
+    body: "Search subfolders by name, reopen transfer progress and use the editor toolbar to find or replace text.",
   },
   {
     id: "server-readings",
@@ -64,7 +79,7 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     group: "also",
     demo: "autofill",
     title: "Keep login fields in reach",
-    body: "Notiq Autofill 0.14.0 shows the site name and moves suggestions clear of nearby fields. The toolbar popup separates Fill from the copy actions.",
+    body: "Notiq Autofill shows the site name and moves suggestions clear of nearby fields. The toolbar popup separates Fill from the copy actions.",
     action: { label: "Vault settings", settings: "vault" },
   },
   {

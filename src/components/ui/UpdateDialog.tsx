@@ -13,13 +13,15 @@ import { APP_VERSION } from "../../config/app";
  * so the top button, the update card and Settings → About all open it.
  */
 export const UpdateDialog = React.memo(function UpdateDialog() {
-  const { dialogOpen, status, version, notes, progress, error } = useUpdater();
+  const { dialogOpen, status, version, notes, progress, bytesReceived, bytesTotal, error } = useUpdater();
   if (!dialogOpen) return null;
 
   const downloading = status === "downloading";
   const installing = status === "installing";
   const staged = status === "staged";
   const ready = status === "ready";
+  const mb = (bytes:number) => (bytes/1048576).toFixed(1) + " MB";
+  const unknown = !bytesTotal && !!bytesReceived && !progress;
   const pct = Math.round(progress * 100);
 
   return (
@@ -39,11 +41,11 @@ export const UpdateDialog = React.memo(function UpdateDialog() {
         {downloading && (
           <div className="mt-3" aria-live="polite">
             <div className="h-1.5 rounded-full overflow-hidden bg-[var(--color-bg-tertiary)]" role="progressbar"
-                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Download progress">
-              <div className="h-full bg-[var(--color-primary)] transition-[width] duration-150" style={{ width: `${pct}%` }} />
+                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={unknown ? undefined : pct} aria-label="Download progress">
+              <div className="h-full bg-[var(--color-primary)] transition-[width] duration-150" style={{ width: unknown ? "35%" : `${pct}%` }} />
             </div>
             <p className="m-0 mt-1.5 text-[11px] text-[var(--color-text-muted)]" data-testid="update-background-note">
-              Downloading… {pct}%. It continues in the background; keep working. The top bar shows the progress.
+              Downloading… {!unknown && `${pct}%`}{!!bytesReceived && ` ${mb(bytesReceived)}${bytesTotal ? " of "+mb(bytesTotal) : ""}`}. It continues in the background; keep working. The top bar shows the progress.
             </p>
           </div>
         )}
@@ -59,7 +61,7 @@ export const UpdateDialog = React.memo(function UpdateDialog() {
         {error && (status === "available" || status === "staged" || status === "error") && (
           <div role="alert" className="dlg-callout dlg-callout--danger mt-3">
             <AlertTriangle size={14} className="shrink-0 mt-px" aria-hidden />
-            <span>{error}</span>
+            <span>{error}<small className="block mt-1">{status==="error" ? "Check your connection, then retry the update check." : staged ? "Save your work and retry installation." : "The download did not complete. Retry to fetch the update again."}</small></span>
           </div>
         )}
       </DialogBody>
@@ -81,7 +83,7 @@ export const UpdateDialog = React.memo(function UpdateDialog() {
                 {error ? "Try again" : "Restart to update"}
               </DialogButton>
             ) : (
-              <DialogButton variant="primary" icon={<Download size={13} />} onClick={() => { void updater.download({ byUser: true }); updater.closeDialog(); }}>
+              <DialogButton variant="primary" icon={<Download size={13} />} onClick={() => { if(status==="error"){void updater.check({silent:false});return;} void updater.download({ byUser: true }); updater.closeDialog(); }}>
                 {error ? "Try again" : "Download update"}
               </DialogButton>
             )}

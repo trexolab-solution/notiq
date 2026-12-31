@@ -846,7 +846,7 @@ try {
   const fb1 = await fieldBox("s-user");
   const emailLabel = await P('document.querySelector("label[for=s-user]").getBoundingClientRect().top');
   check("compact login: suggestion sits above the email label and leaves the password field clear",
-    sg1 && sg1.host && sg1.text === "Fill with Notiq" + sg1.host + "Alt+Shift+L" && Math.abs(sg1.top + sg1.height + 4 - emailLabel) <= 1 && Math.abs(sg1.left - fb1.left) <= 1 && sg1.count === 1,
+    sg1 && sg1.host && sg1.text === "Username + password" + sg1.host + "Alt+Shift+L" && Math.abs(sg1.top + sg1.height + 4 - emailLabel) <= 1 && Math.abs(sg1.left - fb1.left) <= 1 && sg1.count === 1,
     JSON.stringify({ sg1, fb1 }));
   check("suggestion uses menu/menuitem roles and shows no vault data", sg1 && sg1.role === "menu" && sg1.itemRole === "menuitem" && !/alice|@/.test(sg1.text));
   check("focus stays in the field while the suggestion shows", (await activeId()) === "s-user");

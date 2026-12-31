@@ -1,3 +1,4 @@
+import { recentCommands } from "../../lib/terminalHistory";
 import {
   useEffect, useLayoutEffect, useRef, useCallback, forwardRef, useImperativeHandle, useState,
 } from "react";
@@ -25,6 +26,7 @@ export interface InstanceHandle {
   fit():   void;
   focus(): void;
   /** Types a saved command: `run` enters every line; otherwise it is pasted at the prompt (bracketed when the shell asks). */
+  commands(): string[];
   send(command: string, run: boolean): void;
 }
 
@@ -99,7 +101,18 @@ export const TerminalInstance = forwardRef<InstanceHandle, Props>(
     useImperativeHandle(ref, () => ({
       fit()   { fitAddonRef.current?.fit();  },
       focus() { termRef.current?.focus();    },
+      commands() {
+        const b = termRef.current?.buffer.active;
+        if (!b || b.type !== "normal" || blockedNow() || wipedRef.current) return [];
+        const lines: string[] = [];
+        for (let i = Math.max(0,b.length-3000); i < b.baseY+b.cursorY; i++) {
+          const line = b.getLine(i);
+          if (line && !line.isWrapped && !b.getLine(i+1)?.isWrapped) lines.push(line.translateToString(true));
+        }
+        return recentCommands(lines);
+      },
       send(command, run) {
+        if (blockedNow() || wipedRef.current) return;
         const t = termRef.current;
         if (!t) return;
         if (run) invoke("terminal_write", { id: sessionId, data: snippetInput(command, true) }).catch(console.error);

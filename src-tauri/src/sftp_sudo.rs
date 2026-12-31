@@ -24,7 +24,7 @@ fn bootstrap(flags: &str) -> String {
 
 pub(super) struct Session {
     pub(super) window: String,
-    server: String,
+    pub(super) server: String,
     pending: Mutex<Option<Permit>>,
 }
 
@@ -56,7 +56,7 @@ impl Session {
         }
     }
 
-    fn allowed(&self, window: &str) -> bool {
+    pub(super) fn allowed(&self, window: &str) -> bool {
         window == self.window && (window == "main" || window.starts_with("remote-files-"))
     }
 

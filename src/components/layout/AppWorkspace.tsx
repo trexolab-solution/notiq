@@ -1,3 +1,4 @@
+import { WorkspaceRestore } from "./WorkspaceRestore";
 import { lazy, Suspense, useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 
@@ -69,6 +70,7 @@ export function AppWorkspace({
   }, []);
   return (
     <div className="app-body">
+      <WorkspaceRestore term={term}/>
       <Sidebar onNewWhiteboard={onNewWhiteboard} />
 
       <div className="app-content-column">

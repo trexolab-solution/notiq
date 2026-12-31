@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
+import { FileVersions, retention, retentionDays } from "./FileVersions";
+import { History, GitCompare, Replace, Search, AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, FileQuestion, RefreshCw, Save } from "lucide-react";
 import { DialogButton } from "../ui/Dialog";
 import { RowIconButton } from "../vault/ListEditor";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -63,6 +64,11 @@ const ownsArrows = (t: EventTarget | null) =>
 export function RemoteFileViewer({ session, path, name, onClose, onDownload, onSaved, locked = false, siblings, onNavigate }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [draft, setDraft] = useState("");
+  const [versions, showVersions] = useState<"history" | "compare" | null>(null);
+  const editor = useRef<import("monaco-editor").editor.IStandaloneCodeEditor | null>(null);
+  const [cursor, position] = useState({ lineNumber: 1, column: 1 });
+  const [bom, setBom] = useState(false);
+  useEffect(() => { showVersions(null); }, [locked, path]);
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [sudo, setSudo] = useState<SudoSaveOffer | null>(null);
@@ -123,6 +129,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
       }
       const text = decodeText(bytes);
       if (text === null) { setLoaded({ kind: "unsupported", why: "This is a binary file, so it can't be shown as text. Download it to open it." }); return; }
+      setBom(bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191);
       mtime.current = r.mtime;
       setChangedAt(null);
       setDraft(text); setSaved(text);
@@ -137,7 +144,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
 
   useEffect(() => {
     void load();
-    return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
+    return () => { seq.current++; if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
   }, [load]);
 
   // While a text file is open, notice when it changes on the server (someone else, a deploy, a log rotation): every
@@ -181,30 +188,32 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   // A new file takes the focus, so the keys keep working after a step (and the editor, if it opens, can take it from here).
   useEffect(() => { regionRef.current?.focus({ preventScroll: true }); }, [path]);
 
-  const save = useCallback(async (force = false, auth?: SudoSaveAuth) => {
-    if (loaded.kind !== "text" || saving || locked || (!!auth !== !!sudo)) return;
+  const save = useCallback(async (force = false, auth?: SudoSaveAuth, replacement?: string) => {
+    if ((replacement == null && !dirty) || loaded.kind !== "text" || saving || locked || (!!auth !== !!sudo)) return;
     const mine = seq.current;
+    const next = replacement ?? draft;
+    const wire = (bom ? "\uFEFF" : "") + next;
     setSaving(true);
     try {
       const updated = sudo && auth
-        ? await sftpWriteSudo(session, path, draft, saved, sudo.ticket, auth)
-        : await sftpWrite(session, path, draft, mtime.current, force, true);
+        ? await sftpWriteSudo(session, path, wire, saved, sudo.ticket, auth)
+        : await sftpWrite(session, path, wire, mtime.current, force, true, (bom ? "\uFEFF" : "") + saved, retention(), retentionDays());
       if (mine !== seq.current) return;
       mtime.current = updated;
       setChangedAt(null);
-      setSaved(draft);
+      setSaved(next);
       setJustSaved(true);
       onSaved();
     } catch (e) {
       if (mine !== seq.current) return;
       if (!auth && isSudoSaveOffer(e)) setSudo(e);
-      else if (sftpErrorMessage(e) === SFTP_CHANGED) setConfirm("overwrite");
+      else if (sftpErrorMessage(e) === SFTP_CHANGED) { setChangedAt(-1); setConfirm("overwrite"); }
       else toast.error(sftpErrorMessage(e));
     } finally {
       if (auth) setSudo(null);
       setSaving(false);
     }
-  }, [loaded.kind, saving, locked, sudo, session, path, draft, saved, onSaved]);
+  }, [dirty, bom, loaded.kind, saving, locked, sudo, session, path, draft, saved, onSaved]);
 
   const close = () => { if (dirty) { pendingNav.current = null; setConfirm("discard"); } else onClose(); };
   /** Step to the previous / next file (wrapping round), or jump to the first / last; unsaved edits are asked about first. */
@@ -217,7 +226,8 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (sudo) { e.stopPropagation(); return; }
+    if (versions || sudo) { e.stopPropagation(); return; }
+    if (confirm || saving) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
     else if (e.key === "Escape" && !confirm) { e.stopPropagation(); close(); }
     else if (!confirm && canNav && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -236,11 +246,11 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
     <div ref={regionRef} tabIndex={-1} role="region" aria-label={`Viewing ${name}`} onKeyDown={onKey}
          className="absolute inset-0 z-10 flex flex-col bg-[var(--color-bg)] outline-none">
       <div className="rf-gutter flex items-center gap-1 py-1.5 border-b border-[var(--color-border)]" role="toolbar" aria-label="File actions">
-        <RowIconButton label="Back" tooltip="Back to the folder (Esc)" icon={<ArrowLeft size={15} />} onClick={close} />
+        <RowIconButton label="Back" disabled={saving} tooltip="Back to the folder (Esc)" icon={<ArrowLeft size={15} />} onClick={close} />
         <span className="w-px h-5 mx-1.5 bg-[var(--color-border)]" aria-hidden />
         {canNav && <>
-          <RowIconButton label="Previous file" tooltip="Previous file (\u2190)" icon={<ChevronLeft size={15} />} onClick={() => go("prev")} />
-          <RowIconButton label="Next file" tooltip="Next file (\u2192)" icon={<ChevronRight size={15} />} onClick={() => go("next")} />
+          <RowIconButton label="Previous file" disabled={saving} tooltip="Previous file (\u2190)" icon={<ChevronLeft size={15} />} onClick={() => go("prev")} />
+          <RowIconButton label="Next file" disabled={saving} tooltip="Next file (\u2192)" icon={<ChevronRight size={15} />} onClick={() => go("next")} />
         </>}
         <span className="flex-1 min-w-0 truncate text-sm font-medium" title={name}>
           {name}
@@ -263,6 +273,17 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         )}
       </div>
 
+      {loaded.kind === "text" && <div className="rf-gutter flex items-center gap-1 py-1 border-b border-[var(--color-border)] text-xs text-[var(--color-text-muted)]">
+        {!previewing && <>
+          <RowIconButton label="Find" tooltip="Find (Ctrl+F)" icon={<Search size={14}/>} onClick={() => editor.current?.trigger("toolbar","actions.find",null)}/>
+          <RowIconButton label="Replace" tooltip="Replace (Ctrl+H)" icon={<Replace size={14}/>} onClick={() => editor.current?.trigger("toolbar","editor.action.startFindReplaceAction",null)}/>
+        </>}
+        <RowIconButton label="Compare with server" icon={<GitCompare size={15}/>} disabled={saving} onClick={() => showVersions("compare")}/>
+        <RowIconButton label="File history" icon={<History size={15}/>} disabled={saving} onClick={() => showVersions("history")}/>
+        <span className="ml-auto tabular-nums">{!previewing && <>Ln {cursor.lineNumber}, Col {cursor.column} · </>}UTF-8{bom && " BOM"} · {draft.includes("\r\n") ? "CRLF" : "LF"}</span>
+      </div>}
+      {versions && !locked && <FileVersions session={session} path={path} light={light} draft={draft} compare={versions === "compare"} onClose={() => showVersions(null)}
+        onRestore={text => { showVersions(null); const next = text.replace(/^\uFEFF/, ""); setDraft(next); setJustSaved(false); void save(false, undefined, next); }}/>}
       {changedAt !== null && loaded.kind === "text" && (
         <div role="alert" data-changed-banner=""
              className={`flex flex-wrap items-center gap-2 px-3 py-2 text-[13px] border-b ${dirty
@@ -293,8 +314,13 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         {loaded.kind === "text" && !previewing && (
           <Suspense fallback={<p className="absolute inset-0 grid place-items-center text-sm text-[var(--color-text-muted)]">Loading the editor…</p>}>
             <Editor value={draft} language={getLanguageFromPath(name)} theme={light ? "vs" : "vs-dark"}
+                    onMount={instance => {
+                      editor.current = instance;
+                      position(instance.getPosition() ?? { lineNumber: 1, column: 1 });
+                      instance.onDidChangeCursorPosition(e => position(e.position));
+                    }}
                     onChange={(v) => { setDraft(v ?? ""); setJustSaved(false); }}
-                    options={{ minimap: { enabled: false }, fontSize: prefs.editorFontSize, wordWrap: prefs.editorWrap ? "on" : "off", scrollBeyondLastLine: false, automaticLayout: true }} />
+                    options={{ readOnly: saving || locked, minimap: { enabled: false }, fontSize: prefs.editorFontSize, wordWrap: prefs.editorWrap ? "on" : "off", scrollBeyondLastLine: false, automaticLayout: true }} />
           </Suspense>
         )}
         {loaded.kind === "unsupported" && (
@@ -319,6 +345,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
       )}
       {confirm === "overwrite" && !locked && (
         <ConfirmDialog title="This file changed on the server" message={`\u201c${name}\u201d was modified on the server after you opened it. If you save now, those newer changes are overwritten by your version.`}
+                       discardLabel="Compare" onDiscard={() => { setConfirm(null); showVersions("compare"); }}
                        confirmLabel="Overwrite" cancelLabel="Cancel" danger
                        onConfirm={() => { setConfirm(null); void save(true); }} onCancel={() => setConfirm(null)} />
       )}

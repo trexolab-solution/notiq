@@ -1,3 +1,5 @@
+import { rememberWorkspace, setRemember } from "../../../lib/workspaceRestore";
+import { useVaultStore } from "../../../store/vaultStore";
 import React, { useEffect, useState } from "react";
 import { SettingRow } from "../SettingRow";
 import { SettingsGroup } from "../SettingsGroup";
@@ -43,6 +45,7 @@ export const GeneralSection = React.memo(function GeneralSection() {
     : editor.md ? ".md files open with Notiq, .txt files don't."
     : "Another app opens .txt and .md files. Windows asks you to make the choice.";
 
+  const [remember, setRestore] = useState(rememberWorkspace);
   const handleAutostartToggle = async (next: boolean) => {
     if (busy) return;
     if (import.meta.env.DEV) { toast.info("A development build doesn't change what starts with Windows"); return; }
@@ -63,6 +66,11 @@ export const GeneralSection = React.memo(function GeneralSection() {
   return (
     <div className="settings-section-body">
       <SettingsGroup id="general.startup" title="Startup">
+        <SettingRow {...m("general.startup.workspace")}>
+          <Toggle value={remember} aria-label="Restore workspace after unlock" onChange={async v => {
+            if (await useVaultStore.getState().ensureUnlocked()) { setRemember(v); setRestore(v); }
+          }}/>
+        </SettingRow>
         {/* Notiq turns this on at first run, so "off" counts as modified. Not known until read, nor in a dev build. */}
         <SettingRow {...m("general.startup.launch")} modified={loaded && !autostart && !import.meta.env.DEV} onReset={() => handleAutostartToggle(true)}>
           <Toggle value={autostart} onChange={handleAutostartToggle} aria-label="Launch at sign-in" />

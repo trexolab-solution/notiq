@@ -32,3 +32,4 @@ loader.config({ monaco });
 
 // Lazy editor entry point. Module evaluation finishes before React mounts it.
 export { default } from "@monaco-editor/react";
+export { DiffEditor } from "@monaco-editor/react";

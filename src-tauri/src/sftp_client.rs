@@ -188,6 +188,7 @@ fn explain(notes: &str, err: String) -> String {
 pub struct Sftp {
     #[cfg(desktop)]
     protected: sudo_save::Session,
+    edits: tokio::sync::Mutex<()>,
     sftp: SftpSession,
     _conn: Conn,
     _jump: Option<Conn>,
@@ -406,6 +407,7 @@ pub async fn open_approved(c: Connect, known: KnownHosts, approved: Option<Unkno
     Ok(Sftp {
         #[cfg(desktop)]
         protected: sudo_save::Session::new(&c),
+        edits: tokio::sync::Mutex::new(()),
         sftp, _conn: conn, _jump: jump,
     })
 }
@@ -720,31 +722,65 @@ impl Sftp {
         Ok(Content { data, mtime: meta.mtime })
     }
 
-    /// Replaces a file's contents in place (so its owner and permissions stay). With `expect` (the modified time
-    /// the file had when it was opened) and no `force`, a file changed since then is refused with [`CHANGED`].
-    /// Returns the file's new modified time.
-    async fn write_file(&self, remote: &str, data: &[u8], expect: Option<u32>, force: bool) -> Result<Option<u32>, WriteFailure> {
-        if !force {
-            if let Some(want) = expect {
-                let now = self.sftp.metadata(remote).await.map_err(nice)?.mtime;
-                if now != Some(want) { return Err(WriteFailure::Other(CHANGED.into())); }
-            }
-        }
-        let mut dst = self.sftp.open_with_flags(remote, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await.map_err(|e| {
-            // Only an explicit refusal to OPEN is eligible. Never retry a partially completed write as root.
-            match e {
-                russh_sftp::client::error::Error::Status(s) if s.status_code == russh_sftp::protocol::StatusCode::PermissionDenied =>
-                    WriteFailure::OpenDenied,
-                other => WriteFailure::Other(nice(other)),
-            }
+    /// Stage beside the destination. Never unlink or truncate it on a failed transfer.
+    async fn write_file(&self, remote: &str, data: &[u8], expect: Option<u32>, force: bool, baseline: &[u8]) -> Result<Option<u32>, WriteFailure> {
+        let meta = self.sftp.symlink_metadata(remote).await.map_err(nice)?;
+        if !force && expect.is_some() && meta.mtime != expect { return Err(CHANGED.to_string().into()); }
+        let mode = meta.permissions.ok_or_else(|| "Unknown file permissions.".to_string())? & 0o7777;
+        if !meta.is_regular() || mode & 0o7000 != 0 {return Err("Open the regular file directly. Links and special modes cannot be safely replaced.".to_string().into());}
+        // Probe write access without truncating. Never bypass a read-only file via directory permissions.
+        let mut probe = self.sftp.open_with_flags(remote, OpenFlags::WRITE).await.map_err(|e| match e {
+            russh_sftp::client::error::Error::Status(s) if s.status_code == russh_sftp::protocol::StatusCode::PermissionDenied => WriteFailure::OpenDenied,
+            other => WriteFailure::Other(nice(other)),
         })?;
-        let r: Result<(), String> = async {
-            dst.write_all(data).await.map_err(|e| format!("The save stopped: {e}"))?;
-            dst.flush().await.map_err(|e| format!("The save stopped: {e}"))
+        probe.shutdown().await.map_err(nice)?;
+        let parent = remote.rsplit_once('/').ok_or_else(||"Expected an absolute path.".to_string())?.0;
+        let tmp = format!("{parent}/.notiq-{:032x}", rand::random::<u128>());
+        let mut attrs = FileAttributes::empty();
+        attrs.permissions = Some(0o600);
+        let mut out = self.sftp.open_with_flags_and_attributes(tmp.as_str(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,attrs).await.map_err(nice)?;
+        let result: Result<_,String> = async {
+            out.write_all(data).await.map_err(nice)?;
+            out.flush().await.map_err(nice)?;
+            out.sync_all().await.map_err(nice)?;
+            let matches = |m:&FileAttributes| m.is_regular() && (m.uid,m.gid,m.permissions.map(|p|p&0o7777)) == (meta.uid,meta.gid,Some(mode));
+            if !matches(&self.sftp.symlink_metadata(tmp.as_str()).await.map_err(nice)?) {
+                let mut attrs=FileAttributes::empty();
+                attrs.permissions=Some(mode);
+                // Never chmod by path: a concurrent directory change must not redirect this operation.
+                out.set_metadata(attrs).await.map_err(nice)?;
+                if !matches(&self.sftp.symlink_metadata(tmp.as_str()).await.map_err(nice)?) {return Err("Unable to preserve file ownership or permissions.".into());}
+            }
+            out.shutdown().await.map_err(nice)?;
+            let staged = self.read_file(&tmp, 2*1024*1024).await?;
+            if staged.data != data {return Err("Upload verification failed.".into());}
+            let now=self.read_file(remote,2*1024*1024).await?;
+            if now.data != baseline || now.mtime != meta.mtime || !matches(&self.sftp.symlink_metadata(remote).await.map_err(nice)?) {return Err(CHANGED.into());}
+            self.replace_verified(&tmp,remote).await?;
+            Ok(staged.mtime)
         }.await;
-        let _ = dst.shutdown().await;
-        r?;
-        Ok(self.sftp.metadata(remote).await.map_err(nice)?.mtime)
+        if result.is_err(){drop(out);let _=self.sftp.remove_file(tmp).await;}
+        result.map_err(Into::into)
+    }
+
+    async fn replace_verified(&self, from:&str, to:&str) -> Result<(),String> {
+        use russh_sftp::{client::RawSftpSession,protocol::{Packet,StatusCode}};
+        // SFTP v3 rename usually refuses existing destinations. Use OpenSSH's atomic extension when available.
+        const EXT:&str="posix-rename@openssh.com";
+        let ch=self._conn.channel_open_session().await.map_err(nice)?;
+        ch.request_subsystem(true,"sftp").await.map_err(nice)?;
+        let raw=RawSftpSession::new(ch.into_stream());
+        let version=raw.init().await.map_err(nice)?;
+        if version.extensions.contains_key(EXT) {
+            let mut payload=Vec::new();
+            for s in [from,to] {payload.extend_from_slice(&(s.len() as u32).to_be_bytes());payload.extend_from_slice(s.as_bytes());}
+            match raw.extended(EXT,payload).await.map_err(nice)? {
+                Packet::Status(status) if status.status_code==StatusCode::Ok=>Ok(()),
+                _=>Err("The server refused atomic replacement.".into())
+            }
+        } else {
+            self.sftp.rename(from,to).await.map_err(|_|"This server does not allow safe replacement. Download your changes or save a copy.".to_string())
+        }
     }
 
     /// Whether `path` is a folder (links are followed).
@@ -1179,12 +1215,34 @@ mod commands {
         Ok(FileData { data: base64::engine::general_purpose::STANDARD.encode(&c.data), mtime: c.mtime })
     }
 
+    #[tauri::command]
+    pub async fn sftp_history(id:u32,path:String,keep:Option<usize>,days:Option<u32>,app:AppHandle,window:tauri::WebviewWindow,
+        state:State<'_,SftpState>,vault:State<'_,crate::vault::VaultState>) -> Result<Vec<crate::private_store::Revision>,String> {
+        let session=state.session(id)?;
+        if !session.protected.allowed(window.label()){return Err("Session unavailable.".into());}
+        crate::private_store::history(&app,&vault,&session.protected.server,&path,keep,days,None)
+    }
+
     /// Saves text the viewer edited; `expect` is the modified time it was opened with (see `Sftp::write_file`).
     #[tauri::command]
-    pub async fn sftp_write(id: u32, path: String, text: String, expect: Option<u32>, force: bool, offer_sudo: Option<bool>,
+    pub async fn sftp_write(id: u32, path: String, text: String, expect: Option<u32>, force: bool, offer_sudo: Option<bool>, original:Option<String>, keep:Option<usize>, days:Option<u32>, app:AppHandle,vault:State<'_,crate::vault::VaultState>,
                             window: tauri::WebviewWindow, state: State<'_, SftpState>) -> Result<Option<u32>, serde_json::Value> {
         let session = state.session(id)?;
-        match session.write_file(&path, text.as_bytes(), expect, force).await {
+        let _edit=session.edits.lock().await;
+        if !vault.is_unlocked() || !session.protected.allowed(window.label()) || !state.session(id).is_ok_and(|s|Arc::ptr_eq(&s,&session)){return Err("Unlock the vault and reconnect before saving.".into());}
+        if offer_sudo != Some(true) && original.is_none() && text.is_empty() && expect.is_none() {
+            let mut file=session.sftp.open_with_flags(path.as_str(), OpenFlags::WRITE|OpenFlags::CREATE|OpenFlags::EXCLUDE).await.map_err(nice)?;
+            file.shutdown().await.map_err(nice)?;
+            return Ok(None);
+        }
+        if text.len()>2*1024*1024 || text.contains('\0') {return Err("Invalid edit or file exceeds 2 MiB.".into());}
+        let old=session.read_file(&path,2*1024*1024).await?;
+        use sha2::{Digest,Sha256};
+        if !force && (original.as_deref().map(Sha256::digest)!=Some(Sha256::digest(&old.data)) || (expect.is_some() && expect!=old.mtime)){return Err(CHANGED.into());}
+        if let Some(n)=keep.filter(|n|*n>0){
+            crate::private_store::history(&app,&vault,&session.protected.server,&path,Some(n),days,Some(&old.data))?;
+        }
+        match session.write_file(&path, text.as_bytes(), expect, force, &old.data).await {
             Err(WriteFailure::OpenDenied) if offer_sudo == Some(true) => {
                 Err(session.offer_sudo(window.label(), &path, &text, expect, force).await?)
             }
@@ -1200,6 +1258,7 @@ mod commands {
         vault: State<'_, crate::vault::VaultState>, state: State<'_, SftpState>) -> Result<Option<u32>, String> {
         let password = zeroize::Zeroizing::new(password);
         let session = state.session(id)?;
+        let _edit=session.edits.lock().await;
         let permit = session.protected.take(window.label(), &ticket, &path, &text)?;
         permit.check_original(&original)?;
         crate::ssh_terminal::sudo::prove(&app, &vault, master, Some(hello)).await?;
@@ -1343,7 +1402,28 @@ mod tests {
         type Error = StatusCode;
         fn unimplemented(&self) -> Self::Error { StatusCode::OpUnsupported }
 
-        async fn init(&mut self, _v: u32, _e: HashMap<String, String>) -> Result<Version, Self::Error> { Ok(Version::new()) }
+        async fn init(&mut self, _v: u32, _e: HashMap<String, String>) -> Result<Version, Self::Error> {
+            let mut v=Version::new();
+            v.extensions.insert("posix-rename@openssh.com".into(),"1".into());
+            Ok(v)
+        }
+
+        async fn extended(&mut self,id:u32,request:String,data:Vec<u8>)->Result<russh_sftp::protocol::Packet,Self::Error>{
+            if request!="posix-rename@openssh.com" {return Err(StatusCode::OpUnsupported);}
+            let mut bytes=data.as_slice();
+            let mut read_path=|| {
+                let len=u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+                let path=String::from_utf8(bytes[4..4+len].to_vec()).unwrap();
+                bytes=&bytes[4+len..];
+                path
+            };
+            let from=read_path();
+            let to=read_path();
+            assert!(bytes.is_empty());
+            if to=="/refuse.txt" {return Err(StatusCode::Failure);}
+            std::fs::rename(self.path(&from),self.path(&to)).map_err(io_status)?;
+            Ok(russh_sftp::protocol::Packet::Status(ok(id)))
+        }
 
         async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
             let p = if path == "." || path.is_empty() { "/".to_string() } else { format!("/{}", path.trim_matches('/')) };
@@ -1596,20 +1676,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saves_an_edit_in_place_and_notices_a_change_made_elsewhere() {
+    async fn refused_replacement_keeps_original_and_removes_staging_file(){
+        let f=start(true).await;
+        let file=f.root.join("refuse.txt");
+        std::fs::write(&file,"original").unwrap();
+        let s=session(&f).await;
+        assert!(s.write_file("/refuse.txt", b"new",None,false,b"original").await.is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(),"original");
+        assert_eq!(std::fs::read_dir(&f.root).unwrap().count(),1);
+    }
+
+    #[tokio::test]
+    async fn stages_an_edit_and_notices_a_change_made_elsewhere() {
         let f = start(true).await;
         let file = f.root.join("conf.txt");
         std::fs::write(&file, "one two three").unwrap();
         let s = session(&f).await;
         let opened = s.read_file("/conf.txt", 1000).await.unwrap();
         // A shorter text replaces the longer one completely.
-        s.write_file("/conf.txt", b"new", opened.mtime, false).await.unwrap();
+        s.write_file("/conf.txt", b"new", opened.mtime, false, &opened.data).await.unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(s.write_file("/conf.txt", b"mine", None, false, b"old").await.unwrap_err(), WriteFailure::Other(CHANGED.into()));
+        assert_eq!(std::fs::read_dir(&f.root).unwrap().count(), 1);
         // The file was changed behind the editor's back: refused, unless forced.
         let stale = Some(opened.mtime.unwrap_or(0).wrapping_sub(100));
-        assert_eq!(s.write_file("/conf.txt", b"mine", stale, false).await.unwrap_err(), WriteFailure::Other(CHANGED.into()));
+        assert_eq!(s.write_file("/conf.txt", b"mine", stale, false,b"new").await.unwrap_err(), WriteFailure::Other(CHANGED.into()));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
-        s.write_file("/conf.txt", b"mine", stale, true).await.unwrap();
+        s.write_file("/conf.txt", b"mine", stale, true,b"new").await.unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
     }
 
@@ -1623,7 +1716,7 @@ mod tests {
         s.protected.window = "main".into();
         let draft = "sample-draft";
         let mtime = s.read_file(path, 100).await.unwrap().mtime;
-        assert_eq!(s.write_file(path, draft.as_bytes(), mtime, false).await, Err(WriteFailure::OpenDenied));
+        assert_eq!(s.write_file(path, draft.as_bytes(), mtime, false,b"original").await, Err(WriteFailure::OpenDenied));
         for password in ["", "sample-password", "wrong--password"] {
             let offer = s.offer_sudo("main", path, draft, mtime, false).await.unwrap();
             let permit = s.protected.take("main", offer["ticket"].as_str().unwrap(), path, draft).unwrap();

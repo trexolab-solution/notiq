@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Archive, Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { formatBytes } from "../../lib/vaultBackup";
 import { percent } from "../../lib/sftp";
@@ -82,27 +82,26 @@ function Ring({ pct, onCancel, label }: { pct: number; onCancel: () => void; lab
  * "3 uploads complete"), one row per file with a progress ring, collapse, and close once nothing is running. A card of
  * only successful transfers closes by itself after a few seconds.
  */
-export function RemoteTransfers({ items, onCancel, onClear }: { items: Transfer[]; onCancel: (id: number) => void; onClear: () => void }) {
+export function RemoteTransfers({ items, onCancel, onClear, reveal }: { reveal?:number; items: Transfer[]; onCancel: (id: number) => void; onClear: () => void }) {
   const [collapsed, setCollapsed] = useState(false);
   const [hover, setHover] = useState(false);
   const { text, busy, failed } = summarize(items);
   const allGood = !busy && failed === 0 && items.length > 0;
 
-  const clear = useRef(onClear);
-  clear.current = onClear;
-  useEffect(() => {
-    if (!allGood || hover) return;
-    const t = setTimeout(() => clear.current(), AUTO_CLOSE_MS);
-    return () => clearTimeout(t);
-  }, [allGood, hover, items]);
+  const [hidden,hide]=useState(false);
+  const [pinned,pin]=useState(false);
+  useEffect(()=>{ if(reveal){ hide(false); pin(true); setCollapsed(false); } },[reveal]);
+  useEffect(()=>{
+    if (busy) {hide(false); setCollapsed(false); return;}
+    if (!allGood || hover || pinned) return;
+    const t=setTimeout(()=>hide(true),AUTO_CLOSE_MS);
+    return ()=>clearTimeout(t);
+  },[busy,allGood,hover,pinned,items]);
 
-  // A new batch opens the card again.
-  useEffect(() => { if (busy) setCollapsed(false); }, [busy, items.length]);
-
-  if (items.length === 0) return null;
+  if (hidden || items.length === 0) return null;
 
   const running = items.filter((t) => t.state === "running");
-  const overall = running.length ? Math.round(running.reduce((n, t) => n + percent(t.done, t.total), 0) / running.length) : 100;
+  const overall = running.length ? Math.round(percent(running.reduce((n,t)=>n+t.done,0),running.reduce((n,t)=>n+t.total,0))) : 100;
 
   return (
     <div className="absolute bottom-9 right-[var(--rf-gutter)] z-20 w-80 max-w-[calc(100%-var(--rf-gutter)*2)] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-xl overflow-hidden"
@@ -120,7 +119,7 @@ export function RemoteTransfers({ items, onCancel, onClear }: { items: Transfer[
           {collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
         {!busy && (
-          <button type="button" aria-label="Close" onClick={onClear}
+          <button type="button" aria-label="Close" onClick={()=>{hide(true);pin(false);}}
                   className="grid place-items-center w-7 h-7 rounded cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg)]">
             <X size={15} />
           </button>
@@ -131,6 +130,10 @@ export function RemoteTransfers({ items, onCancel, onClear }: { items: Transfer[
           <div className="h-full bg-[var(--color-primary)] transition-[width] duration-150" style={{ width: `${overall}%` }} />
         </div>
       )}
+      {!collapsed && <div className="flex items-center justify-between px-3 py-2 text-xs text-[var(--color-text-muted)]">
+        <span>{items.filter(t=>t.state==="done").length} complete · {failed} failed</span>
+        <button type="button" className="text-[var(--color-primary)]" disabled={running.length===items.length} onClick={()=>{pin(false);onClear();}}>Clear finished</button>
+      </div>}
       {!collapsed && (
         <ul className="max-h-56 overflow-y-auto py-1">
           {items.map((t) => (

@@ -814,7 +814,13 @@
     const mark = el("span", "nq-smark");
     mark.appendChild(svg("", KEY));
     btn.appendChild(mark);
-    const label = el("span", "nq-slabel", "Fill with Notiq");
+    const fields = inputsIn(field.form || scopeOf(field)).filter(usable);
+    const preview = codeFields.has(field) ? "2FA code" : fields.some(isPassword)
+      ? (fields.some(i => !isPassword(i) && isInput(i) && ["text","email","tel"].includes(i.type)) ? "Username + password" : "Password")
+      : "Username";
+    const label = el("span", "nq-slabel", preview);
+    btn.title = "Fill with Notiq · " + preview + " · " + location.host;
+    btn.setAttribute("aria-label", btn.title);
     label.appendChild(el("span", "nq-shost", location.host));
     btn.appendChild(label);
     btn.appendChild(el("span", "nq-kbd", "Alt+Shift+L"));
@@ -1284,6 +1290,7 @@
   // pick(choice) runs the follow-up request for the chosen login.
   function openChooser(field, list, pick) {
     openMenu(field, "Choose a login", (node) => {
+      node.appendChild(el("div", "nq-mstatus", "Matches for " + location.host));
       for (const c of list) {
         node.appendChild(menuItem(c.title || c.username || "Login", c.title ? c.username || "no username" : "",
           () => { closeMenu(false); pick(c); }));

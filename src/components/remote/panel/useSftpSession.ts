@@ -1,3 +1,4 @@
+import { resumeFile } from "../../../lib/workspaceRestore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "../../../lib/toast";
 import type { SshTarget } from "../../../lib/sshConnect";
@@ -63,7 +64,7 @@ export function useSftpSession(target: SshTarget, active: boolean) {
       setPhase("ready");
       setNav({ back: [], fwd: [] });
       void sftpTrashList(session).then((l) => { if (session === sid.current) setTrashCount(l.length); }).catch(() => { toast.warning("Couldn't check the trash. Try again.", { id: "sftp-trash-failed" }); });
-      await load(o.home, session);
+      await load(resumeFile(targetRef.current)?.dir ?? o.home, session);
     } catch (e) {
       if (session !== sid.current) return;
       setFailure(sftpErrorMessage(e)); setPhase("failed");

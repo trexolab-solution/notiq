@@ -16,6 +16,9 @@ if (!version || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
   process.exit(1);
 }
 
+import { checkHighlights } from "./check-highlights.mjs";
+checkHighlights(version);
+
 /** Replace in a file via regex; fail loudly if the pattern isn't found. */
 function patch(relPath, pattern, replacement, label) {
   const file = join(root, relPath);

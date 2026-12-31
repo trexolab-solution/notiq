@@ -154,8 +154,8 @@ export const sftpTrashEmpty = (id: number) => invoke<void>("sftp_trash_empty", {
 export interface RemoteFileData { data: string; mtime: number | null }
 export const sftpRead = (id: number, path: string, limit: number) => invoke<RemoteFileData>("sftp_read", { id, path, limit });
 /** Saves `text` over the file; `expect` is the modified time it was opened with, `force` overwrites a file changed since. */
-export const sftpWrite = (id: number, path: string, text: string, expect: number | null, force: boolean, offerSudo = false) =>
-  invoke<number | null>("sftp_write", { id, path, text, expect, force, ...(offerSudo ? { offerSudo } : {}) });
+export const sftpWrite = (id: number, path: string, text: string, expect: number | null, force: boolean, offerSudo = false, original?: string, keep?: number, days?: number) =>
+  invoke<number | null>("sftp_write", { id, path, text, expect, force, ...(offerSudo ? { offerSudo, original, keep, days } : {}) });
 
 export interface SudoSaveOffer { kind: "sudo-required"; ticket: string; server: string }
 export function isSudoSaveOffer(e: unknown): e is SudoSaveOffer {
@@ -294,3 +294,7 @@ export function decodeText(bytes: Uint8Array): string | null {
   if (bytes.includes(0)) return null;
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return null; }
 }
+
+export type RemoteRevision = { at: number; text: string };
+export const remoteHistory = (id: number, path: string, keep?: number, days?: number) =>
+  invoke<RemoteRevision[]>("sftp_history", { id, path, keep, days });
