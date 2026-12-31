@@ -174,7 +174,10 @@ describe("share items stepper", () => {
     expect(button("Next")!.disabled).toBe(false); // the suggested time is ahead
     // Pick another day from the calendar.
     await act(async () => { field.click(); });
-    const free = Array.from(document.querySelectorAll("button[data-day]")).filter((d) => !(d as HTMLButtonElement).disabled && d.getAttribute("aria-pressed") === "false").at(-1) as HTMLButtonElement; // the furthest day: always ahead
+    // At month end the suggested day can be the only selectable day left.
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[aria-label="Next month"]')!.click(); });
+    const free = document.querySelector<HTMLButtonElement>('button[data-day]:not(:disabled)[aria-pressed="false"]')!;
+    expect(free).toBeTruthy();
     await act(async () => { free.click(); });
     await act(async () => { (Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Done") as HTMLElement).click(); });
     await next();
