@@ -108,6 +108,7 @@ You need [Node.js](https://nodejs.org/) 18+, [Bun](https://bun.sh/), [Rust](http
 ```bash
 git clone https://github.com/trexolab-solution/notiq.git
 cd notiq
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl  # bundled Linux file saver
 bun install
 bun run tauri dev      # run it
 bun run tauri build    # make an installer

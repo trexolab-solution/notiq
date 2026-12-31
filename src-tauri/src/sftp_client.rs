@@ -28,6 +28,10 @@ use crate::ssh_client::{establish, unattended, Conn, Connect, KnownHosts, Sink, 
 #[path = "sftp_zip.rs"]
 mod zip_download;
 
+#[cfg(desktop)]
+#[path = "sftp_sudo.rs"]
+mod sudo_save;
+
 const CHUNK: usize = 128 * 1024;
 /// Deepest folder `remove` will walk into (a symlink loop can't make it run forever; links aren't followed anyway).
 const MAX_DEPTH: u32 = 64;
@@ -182,9 +186,21 @@ fn explain(notes: &str, err: String) -> String {
 
 /// One open SFTP session. Dropping it closes the connection.
 pub struct Sftp {
+    #[cfg(desktop)]
+    protected: sudo_save::Session,
     sftp: SftpSession,
     _conn: Conn,
     _jump: Option<Conn>,
+}
+
+#[derive(Debug, PartialEq)]
+enum WriteFailure {
+    OpenDenied,
+    Other(String),
+}
+
+impl From<String> for WriteFailure {
+    fn from(reason: String) -> Self { Self::Other(reason) }
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -387,7 +403,11 @@ pub async fn open_approved(c: Connect, known: KnownHosts, approved: Option<Unkno
     let ch = conn.channel_open_session().await.map_err(|e| format!("Couldn't open a session: {e}"))?;
     ch.request_subsystem(true, "sftp").await.map_err(|_| "SFTP isn't enabled on this server, so the file manager can't open it.".to_string())?;
     let sftp = SftpSession::new(ch.into_stream()).await.map_err(|e| format!("The server's SFTP service didn't start: {}", nice(e)))?;
-    Ok(Sftp { sftp, _conn: conn, _jump: jump })
+    Ok(Sftp {
+        #[cfg(desktop)]
+        protected: sudo_save::Session::new(&c),
+        sftp, _conn: conn, _jump: jump,
+    })
 }
 
 impl Sftp {
@@ -703,14 +723,21 @@ impl Sftp {
     /// Replaces a file's contents in place (so its owner and permissions stay). With `expect` (the modified time
     /// the file had when it was opened) and no `force`, a file changed since then is refused with [`CHANGED`].
     /// Returns the file's new modified time.
-    pub async fn write_file(&self, remote: &str, data: &[u8], expect: Option<u32>, force: bool) -> Result<Option<u32>, String> {
+    async fn write_file(&self, remote: &str, data: &[u8], expect: Option<u32>, force: bool) -> Result<Option<u32>, WriteFailure> {
         if !force {
             if let Some(want) = expect {
                 let now = self.sftp.metadata(remote).await.map_err(nice)?.mtime;
-                if now != Some(want) { return Err(CHANGED.into()); }
+                if now != Some(want) { return Err(WriteFailure::Other(CHANGED.into())); }
             }
         }
-        let mut dst = self.sftp.open_with_flags(remote, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await.map_err(nice)?;
+        let mut dst = self.sftp.open_with_flags(remote, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await.map_err(|e| {
+            // Only an explicit refusal to OPEN is eligible. Never retry a partially completed write as root.
+            match e {
+                russh_sftp::client::error::Error::Status(s) if s.status_code == russh_sftp::protocol::StatusCode::PermissionDenied =>
+                    WriteFailure::OpenDenied,
+                other => WriteFailure::Other(nice(other)),
+            }
+        })?;
         let r: Result<(), String> = async {
             dst.write_all(data).await.map_err(|e| format!("The save stopped: {e}"))?;
             dst.flush().await.map_err(|e| format!("The save stopped: {e}"))
@@ -1010,14 +1037,16 @@ mod commands {
     pub struct FileData { data: String, mtime: Option<u32> }
 
     #[tauri::command]
-    pub async fn sftp_open(id: u32, path: String, auth: String, trust: Option<UnknownHost>, app: AppHandle,
+    pub async fn sftp_open(id: u32, path: String, auth: String, trust: Option<UnknownHost>, app: AppHandle, window: tauri::WebviewWindow,
                            state: State<'_, SftpState>, vault: State<'_, crate::vault::VaultState>) -> Result<Opened, String> {
         let began = state.ended.load(std::sync::atomic::Ordering::SeqCst);
         let session = crate::ssh_connect::load_session(&vault, &path, crate::ssh_connect::Auth::parse(&auth)?)?;
         let title = session.title.clone();
         let connect = Connect::from_session(session)?;
         let known = KnownHosts::new(app.path().app_data_dir().map_err(|e| e.to_string())?.join("ssh_known_hosts.json"));
-        let sftp = Arc::new(open_approved(connect, known, trust).await?);
+        let mut sftp = open_approved(connect, known, trust).await?;
+        sftp.protected.window = window.label().to_owned();
+        let sftp = Arc::new(sftp);
         let home = sftp.home().await?;
         {
             let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
@@ -1152,9 +1181,31 @@ mod commands {
 
     /// Saves text the viewer edited; `expect` is the modified time it was opened with (see `Sftp::write_file`).
     #[tauri::command]
-    pub async fn sftp_write(id: u32, path: String, text: String, expect: Option<u32>, force: bool,
-                            state: State<'_, SftpState>) -> Result<Option<u32>, String> {
-        state.session(id)?.write_file(&path, text.as_bytes(), expect, force).await
+    pub async fn sftp_write(id: u32, path: String, text: String, expect: Option<u32>, force: bool, offer_sudo: Option<bool>,
+                            window: tauri::WebviewWindow, state: State<'_, SftpState>) -> Result<Option<u32>, serde_json::Value> {
+        let session = state.session(id)?;
+        match session.write_file(&path, text.as_bytes(), expect, force).await {
+            Err(WriteFailure::OpenDenied) if offer_sudo == Some(true) => {
+                Err(session.offer_sudo(window.label(), &path, &text, expect, force).await?)
+            }
+            Err(WriteFailure::OpenDenied) => Err("Permission denied.".into()),
+            Err(WriteFailure::Other(message)) => Err(message.into()),
+            Ok(time) => Ok(time),
+        }
+    }
+
+    #[tauri::command]
+    pub async fn sftp_write_sudo(id: u32, path: String, ticket: String, text: String, original: String, password: String,
+        master: Option<String>, hello: bool, window: tauri::WebviewWindow, app: AppHandle,
+        vault: State<'_, crate::vault::VaultState>, state: State<'_, SftpState>) -> Result<Option<u32>, String> {
+        let password = zeroize::Zeroizing::new(password);
+        let session = state.session(id)?;
+        let permit = session.protected.take(window.label(), &ticket, &path, &text)?;
+        permit.check_original(&original)?;
+        crate::ssh_terminal::sudo::prove(&app, &vault, master, Some(hello)).await?;
+        let current = || vault.is_unlocked() && state.session(id).is_ok_and(|s| Arc::ptr_eq(&s, &session));
+        if !current() { return Err("Unlock the vault and reconnect before saving.".into()); }
+        session.save_protected(permit, text.as_bytes(), &password, current).await.map(Some)
     }
 
     /// Stops a running transfer; the transfer's own command then returns `cancelled`.
@@ -1324,6 +1375,9 @@ mod tests {
         async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> { self.stat(id, path).await }
 
         async fn open(&mut self, id: u32, filename: String, pflags: OpenFlags, _a: FileAttributes) -> Result<Handle, Self::Error> {
+            if filename == "/protected.conf" && pflags.contains(OpenFlags::WRITE) {
+                return Err(StatusCode::PermissionDenied);
+            }
             let f = std::fs::OpenOptions::from(pflags).open(self.path(&filename)).map_err(io_status)?;
             Ok(Handle { id, handle: self.handle(Open::File(f)) })
         }
@@ -1380,6 +1434,46 @@ mod tests {
         async fn channel_open_session(&mut self, c: Channel<Msg>, reply: server::ChannelOpenHandle, _s: &mut Session) -> Result<(), Self::Error> {
             self.chans.lock().unwrap().insert(c.id(), c);
             reply.accept().await;
+            Ok(())
+        }
+
+        #[cfg(desktop)]
+        async fn exec_request(&mut self, id: ChannelId, command: &[u8], session: &mut Session) -> Result<(), Self::Error> {
+            let cmd = String::from_utf8_lossy(command);
+            assert!(cmd.starts_with("/usr/bin/sudo -k "));
+            assert!(!cmd.contains("sample-password") && !cmd.contains("sample-draft") && !cmd.contains("protected.conf"));
+            let ask = cmd.contains("-S -p");
+            let mut ch = self.chans.lock().unwrap().remove(&id).unwrap();
+            session.channel_success(id)?;
+            tokio::spawn(async move {
+                if ask {
+                    ch.extended_data(1, &b"NOTIQ_SUDO_"[..]).await.unwrap();
+                    ch.extended_data(1, &b"PASSWORD:"[..]).await.unwrap();
+                    let mut line = [0; 16];
+                    ch.make_reader().read_exact(&mut line).await.unwrap();
+                    if &line != b"sample-password\n" {
+                        ch.extended_data(1, &b"NOTIQ_SUDO_PASSWORD:"[..]).await.unwrap();
+                        return;
+                    }
+                }
+                ch.data(&b"NOTIQ_HELPER x86_64\n"[..]).await.unwrap();
+                let expected = include_bytes!(concat!(env!("OUT_DIR"), "/file-save/x86_64-unknown-linux-musl/release/notiq-file-save"));
+                let mut binary = vec![0; expected.len()];
+                ch.make_reader().read_exact(&mut binary).await.unwrap();
+                assert!(binary == expected.as_slice());
+                ch.data(&b"NOTIQ_READY\n"[..]).await.unwrap();
+                let mut input = Vec::new();
+                ch.make_reader().read_to_end(&mut input).await.unwrap();
+                let (header, body) = std::str::from_utf8(&input).unwrap().split_once('\n').unwrap();
+                let request: serde_json::Value = serde_json::from_str(header).unwrap();
+                assert_eq!(request["path"], "/protected.conf");
+                assert_eq!(request["size"], body.len());
+                assert_eq!(body, "sample-draft");
+                ch.data(&b"OK 1234\n"[..]).await.unwrap();
+                ch.exit_status(0).await.unwrap();
+                ch.eof().await.unwrap();
+                ch.close().await.unwrap();
+            });
             Ok(())
         }
 
@@ -1513,10 +1607,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         // The file was changed behind the editor's back: refused, unless forced.
         let stale = Some(opened.mtime.unwrap_or(0).wrapping_sub(100));
-        assert_eq!(s.write_file("/conf.txt", b"mine", stale, false).await.unwrap_err(), CHANGED);
+        assert_eq!(s.write_file("/conf.txt", b"mine", stale, false).await.unwrap_err(), WriteFailure::Other(CHANGED.into()));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         s.write_file("/conf.txt", b"mine", stale, true).await.unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn protected_save_separates_credentials_from_data_over_ssh() {
+        let f = start(true).await;
+        let path = "/protected.conf";
+        std::fs::write(f.root.join("protected.conf"), b"original").unwrap();
+        let mut s = session(&f).await;
+        s.protected.window = "main".into();
+        let draft = "sample-draft";
+        let mtime = s.read_file(path, 100).await.unwrap().mtime;
+        assert_eq!(s.write_file(path, draft.as_bytes(), mtime, false).await, Err(WriteFailure::OpenDenied));
+        for password in ["", "sample-password", "wrong--password"] {
+            let offer = s.offer_sudo("main", path, draft, mtime, false).await.unwrap();
+            let permit = s.protected.take("main", offer["ticket"].as_str().unwrap(), path, draft).unwrap();
+            assert_eq!(permit.check_original("stale"), Err(CHANGED.into()));
+            permit.check_original("original").unwrap();
+            let response = s.save_protected(permit, draft.as_bytes(), password, || true).await;
+            if password == "wrong--password" {
+                assert_eq!(response.unwrap_err(), "Sudo authentication failed.");
+            } else {
+                assert_eq!(response.unwrap(), 1234);
+            }
+        }
     }
 
     #[test]

@@ -190,6 +190,51 @@ describe("RemoteFileViewer", () => {
     expect(q("table")).toBeNull();
   });
 
+  async function editAndSave(error: unknown) {
+    await open("/home/me/notes.txt");
+    const editor = q("[data-testid=editor]") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "my draft");
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    invoke.mockRejectedValueOnce(error);
+    await click(q('[aria-label="Save"]') as HTMLElement);
+    return editor;
+  }
+
+  const offer = { kind: "sudo-required", ticket: "one-save", server: "alice@demo:22" };
+  it("offers sudo only for the backend's explicit refusal, and Cancel preserves the draft", async () => {
+    const editor = await editAndSave(offer);
+    expect(document.body.textContent).toContain(offer.server);
+    expect(document.body.textContent).toContain("/home/me/notes.txt");
+    await click(button("Cancel"));
+    expect(editor.value).toBe("my draft");
+    expect(button("Save with sudo")).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalledWith("sftp_write_sudo", expect.anything());
+  });
+
+  it("does not elevate a partial write or an untrusted error string", async () => {
+    const editor = await editAndSave("The save stopped: Permission denied");
+    expect(button("Save with sudo")).toBeUndefined();
+    expect(editor.value).toBe("my draft");
+  });
+
+  it.each([true, false])("sends one approved draft and only clears dirty on success (%s)", async ok => {
+    const editor = await editAndSave(offer);
+    (q("#file-master") as HTMLInputElement).value = "test-local";
+    (q("#file-sudo") as HTMLInputElement).value = "test-remote";
+    if (ok) invoke.mockResolvedValueOnce(4);
+    else invoke.mockRejectedValueOnce("Sudo authentication failed.");
+    await click(button("Save with sudo"));
+    expect(invoke).toHaveBeenCalledWith("sftp_write_sudo", {
+      id: 1, ticket: offer.ticket, path: "/home/me/notes.txt", text: "my draft", original: "plain text\n",
+      master: "test-local", password: "test-remote", hello: false,
+    });
+    expect(editor.value).toBe("my draft");
+    expect(host.textContent).toContain(ok ? "All changes saved" : "Unsaved changes");
+    expect(q("#file-master")).toBeNull();
+  });
+
   it("saving from the preview still works (Ctrl+S)", async () => {
     await open("/home/me/README.md");
     await click(button("Edit"));

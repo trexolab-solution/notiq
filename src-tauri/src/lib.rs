@@ -939,6 +939,7 @@ pub fn run() {
         clipboard_files::clipboard_files,
         clipboard_files::clipboard_stash,
         sftp_client::sftp_write,
+        sftp_client::sftp_write_sudo,
         server_overview::server_overview_open,
         server_overview::server_overview_poll,
         server_overview::server_overview_close,

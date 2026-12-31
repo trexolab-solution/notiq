@@ -230,7 +230,7 @@ async fn learn_from(upstream: &super::relay::Upstream, dir: &std::path::Path, va
 }
 
 /// Characters that show as nothing, or move what is around them.
-pub(super) fn unseen(c: char) -> bool {
+pub(crate) fn unseen(c: char) -> bool {
     c.is_control() || (c.is_whitespace() && !matches!(c, ' ' | '\n' | '\t'))
         || matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
             | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
@@ -705,7 +705,7 @@ impl Drop for Installing<'_> {
 }
 
 /// The person, not merely something that can click in this window: the master password or Windows Hello.
-async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<String>, hello: Option<bool>) -> Result<(), String> {
+pub(crate) async fn prove(app: &AppHandle, vault: &State<'_, VaultState>, master: Option<String>, hello: Option<bool>) -> Result<(), String> {
     let open = vault.key_copy().ok_or(ERR_LOCKED)?.0;
     if hello == Some(true) {
         return crate::hello::verify_open(app, &open).await;

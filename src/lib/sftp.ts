@@ -154,8 +154,17 @@ export const sftpTrashEmpty = (id: number) => invoke<void>("sftp_trash_empty", {
 export interface RemoteFileData { data: string; mtime: number | null }
 export const sftpRead = (id: number, path: string, limit: number) => invoke<RemoteFileData>("sftp_read", { id, path, limit });
 /** Saves `text` over the file; `expect` is the modified time it was opened with, `force` overwrites a file changed since. */
-export const sftpWrite = (id: number, path: string, text: string, expect: number | null, force: boolean) =>
-  invoke<number | null>("sftp_write", { id, path, text, expect, force });
+export const sftpWrite = (id: number, path: string, text: string, expect: number | null, force: boolean, offerSudo = false) =>
+  invoke<number | null>("sftp_write", { id, path, text, expect, force, ...(offerSudo ? { offerSudo } : {}) });
+
+export interface SudoSaveOffer { kind: "sudo-required"; ticket: string; server: string }
+export function isSudoSaveOffer(e: unknown): e is SudoSaveOffer {
+  const offer = e as Partial<SudoSaveOffer> | null;
+  return offer?.kind === "sudo-required" && typeof offer.server === "string" && typeof offer.ticket === "string";
+}
+export interface SudoSaveAuth { password: string; master: string | null; hello: boolean }
+export const sftpWriteSudo = (id: number, path: string, text: string, original: string, ticket: string, auth: SudoSaveAuth) =>
+  invoke<number>("sftp_write_sudo", { id, path, text, original, ticket, ...auth });
 
 export interface SftpProgress { transfer: number; done: number; total: number }
 export const onSftpProgress = (fn: (p: SftpProgress) => void) => listen<SftpProgress>("sftp-progress", (e) => fn(e.payload));

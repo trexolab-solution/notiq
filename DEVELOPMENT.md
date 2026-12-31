@@ -16,8 +16,13 @@ Everything for building and changing the app. For what Notiq does, see the [READ
 ```bash
 git clone https://github.com/trexolab-solution/notiq.git
 cd notiq
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 bun install
 ```
+
+The two Linux targets build the static executables embedded in the desktop app for **Save with sudo**. The server needs no Rust or Python installation.
+
+On x86-64 or ARM64 Linux, the SSH account must be allowed to run the save script via `/usr/bin/sudo` and `/bin/sh`. The script uses standard utilities (`uname`, `mktemp`, `head`, `sha256sum`, `chmod`, `rm`, `rmdir`) to stage a temporary executable in a private directory under `/` and verify its checksum before running it. If server policy blocks this, the save stops. Editing `/etc/ssh/sshd_config` also requires successful validation with `/usr/sbin/sshd -t`. The app does not restart SSH.
 
 ### Run in development
 

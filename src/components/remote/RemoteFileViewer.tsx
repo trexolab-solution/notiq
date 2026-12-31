@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, FileQues
 import { DialogButton } from "../ui/Dialog";
 import { RowIconButton } from "../vault/ListEditor";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { SudoSaveDialog } from "./SudoSaveDialog";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { MarkdownView } from "./MarkdownView";
 import { CsvTable } from "./CsvTable";
@@ -14,7 +15,7 @@ import { getLanguageFromPath } from "../../lib/language";
 import { isLightTheme } from "../../lib/themes";
 import {
   bytesFromBase64, decodeText, imageMime, isPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_TEXT_BYTES, sftpErrorMessage, sftpProps, sftpRead, sftpWrite,
-  SFTP_CHANGED, SFTP_TOO_BIG, type RemoteFileData,
+  SFTP_CHANGED, SFTP_TOO_BIG, type RemoteFileData, isSudoSaveOffer, sftpWriteSudo, type SudoSaveAuth, type SudoSaveOffer,
 } from "../../lib/sftp";
 
 // A remote file can be the first editor opened. Configure the offline loader
@@ -64,6 +65,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sudo, setSudo] = useState<SudoSaveOffer | null>(null);
   /** True from a successful save until the next edit, for the "All changes saved" status. */
   const [justSaved, setJustSaved] = useState(false);
   const [confirm, setConfirm] = useState<"discard" | "overwrite" | null>(null);
@@ -77,6 +79,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   const urlRef = useRef<string | null>(null);
 
   const dirty = loaded.kind === "text" && draft !== saved;
+  useEffect(() => { setSudo(null); }, [session, path, locked, draft]);
   /** The file's modified time on the server when it was seen to change since it was opened (or saved here). */
   const [changedAt, setChangedAt] = useState<number | null>(null);
   const mime = useMemo(() => imageMime(name), [name]);
@@ -178,20 +181,30 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   // A new file takes the focus, so the keys keep working after a step (and the editor, if it opens, can take it from here).
   useEffect(() => { regionRef.current?.focus({ preventScroll: true }); }, [path]);
 
-  const save = useCallback(async (force = false) => {
-    if (loaded.kind !== "text" || saving) return;
+  const save = useCallback(async (force = false, auth?: SudoSaveAuth) => {
+    if (loaded.kind !== "text" || saving || locked || (!!auth !== !!sudo)) return;
+    const mine = seq.current;
     setSaving(true);
     try {
-      mtime.current = await sftpWrite(session, path, draft, mtime.current, force);
+      const updated = sudo && auth
+        ? await sftpWriteSudo(session, path, draft, saved, sudo.ticket, auth)
+        : await sftpWrite(session, path, draft, mtime.current, force, true);
+      if (mine !== seq.current) return;
+      mtime.current = updated;
       setChangedAt(null);
       setSaved(draft);
       setJustSaved(true);
       onSaved();
     } catch (e) {
-      if (sftpErrorMessage(e) === SFTP_CHANGED) setConfirm("overwrite");
+      if (mine !== seq.current) return;
+      if (!auth && isSudoSaveOffer(e)) setSudo(e);
+      else if (sftpErrorMessage(e) === SFTP_CHANGED) setConfirm("overwrite");
       else toast.error(sftpErrorMessage(e));
-    } finally { setSaving(false); }
-  }, [loaded.kind, saving, session, path, draft, name, onSaved]);
+    } finally {
+      if (auth) setSudo(null);
+      setSaving(false);
+    }
+  }, [loaded.kind, saving, locked, sudo, session, path, draft, saved, onSaved]);
 
   const close = () => { if (dirty) { pendingNav.current = null; setConfirm("discard"); } else onClose(); };
   /** Step to the previous / next file (wrapping round), or jump to the first / last; unsaved edits are asked about first. */
@@ -204,6 +217,7 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
   };
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (sudo) { e.stopPropagation(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
     else if (e.key === "Escape" && !confirm) { e.stopPropagation(); close(); }
     else if (!confirm && canNav && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -294,6 +308,10 @@ export function RemoteFileViewer({ session, path, name, onClose, onDownload, onS
         )}
       </div>
 
+      {sudo && !locked && (
+        <SudoSaveDialog path={path} server={sudo.server} busy={saving} onCancel={() => setSudo(null)}
+                        onApprove={auth => void save(false, auth)} />
+      )}
       {confirm === "discard" && !locked && (
         <ConfirmDialog title="Discard unsaved changes?" message={`Your changes to \u201c${name}\u201d haven't been saved to the server and will be lost.`}
                        confirmLabel="Discard changes" cancelLabel="Keep editing" danger
