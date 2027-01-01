@@ -28,7 +28,21 @@ class NotiqAutofillService : AutofillService() {
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure
         val app = structure?.activityComponent?.packageName
-        if (structure == null || app == null || app == packageName) return callback.onSuccess(null)
+        if (structure == null || app == null) return callback.onSuccess(null)
+        if (app == packageName) {
+            if (structure.activityComponent?.className != com.trexolab.notiq.vault.TestFillActivity::class.java.name)
+                return callback.onSuccess(null)
+            val demo = findLoginFields(structure) ?: return callback.onSuccess(null)
+            val user = demo.username ?: return callback.onSuccess(null)
+            val pass = demo.password ?: return callback.onSuccess(null)
+            val label = RemoteViews("android", android.R.layout.simple_list_item_1)
+            label.setTextViewText(android.R.id.text1, "Notiq demo")
+            @Suppress("DEPRECATION")
+            val sample = Dataset.Builder(label)
+                .setValue(user, android.view.autofill.AutofillValue.forText("demo@example.invalid"))
+                .setValue(pass, android.view.autofill.AutofillValue.forText("demo-only")).build()
+            return callback.onSuccess(FillResponse.Builder().addDataset(sample).build())
+        }
         // Another app made this tree. One that can't be read is left alone, not allowed to take Notiq's process down.
         val fields = runCatching { findLoginFields(structure) }.getOrNull() ?: return callback.onSuccess(null)
 

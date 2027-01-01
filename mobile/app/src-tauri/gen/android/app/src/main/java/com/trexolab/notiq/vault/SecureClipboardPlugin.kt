@@ -31,17 +31,16 @@ class CopyArgs {
 @TauriPlugin
 class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
   private val handler = Handler(Looper.getMainLooper())
-  private var ours = false
-  private var due = 0L
+  private val pending = PendingClip()
   private val wipe = Runnable { wipeOurs() }
 
-  // That a copy of ours is out (only that, never what it was): kept so a clear missed because the app was closed is
+  // Only a random clip identifier is kept so a clear missed because the app was closed is
   // done at the next start.
   private fun marker() = activity.getSharedPreferences("clipboard", Context.MODE_PRIVATE)
 
   override fun load(webView: WebView) {
-    if (marker().getBoolean(OUT, false)) {
-      ours = true
+    marker().getString(TOKEN, null)?.let {
+      pending.record(it, 0L)
       // After the window has the focus, so the clipboard can be looked at.
       handler.postDelayed(wipe, 1500)
     }
@@ -53,12 +52,18 @@ class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
   fun copy(invoke: Invoke) {
     val args = invoke.parseArgs(CopyArgs::class.java)
     val after = args.clearAfterS.coerceIn(5, 120) * 1000L
+    val id = java.util.UUID.randomUUID().toString()
     val clip = ClipData.newPlainText(LABEL, args.value)
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    clip.description.extras = PersistableBundle().apply {
+      putBoolean("android.content.extra.IS_SENSITIVE", true)
+      putString(TOKEN, id)
+    }
     clipboard().setPrimaryClip(clip)
-    ours = true
-    marker().edit().putBoolean(OUT, true).apply()
-    due = SystemClock.elapsedRealtime() + after
+    pending.record(id, SystemClock.elapsedRealtime() + after)
+    activity.window.decorView.post {
+      activity.window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+    marker().edit().putString(TOKEN, id).apply()
     handler.removeCallbacks(wipe)
     handler.postDelayed(wipe, after)
     invoke.resolve()
@@ -67,31 +72,31 @@ class SecureClipboardPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun clear(invoke: Invoke) {
     handler.removeCallbacks(wipe)
+    pending.expire()
     wipeOurs()
     invoke.resolve()
   }
 
   override fun onResume(activity: AppCompatActivity) {
-    if (ours && SystemClock.elapsedRealtime() >= due) wipeOurs()
+    if (pending.ready(SystemClock.elapsedRealtime())) handler.postDelayed(wipe, 350)
   }
 
   private fun wipeOurs() {
-    if (!ours) return
+    if (!pending.ready(SystemClock.elapsedRealtime())) return
+    val id = pending.id ?: return
     val manager = clipboard()
-    // From the background Android doesn't say what is there (null): it is cleared then, to be on the safe side.
-    // Something the user copied elsewhere is left alone whenever it can be told apart.
-    val label = manager.primaryClipDescription?.label
-    if (label == null || label == LABEL || label == OLD_LABEL) {
+    // Android can hide the clipboard while the app lacks focus. Retry on resume.
+    val description = manager.primaryClipDescription ?: return
+    if (pending.owns(description.extras?.getString(TOKEN))) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) manager.clearPrimaryClip()
       else manager.setPrimaryClip(ClipData.newPlainText("", ""))
     }
-    ours = false
-    marker().edit().putBoolean(OUT, false).apply()
+    pending.finish()
+    if (marker().getString(TOKEN, null) == id) marker().edit().remove(TOKEN).apply()
   }
 
   private companion object {
     const val LABEL = "Notiq"
-    const val OLD_LABEL = "Notiq Vault" // a copy still out from before the app was renamed
-    const val OUT = "copyOut"
+    const val TOKEN = "com.trexolab.notiq.clipId"
   }
 }

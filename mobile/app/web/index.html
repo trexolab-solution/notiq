@@ -17,6 +17,7 @@
     <li>Fingerprint</li>
     <li>Autofill</li>
   </ol>
+  <p class="progress" id="setup-progress"></p>
   <img class="logo" src="logo.png" alt="">
   <h1 id="setup-title"></h1>
   <p id="setup-lead" class="lead"></p>
@@ -50,6 +51,7 @@
 <!-- after the first download: two things that can also be done later, in Settings -->
 <section id="onboard" class="screen gate" hidden>
   <ol class="steps" aria-hidden="true"><li data-done></li><li data-done></li><li id="step-finger"></li><li id="step-autofill"></li></ol>
+  <p class="progress" id="onboard-progress"></p>
   <div id="onboard-finger" hidden>
     <span class="hero-mark" data-icon="finger"></span>
     <h1>Unlock with your fingerprint</h1>
@@ -104,11 +106,13 @@
     <button class="icon" type="button" aria-label="Lock" data-icon="lock" data-lock></button>
     <div class="search">
       <span data-icon="search"></span>
+      <button type="button" id="clear-search" aria-label="Clear search" hidden>×</button>
       <input id="search" type="search" placeholder="Search the vault" aria-label="Search the vault" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
     <div id="chips" class="chips" role="group" aria-label="Show"></div>
   </header>
   <p class="status" data-status role="status"></p>
+  <p id="pull" role="status" hidden></p>
   <button id="sync-strip" class="syncline" type="button" aria-label="Google Drive">
     <span data-icon="cloud"></span>
     <span id="sync-sub"></span>
@@ -143,7 +147,7 @@
     <p id="detail-sub"></p>
   </div>
   <p id="detail-notice" class="notice" hidden></p>
-  <div id="quick" class="quick" hidden></div>
+  <button id="website" class="plain" hidden>Open website</button>
   <div id="totp" class="card totp" hidden>
     <div class="totp-row">
       <div>
@@ -157,6 +161,7 @@
   <div id="fields" class="fields"></div>
   <div id="passkeys" class="group passkeys" hidden></div>
   <p id="detail-updated" class="updated"></p>
+  <div id="quick" class="quick" hidden></div>
 </section>
 
 <!-- settings -->
@@ -174,6 +179,10 @@
         <span class="row-text"><span class="row-title">Autofill in other apps</span><span id="autofill-note" class="row-sub"></span></span>
         <button id="set-autofill" type="button" class="plain">Turn on</button>
       </div>
+      <div class="row column">
+        <span id="diagnostics" class="row-sub"></span>
+        <button class="plain" id="test-fill">Test autofill</button>
+      </div>
       <div id="background-row" class="row" hidden>
         <span class="row-text"><span class="row-title">Keep autofill ready</span><span class="row-sub">If filling stops working: turn on “Autostart” and set Battery saver to “No restrictions”.</span></span>
         <button id="set-battery" type="button" class="plain">Open</button>
@@ -181,6 +190,22 @@
     </div>
   </div>
 
+  <h2>Tools</h2>
+  <div class="group">
+    <div class="row column">
+      <span class="row-title">Password generator</span>
+      <label for="length">Length</label>
+      <select id="length"><option>16</option><option selected>24</option><option>32</option><option>48</option><option>64</option></select>
+      <button class="plain" id="generate">Generate password</button>
+      <output hidden id="generated" class="mono"></output>
+      <button id="copy-generated" class="primary" hidden>Copy password</button>
+      <span class="row-sub">Temporary only. Save it on your PC before using it.</span>
+    </div>
+    <div class="row column">
+      <button class="plain" id="check-health">Check vault health</button>
+      <div id="health" role="status"></div>
+    </div>
+  </div>
   <h2>Sync</h2>
   <div class="group">
     <button id="settings-drive" class="row" type="button">
@@ -206,6 +231,19 @@
       <span class="row-text"><span id="label-finger" class="row-title">Fingerprint unlock</span><span id="finger-note" class="row-sub"></span></span>
       <button id="set-finger" type="button" class="switch" role="switch" aria-labelledby="label-finger"></button>
     </div>
+    <div class="row">
+      <span class="row-text"><span class="row-title" id="verify-label">Verify secret fields</span><span class="row-sub">Ask for fingerprint before showing or copying hidden fields. Excludes codes and Android autofill.</span></span>
+      <button id="verify" class="switch" role="switch" aria-labelledby="verify-label"></button>
+    </div>
+    <form id="verify-form" class="row column" hidden autocomplete="off">
+      <label for="verify-password">Master password to turn verification off</label>
+      <input type="password" id="verify-password" autocomplete="off">
+      <button type="submit" class="plain">Turn off verification</button>
+    </form>
+    <div class="row">
+      <label for="reveal-time">Hide revealed values after</label>
+      <select id="reveal-time"><option value="5">5 s</option><option value="15" selected>15 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+    </div>
     <form id="finger-form" class="row column" autocomplete="off" hidden>
       <label for="finger-password">Enter your master password to turn it on</label>
       <input id="finger-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -221,6 +259,7 @@
   </div>
 
   <h2>Appearance</h2>
+  <div class="group"><div class="row"><label for="language">Language / भाषा</label><select id="language"><option value="en">English</option><option value="hi">हिन्दी</option></select></div></div>
   <div class="group">
     <div class="row">
       <span class="row-text"><span id="label-icons" class="row-title">Site icons</span><span class="row-sub">Gets each login's icon from its website, as a browser would. Those sites, their file servers and your network can tell which sites you have logins for.</span></span>
@@ -250,12 +289,9 @@
       <span id="about-version" class="row-title"></span>
       <span class="row-title">What's new</span>
       <ul class="news">
-        <li>A new look, and a bar at the bottom: Vault, Recent, Codes and Settings.</li>
-        <li>Fill logins in other apps and in Chrome.</li>
-        <li>All 2-step codes in one place, with a ring that counts each one down.</li>
-        <li>Logins with a passkey are marked, with the website and user name.</li>
-        <li>The vault syncs by itself after unlocking, and warns when the copy is over a week old.</li>
-        <li>Website icons, if you turn them on under Appearance.</li>
+        <li>Generate passwords and check vault health in Tools.</li>
+        <li>Test Android autofill with a demo login.</li>
+        <li>Pull down to sync.</li>
       </ul>
     </div>
   </div>
@@ -335,6 +371,7 @@
   <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
     <p id="confirm-text"></p>
     <button id="confirm-yes" type="button" class="primary"></button>
+    <button id="confirm-now" type="button" class="plain" hidden>Copy now</button>
     <button id="confirm-no" type="button" class="plain">Cancel</button>
   </div>
 </div>
@@ -344,6 +381,14 @@
 
 <script src="icons.js"></script>
 <script src="sites.js"></script>
+<script src="language.js"></script>
+<script src="sync.js"></script>
+<script src="vault.js"></script>
+<script src="codes.js"></script>
+<script src="settings.js"></script>
+<script src="onboarding.js"></script>
+<script src="auth.js"></script>
+<script src="tools.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

@@ -394,3 +394,28 @@ html, body { overflow-x: clip; }
 #codes .code-value { order: 1; flex: 1 0 100%; padding-left: 50px; }
 #home-recent { padding-bottom: 0; }
 #autofill-row .plain, #background-row .plain { flex: 0 0 auto; width: auto; min-height: 44px; margin: 0; }
+
+/* Keep small glyphs inside a full touch target. */
+.icon, #clear-search { width: 48px; height: 48px; }
+.chips button, .choices button, .link, .syncline, .text-button, .plain, select { min-height: 48px; }
+.switch::before { content: ""; position: absolute; inset: -8px 0; }
+.search input { padding-right: 48px; }
+.search input::-webkit-search-cancel-button { display: none; }
+#clear-search { position: absolute; right: 0; top: 0; z-index: 1; color: var(--muted); font-size: 24px; }
+.progress, #pull { font-weight: 600; font-size: 14px; text-align: center; color: var(--accent); }
+.steps { margin-bottom: 8px; }
+.progress { margin: 0 0 20px; }
+.section-title.fold { padding-block: 0; }
+.fold button { display: flex; gap: 8px; align-items: center; min-height: 48px; width: 100%; color: inherit; font-weight: 600; }
+.fold button::after { content: "−"; margin-left: auto; font-size: 20px; }
+.fold button[aria-expanded="false"]::after { content: "+"; }
+#website { margin: 8px auto; display: block; max-width: 90%; overflow-wrap: anywhere; }
+#website[hidden], #generated[hidden], #copy-generated[hidden], #verify-form[hidden], #confirm-now[hidden] { display: none; }
+#detail .quick:not([hidden]) { position: sticky; bottom: calc(var(--bottom) + 8px); z-index: 2; background: var(--surface); border-radius: 26px; }
+select { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; font: inherit; padding: 0 12px; }
+#generated { overflow-wrap: anywhere; padding: 14px; font-family: var(--font-mono); background: var(--accent-soft); border-radius: 12px; }
+#health { width: 100%; font-size: 14px; }
+#health p { display: flex; gap: 8px; justify-content: space-between; padding: 6px 0; }
+[data-level="low"] .ring { outline: 2px solid var(--danger); border-radius: 50%; }
+.syncline[data-error="true"] { color: var(--danger); white-space: normal; }
+body { overscroll-behavior-y: contain; }

@@ -288,6 +288,27 @@ impl VaultApp {
         Ok(view::items(self.db()?))
     }
 
+    /// Counts only. Keep password comparisons local and wipe temporary values on drop.
+    pub fn login_health(&self) -> Result<[usize; 4], AppError> {
+        let db = self.db()?;
+        let mut counts = [0; 4];
+        let mut passwords = Vec::new();
+        for entry in db.entries.values().filter(|e| e.is_live() && !e.dir && e.ext == "login") {
+            counts[0] += 1;
+            if !view::has_totp(entry) { counts[1] += 1; }
+            if let Some(password) = view::value_of(db, &entry.id, "password") {
+                if password.chars().count() < 12 { counts[2] += 1; }
+                passwords.push(password);
+            }
+        }
+        let mut seen = std::collections::HashMap::new();
+        for password in &passwords {
+            *seen.entry(password.as_str()).or_insert(0usize) += 1;
+        }
+        counts[3] = seen.values().filter(|&&n| n > 1).sum();
+        Ok(counts)
+    }
+
     /// Every login, without its password.
     pub fn logins(&self) -> Result<Vec<LoginChoice>, AppError> {
         Ok(view::logins(self.db()?))
@@ -794,8 +815,8 @@ impl VaultApp {
         self.forget_site_icons()?;
         // The next vault on this phone asks no site until someone turns it on again.
         let settings = self.settings();
-        if settings.site_icons {
-            let off = serde_json::to_vec(&Settings { site_icons: false, ..settings }).map_err(|e| AppError::Storage(e.to_string()))?;
+        if settings.site_icons || settings.verify_secrets {
+            let off = serde_json::to_vec(&Settings { site_icons: false, verify_secrets: false, ..settings }).map_err(|e| AppError::Storage(e.to_string()))?;
             crate::vault_fs_write(&self.dir.join(SETTINGS_FILE), &off).map_err(AppError::Storage)?;
         }
         match fs::remove_file(self.copy_path()) {

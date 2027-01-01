@@ -403,7 +403,7 @@ async fn a_touch_after_the_time_is_up_does_not_keep_it_open() {
 async fn settings_change_only_while_unlocked_and_only_to_offered_values() {
     let (_pc, d, mut app) = set_up().await;
     assert_eq!(app.settings(), Settings::default());
-    let loose = Settings { auto_lock_s: 900, lock_on_background: false, clipboard_s: 60, theme: "dark".into() , site_icons: false};
+    let loose = Settings { verify_secrets: false, auto_lock_s: 900, lock_on_background: false, clipboard_s: 60, theme: "dark".into() , site_icons: false};
     assert_eq!(app.set_settings(loose.clone()), Ok(()));
     assert_eq!(VaultApp::new(d.clone()).settings(), loose, "kept across restarts");
     assert!(!app.backgrounded(), "chosen off");
@@ -633,3 +633,21 @@ async fn wrong_passwords_in_autofill_make_the_app_wait_too() {
     assert!(matches!(VaultApp::new(d).unlock(&pc.password, now), Err(AppError::Wait(_))));
 }
 
+
+#[tokio::test]
+async fn health_counts_only_live_logins_and_requires_unlock() {
+    let pc = Pc::new();
+    let mut db = Db::new();
+    db.device = A.into();
+    for (path, password) in [("one.nqv", "demo"), ("two.nqv", "demo"), ("three.nqv", "long-demo-only")] {
+        db.put(path, "login", &format!(r#"{{"v":1,"kind":"login","password":"{password}"}}"#)).unwrap();
+    }
+    db.put("ignored.nqv", "md", "demo").unwrap();
+    let snap = seal::new_snapshot(A, "PC", now_ms(), 1, db);
+    pc.store.set(&seal::device_object(A), seal::seal_snapshot(&pc.keys(), &snap).unwrap());
+    let mut app = VaultApp::new(dir());
+    refresh(&mut app, &pc, Some(&pc.password)).await.unwrap();
+    assert_eq!(app.login_health().unwrap(), [3, 3, 2, 2]);
+    app.lock();
+    assert_eq!(app.login_health(), Err(AppError::Locked));
+}

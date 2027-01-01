@@ -368,8 +368,8 @@ mod tests {
 
     #[test]
     fn the_client_has_no_way_to_write() {
-        let source = include_str!("drive.rs");
-        let shipped = &source[..source.find("#[cfg(test)]\nmod tests").unwrap_or(source.len())];
+        let source = include_str!("drive.rs").replace("\r\n", "\n");
+        let shipped = &source[..source.find("#[cfg(test)]\nmod tests").expect("test module boundary")];
         for verb in [".post(", ".put(", ".patch(", ".delete(", ".request(", "Method::"] {
             assert!(!shipped.contains(verb), "{verb} appeared in the read-only Drive client");
         }

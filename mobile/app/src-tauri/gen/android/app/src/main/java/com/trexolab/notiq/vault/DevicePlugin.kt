@@ -29,6 +29,9 @@ class WatchArgs {
 }
 
 @InvokeArg
+class LaunchArgs { var url: String = "" }
+
+@InvokeArg
 class BarsArgs {
   var light: Boolean = true
 }
@@ -100,7 +103,18 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Notiq's page in the phone's settings, where its battery use and autostart are chosen. */
+  /** Open the saved HTTPS address or the isolated demo form. */
+  @Command
+  fun launch(invoke: Invoke) {
+    val url = invoke.parseArgs(LaunchArgs::class.java).url
+    val intent = if (url.isEmpty()) Intent(activity, TestFillActivity::class.java)
+    else Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+    try {
+      activity.startActivity(intent)
+      invoke.resolve()
+    } catch (e: RuntimeException) { invoke.reject("failed") }
+  }
+
   @Command
   fun backgroundSettings(invoke: Invoke) {
     try {

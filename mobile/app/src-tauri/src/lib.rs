@@ -190,9 +190,59 @@ fn vault_detail(id: String, vault: State<'_, Vault>) -> Result<Detail, Failure> 
 }
 
 /// One field's value, to put on the screen because the user asked to see it.
+#[tauri::command]
+async fn vault_reveal(id: String, key: String, app: AppHandle, vault: State<'_, Vault>) -> Result<String, Failure> {
+    Ok(verified_field(&vault, &app, &id, &key).await?.0.to_string())
+}
+
+// Authorize only this request. Never keep a global "verified" flag between commands.
+async fn verified_field(vault: &Vault, app: &AppHandle, id: &str, key: &str) -> Result<(Zeroizing<String>, u32), Failure> {
+    let (blob, epoch) = {
+        let current = vault.current()?;
+        let settings = current.settings();
+        let field = current.detail(id)?.fields.into_iter().find(|f| f.key == key).ok_or(AppError::NotFound)?;
+        if !settings.verify_secrets || !field.secret {
+            return Ok((current.value(id, key)?, settings.clipboard_s));
+        }
+        (current.fingerprint_blob().ok_or(AppError::NoFingerprint)?, current.epoch())
+    };
+    drop(fingerprint::open(app, &blob.iv, &blob.data).await.map_err(fingerprint_failed)?);
+    let current = vault.current()?;
+    if !current.still(epoch) { return Err(AppError::Interrupted.into()); }
+    Ok((current.value(id, key)?, current.settings().clipboard_s))
+}
+
 #[tauri::command(async)]
-fn vault_reveal(id: String, key: String, vault: State<'_, Vault>) -> Result<String, Failure> {
-    Ok(vault.current()?.value(&id, &key)?.to_string())
+fn vault_health(vault: State<'_, Vault>) -> Result<[usize; 4], Failure> {
+    Ok(vault.current()?.login_health()?)
+}
+
+#[tauri::command]
+async fn vault_generate_copy(value: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
+    let value = Zeroizing::new(value);
+    let seconds = {
+        let current = vault.current()?;
+        if !current.still(current.epoch()) || !(16..=64).contains(&value.len()) { return Err(AppError::BadSetting.into()); }
+        current.settings().clipboard_s
+    };
+    clipboard::copy(&app, value, seconds).await.map_err(clipboard_failed)
+}
+
+#[tauri::command]
+async fn vault_open_site(id: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
+    let detail = vault.current()?.detail(&id)?;
+    let raw = detail.fields.into_iter().find(|f| detail.kind == "login" && f.key == "url" && !f.secret)
+        .and_then(|f| f.value).ok_or(AppError::NotFound)?;
+    let url = tauri::Url::parse(&raw).map_err(|_| AppError::BadSetting)?;
+    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(AppError::BadSetting.into());
+    }
+    device::launch(&app, Some(url.as_str())).await
+}
+
+#[tauri::command]
+async fn vault_test_fill(app: AppHandle) -> Result<(), Failure> {
+    device::launch(&app, None).await
 }
 
 /// The Google Drive details, as of the last refresh.
@@ -214,10 +264,7 @@ fn clipboard_failed(why: String) -> Failure {
 /// Copies one field's value, without the web view seeing it.
 #[tauri::command]
 async fn vault_copy(id: String, key: String, app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
-    let (value, seconds) = {
-        let current = vault.current()?;
-        (current.value(&id, &key)?, current.settings().clipboard_s)
-    };
+    let (value, seconds) = verified_field(&vault, &app, &id, &key).await?;
     clipboard::copy(&app, value, seconds).await.map_err(clipboard_failed)
 }
 
@@ -263,8 +310,9 @@ async fn vault_settings(app: AppHandle, vault: State<'_, Vault>) -> Result<Setti
 
 /// The page's own report that it went off the screen: a second way to the same lock. It can only tighten.
 #[tauri::command]
-async fn vault_background_settings(app: AppHandle) {
-    device::background_settings(&app).await;
+async fn vault_background_settings(app: AppHandle) -> Result<(), Failure> {
+    if device::background_settings(&app).await { return Ok(()); }
+    Err(Failure { code: "launch", message: "Could not open battery settings.".into(), wait_s: None, ids: vec![] })
 }
 
 #[tauri::command]
@@ -278,8 +326,15 @@ fn vault_left(vault: State<'_, Vault>) {
 }
 
 #[tauri::command(async)]
-fn vault_set_settings(settings: Settings, vault: State<'_, Vault>) -> Result<(), Failure> {
-    Ok(vault.current()?.set_settings(settings)?)
+fn vault_set_settings(settings: Settings, password: Option<String>, vault: State<'_, Vault>) -> Result<(), Failure> {
+    let mut current = vault.current()?;
+    if current.settings().verify_secrets && !settings.verify_secrets {
+        let password = Zeroizing::new(password.ok_or(AppError::WrongPassword)?);
+        drop(current.key_for_fingerprint(&password, now_ms())?);
+    } else if settings.verify_secrets && current.fingerprint_blob().is_none() {
+        return Err(AppError::NoFingerprint.into());
+    }
+    Ok(current.set_settings(settings)?)
 }
 
 /// The user touched the screen: the auto-lock time starts again.
@@ -326,6 +381,7 @@ async fn vault_fingerprint_enable(password: String, app: AppHandle, vault: State
 /// Turning it off only tightens, so it needs nothing.
 #[tauri::command]
 async fn vault_fingerprint_disable(app: AppHandle, vault: State<'_, Vault>) -> Result<(), Failure> {
+    if vault.current()?.settings().verify_secrets { return Err(AppError::BadSetting.into()); }
     vault.app().disable_fingerprint()?;
     fingerprint::forget(&app).await;
     Ok(())
@@ -584,6 +640,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             vault_icons, vault_icons_fetch, vault_connect, vault_status, vault_unlock, vault_lock, vault_refresh, vault_accept_removed, vault_remove_copy,
+            vault_health, vault_generate_copy, vault_open_site, vault_test_fill,
             vault_drive, vault_items, vault_detail, vault_reveal, vault_totp, vault_copy, vault_copy_totp,
             vault_settings, vault_set_settings, vault_touch, vault_fingerprint_enable, vault_fingerprint_disable,
             vault_fingerprint_unlock, vault_insets, vault_bars, vault_left,

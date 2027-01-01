@@ -32,6 +32,12 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".TestFillActivity" android:exported="false" />
+        <service android:name=".VaultTile" android:label="Notiq" android:icon="@drawable/ic_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
         <activity
             android:name=".autofill.AutofillActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"

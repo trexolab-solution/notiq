@@ -123,13 +123,15 @@ pub async fn autofill_settings<R: Runtime>(_app: &AppHandle<R>) {
 }
 
 /// Opens Notiq's page in the phone's settings and waits for the person to come back.
-pub async fn background_settings<R: Runtime>(_app: &AppHandle<R>) {
+pub async fn background_settings<R: Runtime>(_app: &AppHandle<R>) -> bool {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let handle = _app.state::<android::Handle<R>>();
-        let _ = handle.0.run_mobile_plugin_async::<serde_json::Value>("backgroundSettings", ()).await;
+        return handle.0.run_mobile_plugin_async::<serde_json::Value>("backgroundSettings", ()).await.is_ok();
     }
+    #[allow(unreachable_code)]
+    false
 }
 
 pub async fn insets<R: Runtime>(_app: &AppHandle<R>) -> Insets {
@@ -150,4 +152,17 @@ pub async fn bars<R: Runtime>(_app: &AppHandle<R>, _light: bool) {
         let handle = _app.state::<android::Handle<R>>();
         let _ = handle.0.run_mobile_plugin_async::<serde_json::Value>("bars", android::Bars { light: _light }).await;
     }
+}
+
+pub(super) async fn launch<R: Runtime>(_app: &AppHandle<R>, _url: Option<&str>) -> Result<(), super::Failure> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let handle = _app.state::<android::Handle<R>>();
+        let args = serde_json::json!({ "url": _url.unwrap_or_default() });
+        if handle.0.run_mobile_plugin_async::<serde_json::Value>("launch", args).await.is_ok() {
+            return Ok(());
+        }
+    }
+    Err(super::Failure { code: "launch", message: "Could not open this screen.".into(), wait_s: None, ids: vec![] })
 }
